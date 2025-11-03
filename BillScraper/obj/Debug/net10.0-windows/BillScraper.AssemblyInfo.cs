@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("BillScraper")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+29747d587ee152009250baf17b103a2347190898")]
 [assembly: System.Reflection.AssemblyProductAttribute("BillScraper")]
 [assembly: System.Reflection.AssemblyTitleAttribute("BillScraper")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
