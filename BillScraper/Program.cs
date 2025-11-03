@@ -1,14 +1,10 @@
-namespace BillScraper;
+﻿using BillTracker.Services;
 
-internal static class Program
+var manager = new ScraperManager();
+var results = await manager.RunAllAsync();
+
+Console.WriteLine("\n--- RESULTS ---");
+foreach (var bill in results)
 {
-    /// <summary>
-    ///  The main entry point for the application.
-    /// </summary>
-    [STAThread]
-    private static void Main()
-    {
-        ApplicationConfiguration.Initialize();
-        Application.Run(new Form1());
-    }
+    Console.WriteLine($"{bill.Name}: ${bill.AmountDue} due {bill.DueDate:d} - {bill.Message}");
 }
