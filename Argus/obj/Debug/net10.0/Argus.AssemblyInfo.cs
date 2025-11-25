@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Argus")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0e510676c1aac0e89de14396ea302f63dc69227b")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7b32badaab4c09b4e38cc6e6901d9210719c189a")]
 [assembly: System.Reflection.AssemblyProductAttribute("Argus")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Argus")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

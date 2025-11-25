@@ -1,12 +1,11 @@
-﻿using Argus.Models;
+using Argus.Models;
 using Microsoft.Playwright;
 
 namespace Argus.Interfaces;
 
-public interface IBillScraper
+public interface IGuardianEye
 {
     Task LoginAsync(IPage page);
 
     Task<BillRecord> FetchBillDataAsync(IPage page);
-
 }

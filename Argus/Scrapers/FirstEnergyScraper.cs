@@ -1,13 +1,11 @@
-﻿using Argus.Models;
+using Argus.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 
 namespace Argus.Scrapers;
 
-internal class FirstEnergyScraper : BaseBillScraper
+internal class FirstEnergyScraper(ILogger<FirstEnergyScraper> _logger) : BaseBillScraper("FirstEnergy")
 {
-    public FirstEnergyScraper() : base("FirstEnergy") { }
-
-
     private readonly string _username = "REDACTED-USERNAME";
     private readonly string _password = "REDACTED-PASSWORD";
     private readonly string _loginUrl = @"https://www.firstenergycorp.com/login/customer/oauth2/authorization/logIn";
@@ -15,21 +13,23 @@ internal class FirstEnergyScraper : BaseBillScraper
 
     public override async Task LoginAsync(IPage page)
     {
-        LogInfo("Navigating to login page...");
+        _logger.LogInformation("Navigating to login page...");
         await page.GotoAsync(_loginUrl);
 
-        await page.FillAsync("#signInName", _username);
-        await page.FillAsync("#password", _password);
-        await page.ClickAsync("#next");
+        await page.FillSafelyAsync("#signInName", _username);
+
+        await page.FillSafelyAsync("#password", _password);
+
+        await page.ClickSafelyAsync("#next");
 
         // Wait until a known element appears
         await page.WaitForSelectorAsync("#main-content-wrap");
-        LogInfo("Login complete!");
+        _logger.LogInformation("Login complete!");
     }
 
     public override async Task<BillRecord> FetchBillDataAsync(IPage page)
     {
-        LogInfo("Fetching bill data...");
+        _logger.LogInformation("Fetching bill data...");
 
         await page.GotoAsync(_billPayUrl);
 
@@ -49,8 +49,5 @@ internal class FirstEnergyScraper : BaseBillScraper
             Success = true,
             Message = "Fetched successfully"
         };
-
-
     }
-
 }

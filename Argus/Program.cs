@@ -1,21 +1,79 @@
-﻿using Argus.Services;
+using Argus.Interfaces;
+using Argus.Scrapers;
+using Argus.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Playwright;
+using Serilog;
+using Serilog.Configuration;
+using System;
 
 namespace Argus;
 
-class Program
+internal class Program
 {
-
     public static async Task Main(string[] args)
     {
         Console.WriteLine("Starting Bill Scraper...");
 
-        var manager = new ScraperManager();
-        var results = await manager.RunAllAsync();
+        ConfigureSerilog();
+        var serviceProvider = BuildServiceProvider();
 
-        Console.WriteLine("\n--- RESULTS ---");
-        foreach (var bill in results)
+        var manager = serviceProvider.GetRequiredService<GuardianGaze>();
+        try
         {
-            Console.WriteLine($"{bill.Name}: ${bill.AmountDue} due {bill.DueDate:d} - {bill.Message}");
+            var results = await manager.RunAllAsync();
+
+            Log.Information("--- RESULTS ---");
+            foreach (var bill in results)
+            {
+                Log.Information("Fetched bill {@Bill}", bill);
+            }
         }
+        finally
+        {
+            await Log.CloseAndFlushAsync();
+        }
+    }
+
+    private static void ConfigureSerilog(string path = "C:/Dev/logs/argus.log", string serverUrl = "http://localhost:5341")
+    {
+        // Configure Serilog
+        string outputTemplate = @"[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
+
+        Log.Logger = new LoggerConfiguration()
+            .MinimumLevel.Debug()
+            .WriteTo.Console(outputTemplate: outputTemplate,
+                             theme: Serilog.Sinks.SystemConsole.Themes.AnsiConsoleTheme.Code)
+            .WriteTo.File(formatter: new Serilog.Formatting.Compact.RenderedCompactJsonFormatter(),
+                          path,
+                          rollingInterval: RollingInterval.Day)
+            // If you don't have Seq installed, you can get it from https://datalust.co/download
+            .WriteTo.Seq(serverUrl)
+            .CreateLogger();
+    }
+
+    private static ServiceProvider BuildServiceProvider()
+    {
+        var serviceProvider = new ServiceCollection()
+
+            // --== LOGGING ==-- //
+            .AddLogging(builder =>
+            {
+                builder.ClearProviders();
+                builder.AddSerilog();
+            })
+
+            // --== ORCHESTRATOR ==-- //
+            .AddSingleton<GuardianGaze>()
+
+            // --== EYES ==-- //
+            .AddSingleton<IGuardianEye, FirstEnergyScraper>()
+            .AddSingleton<IGuardianEye, ExampleBillScraper>()
+
+            // --== FINALIZE ==-- //
+            .BuildServiceProvider();
+
+        return serviceProvider;
     }
 }
