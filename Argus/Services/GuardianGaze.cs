@@ -25,8 +25,13 @@ public class GuardianGaze(IEnumerable<IGuardianEye> scrapers, ILogger<GuardianGa
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = false });
 
+        var maxConcurrency = 2; // Number of scrapers to run simultaneously
+        using var semaphore = new SemaphoreSlim(maxConcurrency);
+
         var tasks = _scrapers.Select(async scraper =>
         {
+            await semaphore.WaitAsync(); // Wait until a slot is free
+
             try
             {
                 var context = await browser.NewContextAsync();
@@ -45,6 +50,11 @@ public class GuardianGaze(IEnumerable<IGuardianEye> scrapers, ILogger<GuardianGa
                     Success = false,
                     Message = ex.Message
                 };
+            }
+            finally
+            {
+                _logger.LogInformation("{ScraperName} run completed, releasing semaphore...", scraper.GetType().Name);
+                semaphore.Release(); // Free the slot for the next task
             }
         }).ToList();
 

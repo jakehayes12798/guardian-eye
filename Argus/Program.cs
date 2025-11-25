@@ -1,3 +1,4 @@
+using Argus.GuardianEyes;
 using Argus.Interfaces;
 using Argus.Scrapers;
 using Argus.Services;
@@ -73,6 +74,7 @@ internal static class Program
             // --== EYES ==-- //
             .AddSingleton<IGuardianEye, FirstEnergyGuardianEye>()
             .AddSingleton<IGuardianEye, ExampleGuardianEye>()
+            .AddSingleton<IGuardianEye, FamilyMobileGuardianEye>()
 
             // --== FINALIZE ==-- //
             .BuildServiceProvider();
