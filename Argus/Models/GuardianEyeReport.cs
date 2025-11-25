@@ -1,6 +1,6 @@
-﻿namespace Argus.Models;
+namespace Argus.Models;
 
-public class BillRecord
+public class GuardianEyeReport
 {
     public string Name { get; set; } = "";
     public decimal AmountDue { get; set; }

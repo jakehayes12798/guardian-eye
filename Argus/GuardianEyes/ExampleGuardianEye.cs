@@ -1,27 +1,27 @@
-﻿using Argus.Models;
+using Argus.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
+using Serilog.Core;
 
 namespace Argus.Scrapers;
 
-public class ExampleBillScraper : BaseBillScraper
+public class ExampleGuardianEye(ILogger<ExampleGuardianEye> logger) : GuardianEyeBase("Example")
 {
-    public ExampleBillScraper() : base("Example") { }
-
     public override async Task LoginAsync(IPage page)
     {
         // Pretend login
-        Console.WriteLine("[Example] Logging in...");
+        logger.LogInformation("[Example] Logging in...");
         await Task.Delay(1000); // simulate wait
-        Console.WriteLine("[Example] Logged in!");
+        logger.LogInformation("[Example] Logged in!");
     }
 
-    public override async Task<BillRecord> FetchBillDataAsync(IPage page)
+    public override async Task<GuardianEyeReport> FetchBillDataAsync(IPage page)
     {
-        Console.WriteLine("[Example] Fetching bill data...");
+        logger.LogInformation("[Example] Fetching bill data...");
         await Task.Delay(1000);
 
         // Return dummy data
-        return new BillRecord
+        return new GuardianEyeReport
         {
             Name = "Example Co.",
             AmountDue = 42.50m,

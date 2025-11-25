@@ -10,7 +10,7 @@ using System;
 
 namespace Argus;
 
-internal class Program
+internal static class Program
 {
     public static async Task Main(string[] args)
     {
@@ -24,10 +24,12 @@ internal class Program
         {
             var results = await manager.RunAllAsync();
 
+            results = results.OrderBy(r => r.DueDate).ToList();
+
             Log.Information("--- RESULTS ---");
             foreach (var bill in results)
             {
-                Log.Information("Fetched bill {@Bill}", bill);
+                Log.Information("Fetched bill {Name} due {DueDate:d} for {AmountDue:c}: {@Bill}", bill.Name, bill.DueDate, bill.AmountDue, bill);
             }
         }
         finally
@@ -43,6 +45,7 @@ internal class Program
 
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
+            .Enrich.FromLogContext()
             .WriteTo.Console(outputTemplate: outputTemplate,
                              theme: Serilog.Sinks.SystemConsole.Themes.AnsiConsoleTheme.Code)
             .WriteTo.File(formatter: new Serilog.Formatting.Compact.RenderedCompactJsonFormatter(),
@@ -68,8 +71,8 @@ internal class Program
             .AddSingleton<GuardianGaze>()
 
             // --== EYES ==-- //
-            .AddSingleton<IGuardianEye, FirstEnergyScraper>()
-            .AddSingleton<IGuardianEye, ExampleBillScraper>()
+            .AddSingleton<IGuardianEye, FirstEnergyGuardianEye>()
+            .AddSingleton<IGuardianEye, ExampleGuardianEye>()
 
             // --== FINALIZE ==-- //
             .BuildServiceProvider();

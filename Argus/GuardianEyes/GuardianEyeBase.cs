@@ -1,5 +1,6 @@
 using Argus.Interfaces;
 using Argus.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 
 namespace Argus.Scrapers;
@@ -11,13 +12,11 @@ namespace Argus.Scrapers;
 /// data retrieval. Derived classes should implement the required methods to support specific bill sources. The class
 /// includes protected logging utilities for informational and error messages, which can assist in debugging and
 /// monitoring scraper activity.</remarks>
-public abstract class BaseBillScraper : IGuardianEye
+public abstract class GuardianEyeBase(string scraperName) : IGuardianEye
 {
-    protected string _name;
-
-    protected BaseBillScraper(string name) => _name = name;
+    protected string _name = scraperName;
 
     public abstract Task LoginAsync(IPage page);
 
-    public abstract Task<BillRecord> FetchBillDataAsync(IPage page);
+    public abstract Task<GuardianEyeReport> FetchBillDataAsync(IPage page);
 }

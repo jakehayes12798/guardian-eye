@@ -7,5 +7,5 @@ public interface IGuardianEye
 {
     Task LoginAsync(IPage page);
 
-    Task<BillRecord> FetchBillDataAsync(IPage page);
+    Task<GuardianEyeReport> FetchBillDataAsync(IPage page);
 }

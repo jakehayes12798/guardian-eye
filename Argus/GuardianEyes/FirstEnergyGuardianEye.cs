@@ -1,10 +1,11 @@
 using Argus.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
+using System.Globalization;
 
 namespace Argus.Scrapers;
 
-internal class FirstEnergyScraper(ILogger<FirstEnergyScraper> _logger) : BaseBillScraper("FirstEnergy")
+internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger) : GuardianEyeBase("FirstEnergy")
 {
     private readonly string _username = "REDACTED-USERNAME";
     private readonly string _password = "REDACTED-PASSWORD";
@@ -27,7 +28,7 @@ internal class FirstEnergyScraper(ILogger<FirstEnergyScraper> _logger) : BaseBil
         _logger.LogInformation("Login complete!");
     }
 
-    public override async Task<BillRecord> FetchBillDataAsync(IPage page)
+    public override async Task<GuardianEyeReport> FetchBillDataAsync(IPage page)
     {
         _logger.LogInformation("Fetching bill data...");
 
@@ -38,9 +39,9 @@ internal class FirstEnergyScraper(ILogger<FirstEnergyScraper> _logger) : BaseBil
 
         // Convert strings to proper types
         decimal.TryParse(amountText.Replace("$", "").Replace(",", ""), out var amount);
-        DateTime.TryParse(dueDateText, out var dueDate);
+        DateTime.TryParse(dueDateText, provider: CultureInfo.InvariantCulture, out var dueDate);
 
-        return new BillRecord
+        return new GuardianEyeReport
         {
             Name = "FirstEnergy",
             AmountDue = amount,

@@ -20,7 +20,7 @@ public class GuardianGaze(IEnumerable<IGuardianEye> scrapers, ILogger<GuardianGa
     private readonly IEnumerable<IGuardianEye> _scrapers = scrapers;
     private readonly ILogger<GuardianGaze> _logger = logger;
 
-    public async Task<List<BillRecord>> RunAllAsync()
+    public async Task<List<GuardianEyeReport>> RunAllAsync()
     {
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = false });
@@ -39,7 +39,7 @@ public class GuardianGaze(IEnumerable<IGuardianEye> scrapers, ILogger<GuardianGa
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error in {ScraperName}", scraper.GetType().Name);
-                return new BillRecord
+                return new GuardianEyeReport
                 {
                     Name = scraper.GetType().Name,
                     Success = false,
