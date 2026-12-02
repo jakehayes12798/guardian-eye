@@ -13,7 +13,6 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
     private readonly string _password = configuration["FirstEnergy:Password"]
         ?? throw new InvalidOperationException("FirstEnergy:Password is not configured. Run: dotnet user-secrets set \"FirstEnergy:Password\" \"<value>\"");
     private readonly string _loginUrl = @"https://www.firstenergycorp.com/login/customer/oauth2/authorization/logIn";
-    private readonly string _billPayUrl = @"https://www.firstenergycorp.com/my_account/pay_my_bill.html";
 
     public override async Task LoginAsync(IPage page)
     {
@@ -35,14 +34,14 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
     {
         _logger.LogInformation("Fetching bill data...");
 
-        await page.GotoAsync(_billPayUrl);
-
-        var amountText = await page.InnerTextAsync(".amount-due-wrapper div:has(span:has-text('Minimum Amount Due')) p.metric-number-2");
-        var dueDateText = await page.InnerTextAsync(".due-date-wrapper p.metric-number-2");
+        // The "Current Bill" card on the My Account landing page (where login lands us) now carries
+        // the amount due and due date - the old pay_my_bill.html page no longer shows them at all.
+        var amountText = await page.InnerTextAsync(".overview-amount-wrapper .overview-amount");
+        var dueDateText = await page.InnerTextAsync(".overview-amount-wrapper .standard-text b");
 
         // Convert strings to proper types
-        decimal.TryParse(amountText.Replace("$", "").Replace(",", ""), out var amount);
-        DateTime.TryParse(dueDateText, provider: CultureInfo.InvariantCulture, out var dueDate);
+        decimal.TryParse(amountText.Replace("$", "").Replace(",", "").Trim(), out var amount);
+        DateTime.TryParse(dueDateText.Trim(), provider: CultureInfo.InvariantCulture, out var dueDate);
 
         return new GuardianEyeReport
         {
