@@ -1,5 +1,6 @@
 using GuardianGaze.Models;
 using GuardianGaze.Scrapers;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using System;
@@ -9,11 +10,13 @@ using System.Text;
 
 namespace GuardianGaze.GuardianEyes
 {
-    internal class FamilyMobileGuardianEye(ILogger<FamilyMobileGuardianEye> _logger) : GuardianEyeBase("FamilyMobile")
+    internal class FamilyMobileGuardianEye(ILogger<FamilyMobileGuardianEye> _logger, IConfiguration configuration) : GuardianEyeBase("FamilyMobile")
     {
         private readonly string loginUrl = @"https://www.myfamilymobile.com/accountrecovery";
-        private readonly string phoneNumber = @"REDACTED-PHONE";
-        private readonly string password = @"REDACTED-PASSWORD";
+        private readonly string phoneNumber = configuration["FamilyMobile:PhoneNumber"]
+            ?? throw new InvalidOperationException("FamilyMobile:PhoneNumber is not configured. Run: dotnet user-secrets set \"FamilyMobile:PhoneNumber\" \"<value>\"");
+        private readonly string password = configuration["FamilyMobile:Password"]
+            ?? throw new InvalidOperationException("FamilyMobile:Password is not configured. Run: dotnet user-secrets set \"FamilyMobile:Password\" \"<value>\"");
         private readonly string billPayUrl = @"https://www.myfamilymobile.com/checkout";
 
         public override async Task LoginAsync(IPage page)

@@ -1,14 +1,17 @@
 using GuardianGaze.Models;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using System.Globalization;
 
 namespace GuardianGaze.Scrapers;
 
-internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger) : GuardianEyeBase("FirstEnergy")
+internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, IConfiguration configuration) : GuardianEyeBase("FirstEnergy")
 {
-    private readonly string _username = "REDACTED-USERNAME";
-    private readonly string _password = "REDACTED-PASSWORD";
+    private readonly string _username = configuration["FirstEnergy:Username"]
+        ?? throw new InvalidOperationException("FirstEnergy:Username is not configured. Run: dotnet user-secrets set \"FirstEnergy:Username\" \"<value>\"");
+    private readonly string _password = configuration["FirstEnergy:Password"]
+        ?? throw new InvalidOperationException("FirstEnergy:Password is not configured. Run: dotnet user-secrets set \"FirstEnergy:Password\" \"<value>\"");
     private readonly string _loginUrl = @"https://www.firstenergycorp.com/login/customer/oauth2/authorization/logIn";
     private readonly string _billPayUrl = @"https://www.firstenergycorp.com/my_account/pay_my_bill.html";
 
