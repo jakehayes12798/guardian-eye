@@ -1,3 +1,4 @@
+using GuardianGaze.Configuration;
 using GuardianGaze.GuardianEyes;
 using GuardianGaze.Interfaces;
 using GuardianGaze.Scrapers;
@@ -91,7 +92,9 @@ internal static class Program
         ConfigureSerilog(includeConsoleSink: false);
 
         var builder = Host.CreateApplicationBuilder();
-        builder.Configuration.AddUserSecrets(Assembly.GetExecutingAssembly());
+        builder.Configuration
+            .AddUserSecrets(Assembly.GetExecutingAssembly())
+            .AddBitwarden(BitwardenItems);
 
         builder.Logging.ClearProviders();
         builder.Logging.AddSerilog();
@@ -122,9 +125,17 @@ internal static class Program
 
     // --== SHARED ==-- //
 
+    // Bitwarden vault item names - edit these if yours are named differently.
+    private static readonly BitwardenItemMapping[] BitwardenItems =
+    [
+        new("FirstEnergy", "FirstEnergy:Username", "FirstEnergy:Password"),
+        new("Family Mobile", "FamilyMobile:PhoneNumber", "FamilyMobile:Password"),
+    ];
+
     private static IConfiguration BuildConfiguration() =>
         new ConfigurationBuilder()
             .AddUserSecrets(Assembly.GetExecutingAssembly())
+            .AddBitwarden(BitwardenItems)
             .Build();
 
     private static void ConfigureSerilog(bool includeConsoleSink, string path = "C:/Dev/logs/guardiangaze.log", string serverUrl = "http://localhost:5341")
