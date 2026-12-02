@@ -1,0 +1,277 @@
+<title>Guardian Gaze</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  /* Layout: header -> three stat tiles -> a vertical list of bill cards, one per scraper */
+  :root {
+    --font-display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --ink-2: #666666;
+    --border: rgba(11, 11, 11, 0.10);
+    --accent: #257de0;
+    --good: #0aac23;
+    --good-wash: #e8f8ea;
+    --critical: #dc3c3d;
+    --critical-wash: #fdecec;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --page: #0b0b0b;
+      --surface: #191919;
+      --ink: #efefef;
+      --ink-2: #9c9c9c;
+      --border: rgba(255, 255, 255, 0.10);
+      --accent: #338ced;
+      --good: #0aac23;
+      --good-wash: rgba(10, 172, 35, 0.14);
+      --critical: #eb6263;
+      --critical-wash: rgba(220, 60, 61, 0.16);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --border: rgba(255, 255, 255, 0.10);
+    --accent: #338ced;
+    --good: #0aac23;
+    --good-wash: rgba(10, 172, 35, 0.14);
+    --critical: #eb6263;
+    --critical-wash: rgba(220, 60, 61, 0.16);
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-body);
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  .page {
+    max-width: 760px;
+    margin: 0 auto;
+    padding-block: 2.5rem 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+
+  h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+
+  header { display: flex; flex-direction: column; gap: 0.35rem; }
+  header h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { color: var(--ink-2); font-size: 0.95rem; }
+  .asof { color: var(--ink-2); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+  }
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1rem 1.1rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  .stat .label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-2);
+  }
+  .stat .value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat .value.attention { color: var(--critical); }
+
+  .bills { display: flex; flex-direction: column; gap: 0.75rem; }
+
+  .bill-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.1rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+  .bill-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .bill-name { font-size: 1.05rem; font-weight: 600; min-width: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .demo-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.1rem 0.5rem;
+  }
+  .bill-amount { font-family: var(--font-display); font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    width: fit-content;
+  }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .pill.good { background: var(--good-wash); color: var(--good); }
+  .pill.good::before { background: var(--good); }
+  .pill.critical { background: var(--critical-wash); color: var(--critical); }
+  .pill.critical::before { background: var(--critical); }
+
+  .bill-detail { color: var(--ink-2); font-size: 0.88rem; }
+  .bill-detail b { color: var(--ink); font-weight: 600; }
+
+  footer {
+    border-top: 1px solid var(--border);
+    padding-top: 1.25rem;
+    color: var(--ink-2);
+    font-size: 0.82rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  footer code {
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    background: var(--page);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0.1rem 0.35rem;
+    font-size: 0.8rem;
+  }
+
+  @media (max-width: 520px) {
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stats .stat:first-child { grid-column: 1 / -1; }
+  }
+</style>
+
+<div class="page">
+  <header>
+    <h1>Guardian Gaze</h1>
+    <div class="subtitle">Consolidated bill snapshot</div>
+    <div class="asof" id="asof"></div>
+  </header>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="label">Total due (real accounts)</div>
+      <div class="value" id="stat-total">&nbsp;</div>
+    </div>
+    <div class="stat">
+      <div class="label">Tracked successfully</div>
+      <div class="value" id="stat-tracked">&nbsp;</div>
+    </div>
+    <div class="stat">
+      <div class="label">Needs attention</div>
+      <div class="value attention" id="stat-attention">&nbsp;</div>
+    </div>
+  </div>
+
+  <div class="bills" id="bills"></div>
+
+  <footer>
+    <div>This is a point-in-time snapshot, not a live connection — the page can't reach the Guardian Gaze MCP server running on your machine.</div>
+    <div>To refresh: run <code>dotnet GuardianGaze.dll --console</code>, or call the <code>get_all_bills</code> tool, then update the records in this file's script.</div>
+  </footer>
+</div>
+
+<script>
+  // Snapshot taken from a live get_all_bills run - replace this array to refresh.
+  const BILLS = [
+    {
+      name: "FirstEnergy",
+      demo: false,
+      success: true,
+      amountDue: 0.00,
+      dueDate: "2026-11-30",
+      statusLabel: "Account up to date",
+      detail: "Minimum amount due on 11/30/2026.",
+      fetchedAt: "2026-12-02T15:57:24.7622455-05:00"
+    },
+    {
+      name: "Example Co.",
+      demo: true,
+      success: true,
+      amountDue: 42.50,
+      dueDate: "2026-12-07",
+      statusLabel: "Demo data",
+      detail: "ExampleGuardianEye always returns fabricated data — not a real bill.",
+      fetchedAt: "2026-12-02T15:57:17.1000711-05:00"
+    },
+    {
+      name: "Family Mobile",
+      demo: false,
+      success: false,
+      amountDue: null,
+      dueDate: null,
+      statusLabel: "Blocked by site bot-protection",
+      detail: "The login page now sits behind an Imperva “Pardon Our Interruption” challenge. Guardian Gaze won't try to get around it — enter this one manually for now.",
+      fetchedAt: "2026-12-02T15:57:47.6018909-05:00"
+    }
+  ];
+
+  const money = n => n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+  const dateFmt = iso => new Date(iso + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+  const latest = BILLS.reduce((max, b) => new Date(b.fetchedAt) > new Date(max) ? b.fetchedAt : max, BILLS[0].fetchedAt);
+  document.getElementById("asof").textContent = "As of " + new Date(latest).toLocaleString(undefined, {
+    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"
+  });
+
+  const realBills = BILLS.filter(b => !b.demo);
+  const total = realBills.filter(b => b.success).reduce((sum, b) => sum + (b.amountDue || 0), 0);
+  const trackedCount = realBills.filter(b => b.success).length;
+  const attentionCount = realBills.filter(b => !b.success).length;
+
+  document.getElementById("stat-total").textContent = money(total);
+  document.getElementById("stat-tracked").textContent = `${trackedCount} / ${realBills.length}`;
+  document.getElementById("stat-attention").textContent = attentionCount;
+
+  const billsEl = document.getElementById("bills");
+  billsEl.innerHTML = BILLS.map(b => `
+    <div class="bill-card">
+      <div class="bill-head">
+        <div class="bill-name">
+          ${b.name}
+          ${b.demo ? '<span class="demo-tag">Demo</span>' : ''}
+        </div>
+        ${b.success ? `<div class="bill-amount">${money(b.amountDue)}</div>` : ''}
+      </div>
+      <div class="pill ${b.success ? 'good' : 'critical'}">${b.statusLabel}</div>
+      <div class="bill-detail">
+        ${b.dueDate ? `<b>Due ${dateFmt(b.dueDate)}.</b> ` : ''}${b.detail}
+      </div>
+    </div>
+  `).join("");
+</script>
