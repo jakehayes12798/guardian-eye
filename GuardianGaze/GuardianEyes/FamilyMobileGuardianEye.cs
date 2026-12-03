@@ -1,4 +1,5 @@
 using GuardianGaze.Models;
+using GuardianGaze.Scrapers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
