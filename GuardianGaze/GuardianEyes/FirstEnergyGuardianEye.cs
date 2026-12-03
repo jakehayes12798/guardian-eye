@@ -20,12 +20,9 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
         await page.GotoAsync(_loginUrl);
 
         await page.FillSafelyAsync("#signInName", _username);
-
         await page.FillSafelyAsync("#password", _password);
-
         await page.ClickSafelyAsync("#next");
 
-        // Wait until a known element appears
         await page.WaitForSelectorAsync("#main-content-wrap");
         _logger.LogInformation("Login complete!");
     }
@@ -34,14 +31,28 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
     {
         _logger.LogInformation("Fetching bill data...");
 
-        // The "Current Bill" card on the My Account landing page (where login lands us) now carries
-        // the amount due and due date - the old pay_my_bill.html page no longer shows them at all.
+        // The Current Bill card on the account landing page carries the amount due and due date.
         var amountText = await page.InnerTextAsync(".overview-amount-wrapper .overview-amount");
         var dueDateText = await page.InnerTextAsync(".overview-amount-wrapper .standard-text b");
 
-        // Convert strings to proper types
-        decimal.TryParse(amountText.Replace("$", "").Replace(",", "").Trim(), out var amount);
-        DateTime.TryParse(dueDateText.Trim(), provider: CultureInfo.InvariantCulture, out var dueDate);
+        // Never report a successful $0 balance when the page layout or value parsing has changed.
+        if (!decimal.TryParse(
+                amountText.Trim(),
+                NumberStyles.Currency,
+                CultureInfo.GetCultureInfo("en-US"),
+                out var amount))
+        {
+            throw new InvalidOperationException("FirstEnergy returned an amount that could not be parsed.");
+        }
+
+        if (!DateTime.TryParse(
+                dueDateText.Trim(),
+                CultureInfo.GetCultureInfo("en-US"),
+                DateTimeStyles.AllowWhiteSpaces,
+                out var dueDate))
+        {
+            throw new InvalidOperationException("FirstEnergy returned a due date that could not be parsed.");
+        }
 
         return new GuardianEyeReport
         {

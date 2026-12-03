@@ -3,10 +3,7 @@ using GuardianGaze.Scrapers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 
 namespace GuardianGaze.GuardianEyes
 {
@@ -27,22 +24,41 @@ namespace GuardianGaze.GuardianEyes
             await page.ClickSafelyAsync("#btn_continue25");
             await page.FillSafelyAsync("#password", password);
             await page.ClickSafelyAsync("#btn_login");
-            _logger.LogInformation("Successfully logged in!");
+            _logger.LogInformation("Login submitted for FamilyMobile.");
         }
 
         public override async Task<GuardianEyeReport> FetchBillDataAsync(IPage page)
         {
             _logger.LogInformation("Fetching bill data...");
-            var tempAmountDue = await page.Locator("div[tf-class='12-3-3-3'] strong.ng-binding").InnerTextAsync();
-            decimal amountDue = Decimal.Parse(tempAmountDue.Replace("$", "").Replace(",", ""));
-            string tempDueDate = await page.Locator("div[tf-class='12-6-6-6'] strong.ng-binding").InnerTextAsync();
+
+            var amountText = await page.Locator("div[tf-class='12-3-3-3'] strong.ng-binding").InnerTextAsync();
+            if (!decimal.TryParse(
+                    amountText.Trim(),
+                    NumberStyles.Currency,
+                    CultureInfo.GetCultureInfo("en-US"),
+                    out var amountDue))
+            {
+                throw new InvalidOperationException("Family Mobile returned an amount that could not be parsed.");
+            }
+
+            var dueDateText = await page.Locator("div[tf-class='12-6-6-6'] strong.ng-binding").InnerTextAsync();
+            if (!DateTime.TryParse(
+                    dueDateText.Trim(),
+                    CultureInfo.GetCultureInfo("en-US"),
+                    DateTimeStyles.AllowWhiteSpaces,
+                    out var dueDate))
+            {
+                throw new InvalidOperationException("Family Mobile returned a due date that could not be parsed.");
+            }
 
             return new GuardianEyeReport
             {
-                Name = this._name,
+                Name = _name,
                 AmountDue = amountDue,
-                DueDate = DateTime.TryParse(tempDueDate, CultureInfo.InvariantCulture, out DateTime dueDate) ? dueDate : null,
-                PaymentUrl = billPayUrl
+                DueDate = dueDate,
+                PaymentUrl = billPayUrl,
+                Success = true,
+                Message = "Fetched successfully"
             };
         }
     }
