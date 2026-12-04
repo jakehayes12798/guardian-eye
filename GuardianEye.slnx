@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/Solution Items/" />
+  <Project Path="GuardianEye.Core/GuardianEye.Core.csproj" />
+  <Project Path="GuardianEye.Lens.Bills/GuardianEye.Lens.Bills.csproj" />
+</Solution>

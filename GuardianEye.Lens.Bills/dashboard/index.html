@@ -1,4 +1,4 @@
-<title>Guardian Gaze</title>
+<title>GuardianEye - Bills</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -178,7 +178,7 @@
 
 <div class="page">
   <header>
-    <h1>Guardian Gaze</h1>
+    <h1>GuardianEye - Bills</h1>
     <div class="subtitle">Consolidated bill snapshot</div>
     <div class="asof" id="asof"></div>
   </header>
@@ -201,8 +201,8 @@
   <div class="bills" id="bills"></div>
 
   <footer>
-    <div>This is a point-in-time snapshot, not a live connection — the page can't reach the Guardian Gaze MCP server running on your machine.</div>
-    <div>To refresh: run <code>dotnet GuardianGaze.dll --console</code>, or call the <code>get_all_bills</code> tool, then update the records in this file's script.</div>
+    <div>This is a point-in-time snapshot, not a live connection — the page can't reach the Bills Lens MCP server running on your machine.</div>
+    <div>To refresh: run <code>dotnet GuardianEye.Lens.Bills.dll --console</code>, or call the <code>get_all_bills</code> tool, then update the records in this file's script.</div>
   </footer>
 </div>
 
@@ -226,7 +226,7 @@
       amountDue: 42.50,
       dueDate: "2026-12-07",
       statusLabel: "Demo data",
-      detail: "ExampleGuardianEye always returns fabricated data — not a real bill.",
+      detail: "ExampleBillSource always returns fabricated data — not a real bill.",
       fetchedAt: "2026-12-02T15:57:17.1000711-05:00"
     },
     {
@@ -236,7 +236,7 @@
       amountDue: null,
       dueDate: null,
       statusLabel: "Blocked by site bot-protection",
-      detail: "The login page now sits behind an Imperva “Pardon Our Interruption” challenge. Guardian Gaze won't try to get around it — enter this one manually for now.",
+      detail: "The login page now sits behind an Imperva “Pardon Our Interruption” challenge. GuardianEye won't try to get around it — enter this one manually for now.",
       fetchedAt: "2026-12-02T15:57:47.6018909-05:00"
     }
   ];

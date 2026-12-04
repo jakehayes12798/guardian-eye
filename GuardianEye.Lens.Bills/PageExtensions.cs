@@ -1,10 +1,10 @@
 using Microsoft.Playwright;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
-namespace GuardianGaze;
+namespace GuardianEye.Lens.Bills;
 
+/// <summary>
+/// Playwright <see cref="IPage">IPage</see> helpers used by bill sources.
+/// </summary>
 public static class PageExtensions
 {
     /// <summary>

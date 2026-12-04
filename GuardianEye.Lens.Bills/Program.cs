@@ -1,18 +1,17 @@
-using GuardianGaze.Configuration;
-using GuardianGaze.GuardianEyes;
-using GuardianGaze.Interfaces;
-using GuardianGaze.Scrapers;
+using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Logging;
+using GuardianEye.Lens.Bills.Interfaces;
+using GuardianEye.Lens.Bills.Services;
+using GuardianEye.Lens.Bills.Sources;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Playwright;
 using Serilog;
-using Serilog.Configuration;
 using System;
 using System.Reflection;
 
-namespace GuardianGaze;
+namespace GuardianEye.Lens.Bills;
 
 internal static class Program
 {
@@ -32,15 +31,15 @@ internal static class Program
 
     private static async Task RunConsoleAsync()
     {
-        Console.WriteLine("Starting Bill Scraper...");
+        Console.WriteLine("Starting Bills Lens...");
 
-        ConfigureSerilog(includeConsoleSink: true);
+        SerilogSetup.Configure(includeConsoleSink: true, path: LogPath);
         var serviceProvider = BuildServiceProvider();
 
-        var manager = serviceProvider.GetRequiredService<Services.GuardianGaze>();
+        var orchestrator = serviceProvider.GetRequiredService<BillsOrchestrator>();
         try
         {
-            var results = await manager.RunAllAsync();
+            var results = await orchestrator.RunAllAsync();
 
             results = results.OrderBy(r => r.DueDate).ToList();
 
@@ -71,12 +70,12 @@ internal static class Program
             })
 
             // --== ORCHESTRATOR ==-- //
-            .AddSingleton<Services.GuardianGaze>()
+            .AddSingleton<BillsOrchestrator>()
 
-            // --== EYES ==-- //
-            .AddSingleton<IGuardianEye, FirstEnergyGuardianEye>()
-            .AddSingleton<IGuardianEye, ExampleGuardianEye>()
-            .AddSingleton<IGuardianEye, FamilyMobileGuardianEye>()
+            // --== SOURCES ==-- //
+            .AddSingleton<IBillSource, FirstEnergyBillSource>()
+            .AddSingleton<IBillSource, ExampleBillSource>()
+            .AddSingleton<IBillSource, FamilyMobileBillSource>()
 
             // --== FINALIZE ==-- //
             .BuildServiceProvider();
@@ -89,24 +88,24 @@ internal static class Program
     private static async Task RunMcpServerAsync()
     {
         // No console sink here: stdout is the MCP transport, so only File + Seq logging is safe.
-        ConfigureSerilog(includeConsoleSink: false);
+        SerilogSetup.Configure(includeConsoleSink: false, path: LogPath);
 
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration
             .AddUserSecrets(Assembly.GetExecutingAssembly())
-            .AddBitwarden(BitwardenItems);
+            .AddSecretsManager(SecretMappings);
 
         builder.Logging.ClearProviders();
         builder.Logging.AddSerilog();
 
         builder.Services
             // --== ORCHESTRATOR ==-- //
-            .AddSingleton<Services.GuardianGaze>()
+            .AddSingleton<BillsOrchestrator>()
 
-            // --== EYES ==-- //
-            .AddSingleton<IGuardianEye, FirstEnergyGuardianEye>()
-            .AddSingleton<IGuardianEye, ExampleGuardianEye>()
-            .AddSingleton<IGuardianEye, FamilyMobileGuardianEye>();
+            // --== SOURCES ==-- //
+            .AddSingleton<IBillSource, FirstEnergyBillSource>()
+            .AddSingleton<IBillSource, ExampleBillSource>()
+            .AddSingleton<IBillSource, FamilyMobileBillSource>();
 
         builder.Services
             .AddMcpServer()
@@ -125,39 +124,21 @@ internal static class Program
 
     // --== SHARED ==-- //
 
-    // Bitwarden vault item names - edit these if yours are named differently.
-    private static readonly BitwardenItemMapping[] BitwardenItems =
+    private const string LogPath = "C:/Dev/logs/guardianeye-bills.log";
+
+    // Bitwarden Secrets Manager secret IDs - replace these placeholders with your real secret IDs once
+    // you've created them in your Secrets Manager account (see docs/adr/0005-secrets-via-bitwarden-on-host.md).
+    private static readonly SecretMapping[] SecretMappings =
     [
-        new("FirstEnergy", "FirstEnergy:Username", "FirstEnergy:Password"),
-        new("Family Mobile", "FamilyMobile:PhoneNumber", "FamilyMobile:Password"),
+        new("00000000-0000-0000-0000-000000000001", "FirstEnergy:Username"), // TODO: replace with real secret ID
+        new("00000000-0000-0000-0000-000000000002", "FirstEnergy:Password"), // TODO: replace with real secret ID
+        new("00000000-0000-0000-0000-000000000003", "FamilyMobile:PhoneNumber"), // TODO: replace with real secret ID
+        new("00000000-0000-0000-0000-000000000004", "FamilyMobile:Password"), // TODO: replace with real secret ID
     ];
 
     private static IConfiguration BuildConfiguration() =>
         new ConfigurationBuilder()
             .AddUserSecrets(Assembly.GetExecutingAssembly())
-            .AddBitwarden(BitwardenItems)
+            .AddSecretsManager(SecretMappings)
             .Build();
-
-    private static void ConfigureSerilog(bool includeConsoleSink, string path = "C:/Dev/logs/guardiangaze.log", string serverUrl = "http://localhost:5341")
-    {
-        // Configure Serilog
-        string outputTemplate = @"[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
-
-        var loggerConfiguration = new LoggerConfiguration()
-            .MinimumLevel.Debug()
-            .Enrich.FromLogContext()
-            .WriteTo.File(formatter: new Serilog.Formatting.Compact.RenderedCompactJsonFormatter(),
-                          path,
-                          rollingInterval: RollingInterval.Day)
-            // If you don't have Seq installed, you can get it from https://datalust.co/download
-            .WriteTo.Seq(serverUrl);
-
-        if (includeConsoleSink)
-        {
-            loggerConfiguration = loggerConfiguration.WriteTo.Console(outputTemplate: outputTemplate,
-                             theme: Serilog.Sinks.SystemConsole.Themes.AnsiConsoleTheme.Code);
-        }
-
-        Log.Logger = loggerConfiguration.CreateLogger();
-    }
 }

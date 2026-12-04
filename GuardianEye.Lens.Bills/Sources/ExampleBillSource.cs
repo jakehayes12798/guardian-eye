@@ -1,12 +1,16 @@
-using GuardianGaze.Models;
+using GuardianEye.Lens.Bills.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
-using Serilog.Core;
 
-namespace GuardianGaze.Scrapers;
+namespace GuardianEye.Lens.Bills.Sources;
 
-public class ExampleGuardianEye(ILogger<ExampleGuardianEye> logger) : GuardianEyeBase("Example")
+/// <summary>
+/// A fake bill source that always returns the same dummy bill, for exercising the pipeline without touching a
+/// real site.
+/// </summary>
+public class ExampleBillSource(ILogger<ExampleBillSource> logger) : BillSourceBase("Example")
 {
+    /// <inheritdoc/>
     public override async Task LoginAsync(IPage page)
     {
         // Pretend login
@@ -15,13 +19,14 @@ public class ExampleGuardianEye(ILogger<ExampleGuardianEye> logger) : GuardianEy
         logger.LogInformation("[Example] Logged in!");
     }
 
-    public override async Task<GuardianEyeReport> FetchBillDataAsync(IPage page)
+    /// <inheritdoc/>
+    public override async Task<BillReport> FetchBillDataAsync(IPage page)
     {
         logger.LogInformation("[Example] Fetching bill data...");
         await Task.Delay(1000);
 
         // Return dummy data
-        return new GuardianEyeReport
+        return new BillReport
         {
             Name = "Example Co.",
             AmountDue = 42.50m,

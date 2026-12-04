@@ -1,0 +1,25 @@
+using GuardianEye.Lens.Bills.Services;
+using ModelContextProtocol.Server;
+using System.ComponentModel;
+using System.Text.Json;
+
+namespace GuardianEye.Lens.Bills.Tools;
+
+/// <summary>
+/// Exposes the Bills Lens's <c>get_all_bills</c> MCP tool.
+/// </summary>
+[McpServerToolType]
+public class BillsTool(BillsOrchestrator orchestrator)
+{
+    /// <summary>
+    /// Runs every configured bill source and returns a consolidated, JSON-encoded list of bills: name, amount
+    /// due, due date, payment URL, and success/error status for each.
+    /// </summary>
+    [McpServerTool, Description("Runs every configured bill source and returns a consolidated, JSON-encoded list of bills: name, amount due, due date, payment URL, and success/error status for each.")]
+    public async Task<string> GetAllBillsAsync()
+    {
+        var results = await orchestrator.RunAllAsync();
+        var ordered = results.OrderBy(r => r.DueDate).ToList();
+        return JsonSerializer.Serialize(ordered, new JsonSerializerOptions { WriteIndented = true });
+    }
+}

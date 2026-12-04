@@ -1,12 +1,15 @@
-using GuardianGaze.Models;
+using GuardianEye.Lens.Bills.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using System.Globalization;
 
-namespace GuardianGaze.Scrapers;
+namespace GuardianEye.Lens.Bills.Sources;
 
-internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, IConfiguration configuration) : GuardianEyeBase("FirstEnergy")
+/// <summary>
+/// Reads the current bill from FirstEnergy's "My Account" landing page.
+/// </summary>
+internal class FirstEnergyBillSource(ILogger<FirstEnergyBillSource> _logger, IConfiguration configuration) : BillSourceBase("FirstEnergy")
 {
     private readonly string _username = configuration["FirstEnergy:Username"]
         ?? throw new InvalidOperationException("FirstEnergy:Username is not configured. Run: dotnet user-secrets set \"FirstEnergy:Username\" \"<value>\"");
@@ -14,6 +17,7 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
         ?? throw new InvalidOperationException("FirstEnergy:Password is not configured. Run: dotnet user-secrets set \"FirstEnergy:Password\" \"<value>\"");
     private readonly string _loginUrl = @"https://www.firstenergycorp.com/login/customer/oauth2/authorization/logIn";
 
+    /// <inheritdoc/>
     public override async Task LoginAsync(IPage page)
     {
         _logger.LogInformation("Navigating to login page...");
@@ -27,7 +31,8 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
         _logger.LogInformation("Login complete!");
     }
 
-    public override async Task<GuardianEyeReport> FetchBillDataAsync(IPage page)
+    /// <inheritdoc/>
+    public override async Task<BillReport> FetchBillDataAsync(IPage page)
     {
         _logger.LogInformation("Fetching bill data...");
 
@@ -54,7 +59,7 @@ internal class FirstEnergyGuardianEye(ILogger<FirstEnergyGuardianEye> _logger, I
             throw new InvalidOperationException("FirstEnergy returned a due date that could not be parsed.");
         }
 
-        return new GuardianEyeReport
+        return new BillReport
         {
             Name = "FirstEnergy",
             AmountDue = amount,
