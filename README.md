@@ -1,130 +1,71 @@
-﻿# BillScraper
+﻿# Guardian Gaze
 
-🪜 Phase 1: The Scraper (Minimum Viable Magic)
+Guardian Gaze keeps watch over Jake's household bills and (eventually) other
+personal/household data, and makes that information available to AI assistants
+(Claude, Codex, ...) through the [Model Context Protocol](https://modelcontextprotocol.io).
 
-Goal: Get something working — even if it’s ugly.
-You want to prove that you can fetch and extract key info from one site (say, your car insurance or electric bill).
+## What it does today
 
-## 🔧 Stack
+Guardian Gaze is a single .NET 10 app with two run modes:
 
-C# (your comfort zone)
+- **MCP server mode (default)** — `dotnet GuardianGaze.dll`, with no arguments. Starts
+  an MCP server over stdio and exposes a `get_all_bills` tool that runs every scraper
+  below and returns a consolidated, JSON-encoded list of bills (name, amount due, due
+  date, payment URL, success/error status). This is the mode an MCP client (Claude
+  Desktop, Codex, etc.) launches as a child process.
+- **Console mode** — `dotnet GuardianGaze.dll --console`. Runs the same scrapers
+  once, logs the results to the console, and exits. Useful for a quick manual check or
+  for debugging a scraper without an MCP client in the loop.
 
-Playwright (preferred over Selenium now — faster, stabler, easier async handling)
+### Bill scrapers ("Guardian Eyes")
 
-Console or WinForms UI just to show output in a text box or table
+Each bill source is a `IGuardianEye` implementation under `GuardianEyes/`: it logs into
+the provider's site with Playwright (headless Chromium by default) and scrapes the
+amount due and due date off the account page.
 
-## 🧩 Folder Layout
-```
-BillTracker/
-│
-├── Scrapers/
-│   ├── IBillScraper.cs        # interface: Login(), FetchBillData()
-│   ├── ElectricBillScraper.cs
-│   ├── InternetBillScraper.cs
-│   └── ...
-│
-├── Models/
-│   └── BillRecord.cs          # Name, AmountDue, DueDate, Url, Success, Timestamp
-│
-├── Services/
-│   └── ScraperManager.cs      # Runs all scrapers, returns combined list
-│
-└── Program.cs                 # Entry point (temporary UI)
-```
+| Scraper | Status |
+|---|---|
+| `FirstEnergyGuardianEye` | Working. Reads the amount-due widget off the "My Account" landing page. |
+| `FamilyMobileGuardianEye` | **Not fixed, by design.** The login page is behind a genuine Imperva bot-detection challenge. Guardian Gaze will not attempt to get around bot detection, so this one needs to be checked manually for now. |
+| `ExampleGuardianEye` | A fake scraper that always returns the same dummy bill. Useful for exercising the pipeline without touching a real site. |
 
-## 🧠 Flow
+All scrapers run concurrently (bounded by `GuardianGaze:MaxConcurrency`, default 2) in
+their own browser context, coordinated by `Services/GuardianGaze.cs`.
 
-Each scraper logs in → navigates to billing page → extracts AmountDue, DueDate, etc.
+### Credentials
 
-The ScraperManager runs each one and returns a list of BillRecord objects.
+Each scraper reads its username/password from `IConfiguration` — nothing is
+hardcoded. Configuration is resolved in this order:
 
-You display them in a DataGridView or console table.
+1. **Bitwarden** (`Configuration/BitwardenConfigurationProvider.cs`) — if the
+   Bitwarden CLI (`bw`) is installed and the vault is already unlocked in the current
+   shell (`bw unlock`, done by you — this provider never sees or prompts for your
+   master password), it reads the mapped vault items by name and wins if present.
+2. **.NET User Secrets** — a machine-local fallback for anything Bitwarden didn't
+   supply (vault locked, CLI missing, item not found).
 
-Success and error logs print to the console (or a text box).
+Vault item names and which config keys they populate are set in the `BitwardenItems`
+array in `Program.cs`.
 
-This gives you instant gratification and a foundation to build on — you’ll see it working before you ever touch databases or UIs.
+### Dashboard
 
-💾 Phase 2: Add Local Database Storage
+`dashboard/index.html` is a static, hand-updated snapshot dashboard (not a live
+connection to the MCP server) showing the most recent bill data in a readable
+light/dark-aware layout. Refresh it by re-running `get_all_bills` or
+`--console` and updating the embedded `BILLS` array in the page.
 
-Goal: Keep and query results, rather than losing them each run.
+### Logging
 
-🔧 Stack
+Serilog writes structured logs to a local file (and optionally Seq, if you have it
+running) in both modes; console-mode also logs to the console. MCP server mode never
+writes to stdout outside the JSON-RPC protocol itself, since stdout *is* the MCP
+transport.
 
-SQLite via System.Data.SQLite or Dapper (simple ORM)
+## Where this is headed
 
-Add one table: Bills
-
-Column	Type	Example
-Id	int	1
-Name	text	“Geico”
-AmountDue	decimal	142.35
-DueDate	date	2025-11-02
-PaymentUrl	text	“https://geico.com/pay”
-
-Success	bool	true
-FetchedAt	datetime	2025-10-25T14:00
-🧠 Flow
-
-After each scraper run, upsert (update/insert) into SQLite.
-
-Later, you’ll be able to query things like:
-
-SELECT * FROM Bills WHERE DueDate <= date('now', '+7 days');
-
-
-You can even add a “Mark Paid” field later.
-
-💻 Phase 3: Build a Real Dashboard UI
-
-Goal: A cozy, visual way to view all bills at once.
-
-🔧 Stack options
-
-WinForms (fast, easy)
-
-WPF (prettier)
-
-Blazor Desktop (if you want modern web UI but still local)
-
-🧠 Components
-
-DataGridView showing all bills
-
-Color-coded rows:
-
-Red = due soon
-
-Green = paid
-
-Gray = error fetching
-
-Buttons:
-
-“Refresh All” → re-runs scrapers
-
-“Open Bill” → opens the URL in your browser
-
-“Mark Paid” → updates database
-
-Now you’ve got a self-contained system that feels like a real product.
-
-☁️ Phase 4: Optional Cloud / Mobile
-
-If you ever want phone access:
-
-Sync SQLite to Supabase (Postgres).
-
-Or just expose a lightweight API from your PC with ASP.NET and access it via browser or app.
-
-This stage is pure bonus — everything already works offline.
-
-❤️ ADHD-Friendly Tips for Success
-
-One scraper = one victory. Treat each new bill website as its own “mini project.”
-
-Never jump phases early. Don’t think about dashboards while debugging a scraper.
-
-Commit after every milestone. Use Git (even privately). Version control = peace of mind.
-
-Add a “status.txt” file in the project root where you jot what’s done, what’s next.
-It’s grounding and prevents overwhelm after a break.
+Guardian Gaze is meant to grow from "one bill-scraping MCP server" into a personal hub
+covering more of Jake's household/personal domains (finances via Plaid, smart home,
+health, ...), each as its own MCP server, reachable from any MCP client — including
+eventually from his phone. That architecture is being worked out deliberately rather
+than organically: see `CONTEXT.md` for the settled terminology and `docs/adr/` for the
+load-bearing decisions as they're made, once that process has run.

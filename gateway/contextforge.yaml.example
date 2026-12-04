@@ -1,0 +1,19 @@
+# Template for mcp-context-forge's config. Copy to contextforge.yaml (gitignored) and
+# fill in real values once each Lens exists — see docs/adr/0002-mcp-context-forge-as-gateway.md
+# and docs/adr/0005-secrets-via-bitwarden-on-host.md for why this is shaped this way.
+#
+# This is illustrative, not a verified-working config: check mcp-context-forge's own
+# docs for its exact schema before deploying.
+
+gateway:
+  # The bearer token clients (Claude, ChatGPT) must present. Populated from Bitwarden
+  # at launch (the "GuardianEye Gateway" vault item), never hardcoded here.
+  auth_token: "${GUARDIANEYE_GATEWAY_TOKEN}"
+
+upstreams:
+  # One entry per Lens. Each Lens serves Streamable HTTP on its own local port.
+  - name: bills
+    url: "http://localhost:5101/mcp"
+  - name: finance
+    url: "http://localhost:5102/mcp"
+  # Add one line per future Lens (health, smart-home, ...).
