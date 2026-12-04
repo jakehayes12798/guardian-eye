@@ -52,7 +52,10 @@ the page.
 - **Secrets** — `Configuration/SecretsManagerConfigurationProvider.cs` resolves config
   values from [Bitwarden Secrets Manager](https://bitwarden.com/products/secrets-manager/)
   via the `bws` CLI, falling back to .NET User Secrets for anything not found there. See
-  [ADR-0005](docs/adr/0005-secrets-via-bitwarden-on-host.md).
+  [ADR-0005](docs/adr/0005-secrets-via-bitwarden-on-host.md). Run
+  [`scripts/setup-bitwarden-secrets-manager.sh`](scripts/setup-bitwarden-secrets-manager.sh)
+  (Git Bash) to walk through creating the organization, project, secrets, and
+  machine-account token this provider needs.
 - **Logging** — `Logging/SerilogSetup.cs` configures the shared Serilog pipeline (file +
   Seq, plus console in `--console` mode) used by every Lens. MCP server mode never
   writes to stdout outside the JSON-RPC protocol itself, since stdout *is* the MCP
