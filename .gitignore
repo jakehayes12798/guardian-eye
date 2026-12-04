@@ -3,3 +3,9 @@
 [Oo]bj/
 gateway/contextforge.yaml
 .env
+.vs/
+*.user
+*.suo
+appsettings.Development.json
+secrets.json
+*.bundle

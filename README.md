@@ -17,6 +17,10 @@ This README distinguishes what is **implemented** from what is **planned**. The
 architecture documents are decisions and blueprints, not claims that every component
 already exists.
 
+> A personal project, built in the open. It runs against private data (household bills, finances,
+> health and pet records) that is never stored in this repository: credentials live in Bitwarden Secrets
+> Manager and .NET User Secrets, and data lives in a local PostgreSQL database. Licensed under MIT.
+
 ## Implemented
 
 ### Bills Lens (`GuardianEye.Lens.Bills`)

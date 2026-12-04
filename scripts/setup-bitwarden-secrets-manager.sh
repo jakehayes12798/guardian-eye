@@ -185,7 +185,6 @@ finish() {
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$REPO_DIR/.env"
-PROGRAM_CS="$REPO_DIR/GuardianEye.Lens.Bills/Program.cs"
 
 TOTAL_STAGES=7
 
@@ -285,8 +284,8 @@ warn "Windows apps only pick up new user env vars at their NEXT launch —"
 warn "fully quit and reopen Claude Desktop / Codex (not just close the window)"
 warn "before GuardianEye.Lens.Bills will see this token."
 
-# ── Stage 7: verify + patch the placeholder secret IDs ─────────────────────
-stage "Verify bws output shape, then patch Program.cs"
+# ── Stage 7: verify + save the secret IDs ─────────────────────
+stage "Verify bws output shape, then save the secret IDs"
 say "GuardianEye.Core/Configuration/SecretsManagerConfigurationProvider.cs assumes"
 say "'bws secret get <id>' prints a JSON object with a \"value\" field. Let's check"
 say "that against a real call before trusting it."
@@ -303,21 +302,18 @@ else
 fi
 
 say ""
-if confirm "Patch the placeholder secret-ID GUIDs in Program.cs with the real ones captured above?"; then
-  if [[ -f "$PROGRAM_CS" ]]; then
-    sed -i \
-      -e "s/00000000-0000-0000-0000-000000000001/${FIRSTENERGY_USERNAME_SECRET_ID}/" \
-      -e "s/00000000-0000-0000-0000-000000000002/${FIRSTENERGY_PASSWORD_SECRET_ID}/" \
-      -e "s/00000000-0000-0000-0000-000000000003/${FAMILYMOBILE_PHONENUMBER_SECRET_ID}/" \
-      -e "s/00000000-0000-0000-0000-000000000004/${FAMILYMOBILE_PASSWORD_SECRET_ID}/" \
-      "$PROGRAM_CS"
-    note "✓ patched $PROGRAM_CS — review the diff (git diff) before committing."
+if confirm "Save the secret IDs to .NET User Secrets for GuardianEye.Lens.Bills (keeps them out of source control)?"; then
+  BILLS_PROJECT="$REPO_DIR/GuardianEye.Lens.Bills"
+  if dotnet user-secrets set "GuardianEye:Lens:Bills:SecretIds:FirstEnergy.Username" "$FIRSTENERGY_USERNAME_SECRET_ID" --project "$BILLS_PROJECT" >/dev/null \
+    && dotnet user-secrets set "GuardianEye:Lens:Bills:SecretIds:FirstEnergy.Password" "$FIRSTENERGY_PASSWORD_SECRET_ID" --project "$BILLS_PROJECT" >/dev/null \
+    && dotnet user-secrets set "GuardianEye:Lens:Bills:SecretIds:FamilyMobile.PhoneNumber" "$FAMILYMOBILE_PHONENUMBER_SECRET_ID" --project "$BILLS_PROJECT" >/dev/null \
+    && dotnet user-secrets set "GuardianEye:Lens:Bills:SecretIds:FamilyMobile.Password" "$FAMILYMOBILE_PASSWORD_SECRET_ID" --project "$BILLS_PROJECT" >/dev/null; then
+    note "✓ saved 4 secret IDs to User Secrets for GuardianEye.Lens.Bills"
   else
-    SKIPPED+=("patch Program.cs — file not found at $PROGRAM_CS, update SecretMappings by hand")
-    warn "couldn't find $PROGRAM_CS — update SecretMappings there by hand"
+    SKIPPED+=("save the 4 secret IDs recorded in $ENV_FILE to User Secrets (key pattern GuardianEye:Lens:Bills:SecretIds:<Section>.<Name>)")
   fi
 else
-  SKIPPED+=("patch Program.cs's SecretMappings by hand with the 4 secret IDs recorded in $ENV_FILE")
+  SKIPPED+=("save the 4 secret IDs recorded in $ENV_FILE to User Secrets (key pattern GuardianEye:Lens:Bills:SecretIds:<Section>.<Name>)")
 fi
 
 finish

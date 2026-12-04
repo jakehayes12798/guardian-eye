@@ -93,7 +93,7 @@ internal static class Program
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration
             .AddUserSecrets(Assembly.GetExecutingAssembly())
-            .AddSecretsManager(SecretMappings);
+            .AddSecretsManager(LoadSecretMappings());
 
         builder.Logging.ClearProviders();
         builder.Logging.AddSerilog();
@@ -126,19 +126,25 @@ internal static class Program
 
     private const string LogPath = "C:/Dev/logs/guardianeye-bills.log";
 
-    // Bitwarden Secrets Manager secret IDs - replace these placeholders with your real secret IDs once
-    // you've created them in your Secrets Manager account (see docs/adr/0005-secrets-via-bitwarden-on-host.md).
-    private static readonly SecretMapping[] SecretMappings =
-    [
-        new("00000000-0000-0000-0000-000000000001", "FirstEnergy:Username"),
-        new("00000000-0000-0000-0000-000000000002", "FirstEnergy:Password"),
-        new("00000000-0000-0000-0000-000000000003", "FamilyMobile:PhoneNumber"),
-        new("00000000-0000-0000-0000-000000000004", "FamilyMobile:Password"),
-    ];
+    // Bitwarden Secrets Manager secret IDs live in User Secrets (or environment variables), not in source:
+    //   GuardianEye:Lens:Bills:SecretIds:FirstEnergy.Username = <secret id>
+    // The key after "SecretIds:" is the config key the secret value is written to, with "." standing in for ":".
+    // See docs/adr/0005-secrets-via-bitwarden-on-host.md and scripts/setup-bitwarden-secrets-manager.sh.
+    private static SecretMapping[] LoadSecretMappings()
+    {
+        var ids = new ConfigurationBuilder()
+            .AddUserSecrets(Assembly.GetExecutingAssembly())
+            .AddEnvironmentVariables()
+            .Build();
+        return ids.GetSection("GuardianEye:Lens:Bills:SecretIds").GetChildren()
+            .Where(c => !string.IsNullOrWhiteSpace(c.Value))
+            .Select(c => new SecretMapping(c.Value!, c.Key.Replace(".", ":")))
+            .ToArray();
+    }
 
     private static IConfiguration BuildConfiguration() =>
         new ConfigurationBuilder()
             .AddUserSecrets(Assembly.GetExecutingAssembly())
-            .AddSecretsManager(SecretMappings)
+            .AddSecretsManager(LoadSecretMappings())
             .Build();
 }
