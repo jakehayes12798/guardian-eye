@@ -1,0 +1,410 @@
+[*.cs]
+
+#### MARK: Organize Usings
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+
+#### MARK: File Meta
+# Suppresses IDE0073 — no file header required on internal projects.
+file_header_template = unset
+
+# Enforce consistent line endings and a final newline, but do not require UTF-8 with BOM (SA1412).
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8
+
+#### MARK: this. / Me. Preferences
+dotnet_style_qualification_for_event = false:warning
+dotnet_style_qualification_for_field = false:warning
+dotnet_style_qualification_for_method = false:warning
+dotnet_style_qualification_for_property = false:warning
+
+#### MARK:Language Keywords vs BCL Types
+# Backed by SA1121. Prefer string/int/bool over String/Int32/Boolean.
+dotnet_style_predefined_type_for_locals_parameters_members = true:warning
+dotnet_style_predefined_type_for_member_access = true:warning
+
+#### MARK: Parentheses Preferences ####
+# Backed by SA1407/SA1408. Make operator precedence explicit for human readers.
+dotnet_style_parentheses_in_arithmetic_binary_operators = always_for_clarity:warning
+dotnet_style_parentheses_in_other_binary_operators = always_for_clarity:warning
+dotnet_style_parentheses_in_other_operators = never_if_unnecessary:suggestion
+dotnet_style_parentheses_in_relational_binary_operators = always_for_clarity:warning
+
+#### MARK: Modifier Preferences ####
+# Backed by SA1400. Every member must declare its access modifier explicitly.
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+
+#### MARK: Expression-Level Preferences ####
+dotnet_prefer_system_hash_code = true:suggestion
+dotnet_style_coalesce_expression = true:warning
+dotnet_style_collection_initializer = true:warning
+dotnet_style_explicit_tuple_names = true:warning
+dotnet_style_namespace_match_folder = true:warning
+dotnet_style_null_propagation = true:warning
+dotnet_style_object_initializer = true:warning
+dotnet_style_operator_placement_when_wrapping = beginning_of_line
+dotnet_style_prefer_auto_properties = true:warning
+dotnet_style_prefer_collection_expression = when_types_loosely_match:suggestion
+dotnet_style_prefer_compound_assignment = true:warning
+dotnet_style_prefer_conditional_expression_over_assignment = true:suggestion
+dotnet_style_prefer_conditional_expression_over_return = true:suggestion
+dotnet_style_prefer_foreach_explicit_cast_in_source = when_strongly_typed
+dotnet_style_prefer_inferred_anonymous_type_member_names = true:suggestion
+dotnet_style_prefer_inferred_tuple_names = true:suggestion
+dotnet_style_prefer_is_null_check_over_reference_equality_method = true:warning
+dotnet_style_prefer_non_hidden_explicit_cast_in_source = true
+dotnet_style_prefer_simplified_boolean_expressions = true:warning
+dotnet_style_prefer_simplified_interpolation = true:warning
+
+#### MARK: Field Preferences ####
+dotnet_style_readonly_field = true:warning
+
+#### MARK: Parameter Preferences ####
+dotnet_code_quality_unused_parameters = all:warning
+
+#### Suppression Preferences ####
+dotnet_remove_unnecessary_suppression_exclusions = none
+
+#### var Preferences ####
+# Convention: var when the type is apparent from the right-hand side (new ExplicitType()).
+# Explicit type required everywhere else — never var for built-ins.
+csharp_style_var_for_built_in_types = false:warning
+csharp_style_var_when_type_is_apparent = true:warning
+csharp_style_var_elsewhere = false
+
+#### Expression-Bodied Members ####
+csharp_style_expression_bodied_accessors = true:warning
+csharp_style_expression_bodied_constructors = false:warning
+csharp_style_expression_bodied_indexers = true:warning
+csharp_style_expression_bodied_lambdas = true:warning
+csharp_style_expression_bodied_local_functions = false:warning
+csharp_style_expression_bodied_methods = when_on_single_line:suggestion
+csharp_style_expression_bodied_operators = when_on_single_line:suggestion
+csharp_style_expression_bodied_properties = true:warning
+
+#### Pattern Matching Preferences ####
+csharp_style_pattern_matching_over_as_with_null_check = true:warning
+csharp_style_pattern_matching_over_is_with_cast_check = true:warning
+csharp_style_prefer_extended_property_pattern = true:suggestion
+csharp_style_prefer_not_pattern = true:warning
+csharp_style_prefer_pattern_matching = true:warning
+csharp_style_prefer_switch_expression = true:suggestion
+
+#### Null-Checking Preferences ####
+csharp_style_conditional_delegate_call = true:warning
+
+#### Modifier Preferences (C#) ####
+csharp_prefer_static_anonymous_function = true:warning
+csharp_prefer_static_local_function = true:warning
+csharp_preferred_modifier_order = public,private,protected,internal,file,static,extern,new,virtual,abstract,sealed,override,readonly,unsafe,required,volatile,async:warning
+csharp_style_prefer_readonly_struct = true:warning
+csharp_style_prefer_readonly_struct_member = true:warning
+
+#### Code-Block Preferences ####
+csharp_prefer_braces = always:warning
+csharp_prefer_simple_using_statement = true:suggestion
+csharp_prefer_system_threading_lock = true:suggestion
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_prefer_method_group_conversion = true:suggestion
+csharp_style_prefer_primary_constructors = true:suggestion
+csharp_style_prefer_simple_property_accessors = true:suggestion
+csharp_style_prefer_top_level_statements = false:suggestion
+
+#### Expression-Level Preferences (C#) ####
+csharp_prefer_simple_default_expression = true:warning
+csharp_style_deconstructed_variable_declaration = true:suggestion
+csharp_style_inlined_variable_declaration = true:warning
+csharp_style_prefer_implicitly_typed_lambda_expression = true:suggestion
+csharp_style_prefer_index_operator = true:suggestion
+csharp_style_prefer_local_over_anonymous_function = true:suggestion
+csharp_style_prefer_null_check_over_type_check = true:warning
+csharp_style_prefer_range_operator = true:suggestion
+csharp_style_prefer_tuple_swap = true:suggestion
+csharp_style_prefer_unbound_generic_type_in_nameof = true:suggestion
+csharp_style_prefer_utf8_string_literals = true:suggestion
+csharp_style_throw_expression = true:warning
+csharp_style_unused_value_assignment_preference = discard_variable:warning
+csharp_style_unused_value_expression_statement_preference = discard_variable:suggestion
+
+#### Using Directive Placement ####
+# SA1200 also enforces this. Standard: usings go inside the namespace block.
+csharp_using_directive_placement = inside_namespace:warning
+
+#### Naming Styles ####
+
+# ── Constants: PascalCase (e.g. MaxRetryCount, DefaultTimeout)
+dotnet_naming_rule.constants_pascal_case.severity = error
+dotnet_naming_rule.constants_pascal_case.symbols = constants
+dotnet_naming_rule.constants_pascal_case.style = pascal_case
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.applicable_accessibilities = *
+dotnet_naming_symbols.constants.required_modifiers = const
+
+# ── Private instance fields: _camelCase (e.g. _connectionString, _logger)
+dotnet_naming_rule.private_fields_underscore_camel.severity = warning
+dotnet_naming_rule.private_fields_underscore_camel.symbols = private_instance_fields
+dotnet_naming_rule.private_fields_underscore_camel.style = underscore_camel_case
+dotnet_naming_symbols.private_instance_fields.applicable_kinds = field
+dotnet_naming_symbols.private_instance_fields.applicable_accessibilities = private, private_protected
+dotnet_naming_symbols.private_instance_fields.required_modifiers =
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+dotnet_naming_style.underscore_camel_case.required_suffix =
+dotnet_naming_style.underscore_camel_case.word_separator =
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+
+# ── Interfaces: IPascalCase
+dotnet_naming_rule.interface_should_be_begins_with_i.severity = error
+dotnet_naming_rule.interface_should_be_begins_with_i.symbols = interface
+dotnet_naming_rule.interface_should_be_begins_with_i.style = begins_with_i
+dotnet_naming_symbols.interface.applicable_kinds = interface
+dotnet_naming_symbols.interface.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+dotnet_naming_symbols.interface.required_modifiers =
+
+# ── Types: PascalCase
+dotnet_naming_rule.types_should_be_pascal_case.severity = error
+dotnet_naming_rule.types_should_be_pascal_case.symbols = types
+dotnet_naming_rule.types_should_be_pascal_case.style = pascal_case
+dotnet_naming_symbols.types.applicable_kinds = class, struct, interface, enum
+dotnet_naming_symbols.types.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+dotnet_naming_symbols.types.required_modifiers =
+
+# ── Methods, Properties, Events: PascalCase
+dotnet_naming_rule.non_field_members_should_be_pascal_case.severity = error
+dotnet_naming_rule.non_field_members_should_be_pascal_case.symbols = non_field_members
+dotnet_naming_rule.non_field_members_should_be_pascal_case.style = pascal_case
+dotnet_naming_symbols.non_field_members.applicable_kinds = property, event, method
+dotnet_naming_symbols.non_field_members.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+dotnet_naming_symbols.non_field_members.required_modifiers =
+
+# ── Classes: PascalCase
+dotnet_naming_rule.class_should_be_pascal_case.severity = error
+dotnet_naming_rule.class_should_be_pascal_case.symbols = class
+dotnet_naming_rule.class_should_be_pascal_case.style = pascal_case
+dotnet_naming_symbols.class.applicable_kinds = class
+dotnet_naming_symbols.class.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+dotnet_naming_symbols.class.required_modifiers =
+
+# ── Naming styles (shared)
+dotnet_naming_style.pascal_case.required_prefix =
+dotnet_naming_style.pascal_case.required_suffix =
+dotnet_naming_style.pascal_case.word_separator =
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+dotnet_naming_style.begins_with_i.required_prefix = I
+dotnet_naming_style.begins_with_i.required_suffix =
+dotnet_naming_style.begins_with_i.word_separator =
+dotnet_naming_style.begins_with_i.capitalization = pascal_case
+
+#### MARK: Analyzer Suppressions
+
+# MA0048 — File name must match type name
+# Justification: Multiple sealed helper classes intentionally colocated (e.g. theme helpers).
+dotnet_diagnostic.MA0048.severity = none
+
+# MD024 — Multiple headings with the same content
+# Justification: Allowed in markdown files for simplicity (e.g. multiple "Properties" sections in a README).
+dotnet_diagnostic.MD024.severity = none
+
+# MA0076 — CultureInfo.InvariantCulture
+# Justification: Log strings are developer-facing, not end-user display.
+dotnet_diagnostic.MA0076.severity = none
+
+# IDE0079 — Remove unnecessary suppression
+# Justification: Multiple non-standard analyzers may each look "unnecessary" to the other.
+dotnet_diagnostic.IDE0079.severity = none
+
+
+#### IDE Analyzers MARK: (CA2000-CA2100) ####
+
+# CA2007 — Consider calling ConfigureAwait on the awaited task
+# Justification: Console apps and ASP.NET Core have no synchronization context, so ConfigureAwait(false) changes nothing (see csharp.md).
+dotnet_diagnostic.CA2007.severity = none
+
+# CA2016 — Forward the CancellationToken parameter to methods that take one
+# Justification: A token that is received but not passed on silently breaks cancellation for everything below it.
+dotnet_diagnostic.CA2016.severity = warning
+
+# CA2100 — Review SQL queries for security vulnerabilities
+# Justification: Query text built from non-constant strings is the usual source of SQL injection; values must be parameters (see csharp.md).
+dotnet_diagnostic.CA2100.severity = warning
+
+
+#### StyleCop Analyzers ####
+
+# ── Spacing Rules MARK: (SA1000–SA1028)
+# All disabled: the C# formatter owns spacing. Duplicate enforcement causes noise.
+dotnet_diagnostic.SA1000.severity = none
+dotnet_diagnostic.SA1001.severity = none
+dotnet_diagnostic.SA1002.severity = none
+dotnet_diagnostic.SA1003.severity = none
+dotnet_diagnostic.SA1004.severity = none
+dotnet_diagnostic.SA1005.severity = none
+dotnet_diagnostic.SA1006.severity = none
+dotnet_diagnostic.SA1007.severity = none
+dotnet_diagnostic.SA1008.severity = none
+dotnet_diagnostic.SA1009.severity = none
+dotnet_diagnostic.SA1010.severity = none
+dotnet_diagnostic.SA1011.severity = none
+dotnet_diagnostic.SA1012.severity = none
+dotnet_diagnostic.SA1013.severity = none
+dotnet_diagnostic.SA1014.severity = none
+dotnet_diagnostic.SA1015.severity = none
+dotnet_diagnostic.SA1016.severity = none
+dotnet_diagnostic.SA1017.severity = none
+dotnet_diagnostic.SA1018.severity = none
+dotnet_diagnostic.SA1019.severity = none
+dotnet_diagnostic.SA1020.severity = none
+dotnet_diagnostic.SA1021.severity = none
+dotnet_diagnostic.SA1022.severity = none
+dotnet_diagnostic.SA1023.severity = none
+dotnet_diagnostic.SA1024.severity = none
+dotnet_diagnostic.SA1025.severity = none
+dotnet_diagnostic.SA1026.severity = none
+dotnet_diagnostic.SA1027.severity = none
+dotnet_diagnostic.SA1028.severity = none
+
+# ── Readability Rules MARK: (SA1100–SA1139)
+dotnet_diagnostic.SA1101.severity = none      # No this. prefix required — modern convention
+dotnet_diagnostic.SA1102.severity = none      # LINQ query clause formatting — formatter territory
+dotnet_diagnostic.SA1103.severity = none      # LINQ query clause formatting — formatter territory
+dotnet_diagnostic.SA1104.severity = none      # LINQ query clause formatting — formatter territory
+dotnet_diagnostic.SA1105.severity = none      # LINQ query clause formatting — formatter territory
+dotnet_diagnostic.SA1106.severity = warning   # No empty statements (lone semicolons)
+dotnet_diagnostic.SA1107.severity = warning   # No multiple statements on one line
+dotnet_diagnostic.SA1108.severity = none      # Block statement embedded comments — too prescriptive
+dotnet_diagnostic.SA1109.severity = none      # Block statement embedded regions — formatter territory
+dotnet_diagnostic.SA1110.severity = none      # Opening paren placement — formatter territory
+dotnet_diagnostic.SA1111.severity = none      # Closing paren placement — formatter territory
+dotnet_diagnostic.SA1112.severity = none      # Closing paren placement — formatter territory
+dotnet_diagnostic.SA1113.severity = none      # Comma placement — formatter territory
+dotnet_diagnostic.SA1114.severity = none      # Parameter list placement — formatter territory
+dotnet_diagnostic.SA1115.severity = none      # Parameter after comma — formatter territory
+dotnet_diagnostic.SA1116.severity = none      # Parameter line placement — formatter territory
+dotnet_diagnostic.SA1117.severity = none      # Parameter line grouping — formatter territory
+dotnet_diagnostic.SA1118.severity = none      # Parameter span — formatter territory
+dotnet_diagnostic.SA1119.severity = suggestion # Avoid unnecessary parentheses
+dotnet_diagnostic.SA1120.severity = warning   # Comments must contain text
+dotnet_diagnostic.SA1121.severity = warning   # Use built-in type aliases (string, int, bool)
+dotnet_diagnostic.SA1122.severity = none      # string.Empty vs "" — both allowed
+dotnet_diagnostic.SA1123.severity = suggestion # Avoid #region inside code blocks
+dotnet_diagnostic.SA1124.severity = none      # #region at class level is allowed
+dotnet_diagnostic.SA1125.severity = warning   # Use int? not Nullable<int>
+dotnet_diagnostic.SA1126.severity = none      # Prefix local calls with this — disabled (no this. convention)
+dotnet_diagnostic.SA1127.severity = suggestion # Generic type constraints on own line
+dotnet_diagnostic.SA1128.severity = suggestion # Constructor initializers on own line
+dotnet_diagnostic.SA1129.severity = warning   # Do not use default value type constructor (use default instead)
+dotnet_diagnostic.SA1130.severity = none      # Use lambda syntax — covered by Roslyn csharp_style_prefer_* rules
+dotnet_diagnostic.SA1131.severity = warning   # Readable conditions: x == null, not null == x
+dotnet_diagnostic.SA1132.severity = warning   # Do not declare multiple fields on one line
+dotnet_diagnostic.SA1133.severity = none      # Do not combine attributes — personal preference, too prescriptive
+dotnet_diagnostic.SA1134.severity = warning   # Attributes must not share line with other code
+dotnet_diagnostic.SA1135.severity = warning   # Using directives must be qualified
+dotnet_diagnostic.SA1136.severity = warning   # Enum values must be on separate lines
+dotnet_diagnostic.SA1137.severity = none      # Element indentation consistency — formatter territory
+dotnet_diagnostic.SA1138.severity = none      # Constructor initializer placement — formatter territory
+dotnet_diagnostic.SA1139.severity = warning   # Use literal suffix notation (1L not 1l)
+dotnet_diagnostic.SA1143.severity = none      # Conditional expression consistency - formatter territory
+
+# ── Ordering Rules MARK: (SA1200–SA1219)
+dotnet_diagnostic.SA1200.severity = warning   # Using directives inside namespace
+dotnet_diagnostic.SA1201.severity = warning   # Member declaration order
+dotnet_diagnostic.SA1202.severity = warning   # Access modifier order (public before private)
+dotnet_diagnostic.SA1203.severity = warning   # Constants before fields
+dotnet_diagnostic.SA1204.severity = suggestion   # Static before instance
+dotnet_diagnostic.SA1205.severity = warning   # Partial class element order
+dotnet_diagnostic.SA1206.severity = warning   # Declaration keyword order
+dotnet_diagnostic.SA1207.severity = warning   # Protected before private
+dotnet_diagnostic.SA1208.severity = warning   # System.* using directives first
+dotnet_diagnostic.SA1209.severity = warning   # Using alias directives after regular usings
+dotnet_diagnostic.SA1210.severity = warning   # Using directives in alphabetical order
+dotnet_diagnostic.SA1211.severity = warning   # Using alias directives alphabetically
+dotnet_diagnostic.SA1212.severity = warning   # Property accessors: get before set
+dotnet_diagnostic.SA1213.severity = warning   # Event accessors: add before remove
+dotnet_diagnostic.SA1214.severity = warning   # Readonly fields before non-readonly
+dotnet_diagnostic.SA1216.severity = warning   # Using static directives after regular usings
+dotnet_diagnostic.SA1217.severity = warning   # Using static directives alphabetically
+
+
+# ── Naming Rules MARK: (SA1300–SA1319)
+dotnet_diagnostic.SA1300.severity = warning   # Element names begin with uppercase
+dotnet_diagnostic.SA1302.severity = warning   # Constant field names begin with uppercase
+dotnet_diagnostic.SA1303.severity = warning   # Constant field names must not begin with underscore
+dotnet_diagnostic.SA1304.severity = none      # Hungarian notation — not enforced
+dotnet_diagnostic.SA1306.severity = none      # Field names begin lowercase — handled by naming rule
+dotnet_diagnostic.SA1307.severity = none      # Accessible fields uppercase — SA1401 prevents public fields
+dotnet_diagnostic.SA1308.severity = none      # No m_ prefix — covered by naming rule
+dotnet_diagnostic.SA1309.severity = none      # DISABLED: _camelCase convention in use
+dotnet_diagnostic.SA1310.severity = none      # DISABLED: _camelCase has leading underscore
+dotnet_diagnostic.SA1311.severity = none      # Private static readonly fields use _camelCase
+dotnet_diagnostic.SA1312.severity = warning   # Variable names begin with lowercase
+dotnet_diagnostic.SA1313.severity = none      # Parameter names begin with lowercase
+dotnet_diagnostic.SA1314.severity = warning   # Type parameter names begin with T
+
+# ── Maintainability Rules MARK: (SA1400–SA1412)
+dotnet_diagnostic.SA1400.severity = warning   # Declare explicit access modifier
+dotnet_diagnostic.SA1401.severity = warning   # Fields must be private
+dotnet_diagnostic.SA1402.severity = none      # Multiple types per file — see MA0048 exception
+dotnet_diagnostic.SA1404.severity = suggestion # Suppression attributes must have justification comment
+dotnet_diagnostic.SA1407.severity = warning   # Arithmetic expressions must use parentheses for clarity
+dotnet_diagnostic.SA1408.severity = warning   # Conditional expressions must use parentheses for clarity
+dotnet_diagnostic.SA1411.severity = warning   # Remove unnecessary parentheses from attribute constructors
+dotnet_diagnostic.SA1412.severity = none   # Store files as UTF-8 with BOM - too opinionated
+dotnet_diagnostic.SA1413.severity = none      # Trailing comma — not required
+
+# ── Layout Rules MARK: (SA1500–SA1519)
+dotnet_diagnostic.SA1500.severity = none      # Braces for multi-line statements only — SA1503 covers single-line statements
+dotnet_diagnostic.SA1503.severity = warning   # Braces must not be omitted (even for single statements)
+dotnet_diagnostic.SA1507.severity = warning   # No multiple consecutive blank lines
+dotnet_diagnostic.SA1512.severity = none      # Single-line comments followed by blank — too strict
+dotnet_diagnostic.SA1513.severity = none      # Closing brace must be followed by blank line - too strict
+dotnet_diagnostic.SA1515.severity = none      # Single-line comments preceded by blank — too strict
+dotnet_diagnostic.SA1516.severity = warning   # Separate type members with blank lines
+dotnet_diagnostic.SA1517.severity = warning   # No blank lines at start of file
+dotnet_diagnostic.SA1518.severity = warning   # File must end with correct line ending
+
+# ── Documentation Rules MARK: (SA1600–SA1658)
+dotnet_diagnostic.SA1600.severity = warning   # Public/protected members must have XML docs
+dotnet_diagnostic.SA1601.severity = suggestion   # Partial elements must be documented
+dotnet_diagnostic.SA1602.severity = suggestion   # Enumeration items must be documented
+dotnet_diagnostic.SA1604.severity = warning   # Documentation must have <summary> element
+dotnet_diagnostic.SA1606.severity = warning   # <summary> must contain text
+dotnet_diagnostic.SA1608.severity = suggestion # <summary> must not just say "Gets or sets..."
+dotnet_diagnostic.SA1609.severity = none      # Property summary wording ("Gets"/"Sets") — too prescriptive
+dotnet_diagnostic.SA1610.severity = none      # Property summary must match accessors — too prescriptive
+dotnet_diagnostic.SA1611.severity = none      # <param> not required (summary-only policy)
+dotnet_diagnostic.SA1612.severity = warning   # If <param> is documented, it must match the parameter
+dotnet_diagnostic.SA1613.severity = warning   # Element documentation must not have empty param tags
+dotnet_diagnostic.SA1614.severity = suggestion  # <param> tags must have text if present
+dotnet_diagnostic.SA1615.severity = none        # <returns> not required (summary-only policy)
+dotnet_diagnostic.SA1616.severity = suggestion  # If <returns> is documented, it must have text
+dotnet_diagnostic.SA1617.severity = error     # Void return must not have <returns> tag
+dotnet_diagnostic.SA1618.severity = none      # Generic type params not required to be documented
+dotnet_diagnostic.SA1619.severity = warning   # Generic <typeparam> docs must match if present
+dotnet_diagnostic.SA1620.severity = warning   # Generic type param docs must match type params
+dotnet_diagnostic.SA1621.severity = warning   # <typeparam> tags must have text if present
+dotnet_diagnostic.SA1622.severity = warning   # <typeparam> tags must have text
+dotnet_diagnostic.SA1623.severity = suggestion # Property <summary> should match get/set accessors
+dotnet_diagnostic.SA1624.severity = none      # Property summary must omit set accessor — too prescriptive
+dotnet_diagnostic.SA1625.severity = warning   # Documentation must not be copy-pasted verbatim
+dotnet_diagnostic.SA1626.severity = warning   # Single-line comments must not use /// style
+dotnet_diagnostic.SA1627.severity = warning   # Documentation text must not be empty
+dotnet_diagnostic.SA1628.severity = warning   # Documentation text must begin with capital letter
+dotnet_diagnostic.SA1629.severity = suggestion # Documentation text should end with a period (too noisy to enforce on existing code)
+dotnet_diagnostic.SA1630.severity = warning   # Documentation text must contain whitespace
+dotnet_diagnostic.SA1631.severity = none      # Documentation text character percentage — too obscure
+dotnet_diagnostic.SA1632.severity = none      # Enum value documentation text — covered by SA1602
+dotnet_diagnostic.SA1633.severity = none      # DISABLED: No file headers required
+dotnet_diagnostic.SA1634.severity = none      # DISABLED: No copyright headers required
+dotnet_diagnostic.SA1635.severity = none      # DISABLED: No copyright text required
+dotnet_diagnostic.SA1636.severity = none      # DISABLED: No copyright text match required
+dotnet_diagnostic.SA1637.severity = none      # DISABLED: File header must contain the file name
+dotnet_diagnostic.SA1638.severity = none      # DISABLED: File name in header must match actual file
+dotnet_diagnostic.SA1639.severity = none      # DISABLED: File header must have a summary element
+dotnet_diagnostic.SA1640.severity = none      # DISABLED: File header summary must contain text
+dotnet_diagnostic.SA1641.severity = none      # DISABLED: File header summary must begin with "Contains..."
+dotnet_diagnostic.SA1642.severity = none      # Constructor summary wording — too prescriptive
+dotnet_diagnostic.SA1643.severity = none      # Destructor summary wording — too prescriptive
+dotnet_diagnostic.SA1648.severity = warning   # inheritdoc must be used with inheriting class
+dotnet_diagnostic.SA1649.severity = none      # File name match — see MA0048 exception
+dotnet_diagnostic.SA1651.severity = warning   # Do not use placeholder XML elements
