@@ -30,7 +30,8 @@ namespace GuardianEye.Lens.Pets.Migrations
                     BirthDate = table.Column<DateOnly>(type: "date", nullable: true),
                     BirthDateApproximate = table.Column<bool>(type: "boolean", nullable: false),
                     AcquiredOn = table.Column<DateOnly>(type: "date", nullable: true),
-                    DeceasedOn = table.Column<DateOnly>(type: "date", nullable: true),
+                    Status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false, defaultValue: "Active"),
+                    StatusDate = table.Column<DateOnly>(type: "date", nullable: true),
                     Microchip = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
                     Notes = table.Column<string>(type: "text", nullable: true)
                 },
@@ -272,6 +273,12 @@ namespace GuardianEye.Lens.Pets.Migrations
                 schema: "pets",
                 table: "medication",
                 column: "SourceDocumentId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_pet_Status",
+                schema: "pets",
+                table: "pet",
+                column: "Status");
 
             migrationBuilder.CreateIndex(
                 name: "IX_vaccination_PetId_AdministeredOn",

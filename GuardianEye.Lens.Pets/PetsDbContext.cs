@@ -35,6 +35,8 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Breed).HasMaxLength(100);
             e.Property(x => x.BreedCode).HasMaxLength(50);
             e.Property(x => x.ReproductiveStatus).HasMaxLength(20);
+            e.Property(x => x.Status).IsRequired().HasMaxLength(20).HasDefaultValue("Active");
+            e.HasIndex(x => x.Status);
             e.Property(x => x.Sex).HasMaxLength(30);
             e.Property(x => x.Color).HasMaxLength(100);
             e.Property(x => x.Microchip).HasMaxLength(50);

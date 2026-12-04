@@ -20,19 +20,19 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
 
     // --== READ ==-- //
 
-    [McpServerTool(Name = "list_pets", ReadOnly = true), Description("Lists every pet in the household with species, breed, age info, and whether deceased.")]
-    public async Task<string> ListPets()
+    [McpServerTool(Name = "list_pets", ReadOnly = true), Description("Lists the household's current (Active) pets. Pets that have died or gone missing are hidden unless includeInactive is true; set it only when the user explicitly asks about all pets they have ever had, past pets, or a deceased/missing pet in general. A pet asked about by name can always be fetched with get_pet_record.")]
+    public async Task<string> ListPets([Description("Include Deceased and Missing pets")] bool includeInactive = false)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var pets = await db.Pets.Include(p => p.Subject).OrderBy(p => p.Subject!.DisplayName).ToListAsync();
+        var pets = await db.Pets.Include(p => p.Subject).Where(p => includeInactive || p.Status == "Active").OrderBy(p => p.Subject!.DisplayName).ToListAsync();
         return Ser(pets.Select(p => new
         {
             name = p.Subject!.DisplayName, p.Species, p.Breed, p.ReproductiveStatus, p.Sex, p.Color,
-            birthDate = p.BirthDate, p.BirthDateApproximate, p.DeceasedOn, p.Microchip,
+            birthDate = p.BirthDate, p.BirthDateApproximate, p.Status, p.StatusDate, p.Microchip,
         }));
     }
 
-    [McpServerTool(Name = "get_pet_record", ReadOnly = true), Description("Returns a pet's full medical record: profile, active conditions, current medications, vaccinations, recent visits, and latest measurement of each kind.")]
+    [McpServerTool(Name = "get_pet_record", ReadOnly = true), Description("Returns a pet's full medical record (works for any pet asked for by name, including deceased or missing ones): profile, active conditions, current medications, vaccinations, recent visits, and latest measurement of each kind.")]
     public async Task<string> GetPetRecord([Description("The pet's name")] string pet)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -45,7 +45,7 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
         var meas = await db.Measurements.Where(x => x.PetId == id).OrderByDescending(x => x.ObservedOn).ToListAsync();
         return Ser(new
         {
-            profile = new { name = p.Subject!.DisplayName, p.Species, p.SpeciesCode, p.Breed, p.BreedCode, p.ReproductiveStatus, p.Sex, p.Color, p.BirthDate, p.BirthDateApproximate, p.AcquiredOn, p.DeceasedOn, p.Microchip, p.Notes },
+            profile = new { name = p.Subject!.DisplayName, p.Species, p.SpeciesCode, p.Breed, p.BreedCode, p.ReproductiveStatus, p.Sex, p.Color, p.BirthDate, p.BirthDateApproximate, p.AcquiredOn, p.Status, p.StatusDate, p.Microchip, p.Notes },
             conditions = conds,
             medications = meds,
             vaccinations = vaccs,
@@ -76,19 +76,24 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
             .GroupBy(v => new { v.PetId, v.Vaccine })
             .Select(g => g.OrderByDescending(v => v.AdministeredOn).First())
             .ToListAsync();
-        var names = await db.Pets.Include(p => p.Subject).Where(p => p.DeceasedOn == null)
+        var names = await db.Pets.Include(p => p.Subject).Where(p => p.Status == "Active")
             .ToDictionaryAsync(p => p.SubjectId, p => p.Subject!.DisplayName);
         return Ser(latest.Where(v => names.ContainsKey(v.PetId) && v.NextDueOn <= horizon)
             .OrderBy(v => v.NextDueOn)
             .Select(v => new { pet = names[v.PetId], v.Vaccine, v.NextDueOn, overdue = v.NextDueOn < today }));
     }
 
-    [McpServerTool(Name = "list_documents", ReadOnly = true), Description("Lists imported source documents (e.g. vet PDFs) with the pet they belong to.")]
-    public async Task<string> ListDocuments()
+    [McpServerTool(Name = "list_documents", ReadOnly = true), Description("Lists imported source documents (e.g. vet PDFs) with the pet they belong to. Documents of deceased or missing pets are hidden unless includeInactive is true or a pet name is given.")]
+    public async Task<string> ListDocuments(string? pet = null, bool includeInactive = false)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var names = await db.DataSubjects.ToDictionaryAsync(s => s.Id, s => s.DisplayName);
+        var pets = await db.Pets.Include(p => p.Subject).ToListAsync();
+        var names = pets.ToDictionary(p => p.SubjectId, p => p.Subject!.DisplayName);
+        var visible = pets.Where(p => includeInactive || p.Status == "Active" || (pet != null && string.Equals(p.Subject!.DisplayName, pet.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Select(p => p.SubjectId).ToHashSet();
+        Guid? wanted = pet is null ? null : (await FindPet(db, pet)).SubjectId;
         var docs = await db.SourceDocuments.Where(d => d.Domain == Domain).OrderByDescending(d => d.ImportedAt).ToListAsync();
+        docs = docs.Where(d => d.SubjectId is { } s ? (wanted is null ? visible.Contains(s) : s == wanted) : wanted is null).ToList();
         return Ser(docs.Select(d => new { d.Id, d.FileName, pet = d.SubjectId is { } s ? names.GetValueOrDefault(s) : null, d.ImportedAt, d.SizeBytes, d.Notes }));
     }
 
@@ -117,10 +122,10 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
         return Ser(new { subject.Id, name });
     }
 
-    [McpServerTool(Name = "update_pet"), Description("Updates fields on an existing pet. Only the fields you pass are changed. Set deceasedOn when a pet passes away.")]
+    [McpServerTool(Name = "update_pet"), Description("Updates fields on an existing pet. Only the fields you pass are changed. When a pet dies or goes missing, set status to Deceased or Missing and statusDate to that date; status can be set back to Active.")]
     public async Task<string> UpdatePet(string pet, string? breed = null, string? sex = null, string? reproductiveStatus = null,
         string? color = null, string? birthDate = null, bool? birthDateApproximate = null, string? acquiredOn = null,
-        string? deceasedOn = null, string? microchip = null, string? notes = null)
+        string? status = null, string? statusDate = null, string? microchip = null, string? notes = null)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var p = await FindPet(db, pet);
@@ -131,7 +136,12 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
         if (birthDate != null) p.BirthDate = D(birthDate);
         if (birthDateApproximate != null) p.BirthDateApproximate = birthDateApproximate.Value;
         if (acquiredOn != null) p.AcquiredOn = D(acquiredOn);
-        if (deceasedOn != null) p.DeceasedOn = D(deceasedOn);
+        if (status != null)
+        {
+            if (status is not ("Active" or "Deceased" or "Missing")) throw new ArgumentException("status must be Active, Deceased, or Missing.");
+            p.Status = status;
+        }
+        if (statusDate != null) p.StatusDate = D(statusDate);
         if (microchip != null) p.Microchip = microchip;
         if (notes != null) p.Notes = notes;
         await db.SaveChangesAsync();

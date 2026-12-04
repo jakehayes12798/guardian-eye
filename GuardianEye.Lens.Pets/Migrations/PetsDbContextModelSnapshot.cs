@@ -295,9 +295,6 @@ namespace GuardianEye.Lens.Pets.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
-                    b.Property<DateOnly?>("DeceasedOn")
-                        .HasColumnType("date");
-
                     b.Property<string>("Microchip")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -322,7 +319,19 @@ namespace GuardianEye.Lens.Pets.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active");
+
+                    b.Property<DateOnly?>("StatusDate")
+                        .HasColumnType("date");
+
                     b.HasKey("SubjectId");
+
+                    b.HasIndex("Status");
 
                     b.ToTable("pet", "pets");
                 });

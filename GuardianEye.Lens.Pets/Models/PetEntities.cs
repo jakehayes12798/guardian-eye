@@ -23,7 +23,10 @@ public class Pet
     public DateOnly? BirthDate { get; set; }
     public bool BirthDateApproximate { get; set; }
     public DateOnly? AcquiredOn { get; set; }
-    public DateOnly? DeceasedOn { get; set; }
+    /// <summary>Active, Deceased, or Missing. Only Active pets appear in default queries.</summary>
+    public string Status { get; set; } = "Active";
+    /// <summary>Date of death or of going missing, when Status is not Active.</summary>
+    public DateOnly? StatusDate { get; set; }
     public string? Microchip { get; set; }
     public string? Notes { get; set; }
 }
