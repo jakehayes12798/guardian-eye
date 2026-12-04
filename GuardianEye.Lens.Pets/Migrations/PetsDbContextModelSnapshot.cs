@@ -336,6 +336,36 @@ namespace GuardianEye.Lens.Pets.Migrations
                     b.ToTable("pet", "pets");
                 });
 
+            modelBuilder.Entity("GuardianEye.Lens.Pets.Models.PetAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Alias")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AliasKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("lower(\"Alias\")", true);
+
+                    b.Property<Guid>("PetId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AliasKey")
+                        .IsUnique();
+
+                    b.HasIndex("PetId");
+
+                    b.ToTable("pet_alias", "pets");
+                });
+
             modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Vaccination", b =>
                 {
                     b.Property<Guid>("Id")
@@ -504,6 +534,15 @@ namespace GuardianEye.Lens.Pets.Migrations
                     b.Navigation("Subject");
                 });
 
+            modelBuilder.Entity("GuardianEye.Lens.Pets.Models.PetAlias", b =>
+                {
+                    b.HasOne("GuardianEye.Lens.Pets.Models.Pet", null)
+                        .WithMany("Aliases")
+                        .HasForeignKey("PetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Vaccination", b =>
                 {
                     b.HasOne("GuardianEye.Lens.Pets.Models.Pet", null)
@@ -535,6 +574,11 @@ namespace GuardianEye.Lens.Pets.Migrations
                         .WithMany()
                         .HasForeignKey("SourceDocumentId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Pet", b =>
+                {
+                    b.Navigation("Aliases");
                 });
 #pragma warning restore 612, 618
         }

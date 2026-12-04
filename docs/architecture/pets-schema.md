@@ -17,6 +17,7 @@ Draft. PostgreSQL, two schemas. Generated from the EF Core model; the migrations
 | Table | Columns |
 |---|---|
 | `pet` | SubjectId, Species, SpeciesCode, Breed, BreedCode, ReproductiveStatus (Neutered or Intact), Sex, Color, BirthDate, BirthDateApproximate, AcquiredOn, **Status** (Active, Deceased, Missing; default Active), **StatusDate** (date of death or of going missing), Microchip, Notes |
+| `pet_alias` | Id, PetId, Alias, AliasKey (lowercased, generated; unique across the household). Other names a pet goes by; matched like the main name. |
 | `visit` | Id, PetId, Date, Clinic, Veterinarian, Reason, Summary, Cost, SourceDocumentId |
 | `vaccination` | Id, PetId, Vaccine, AdministeredOn, NextDueOn, LotNumber, Manufacturer, VisitId, SourceDocumentId |
 | `medication` | Id, PetId, Name, Dose, Route, Frequency, StartedOn, EndedOn, Reason, SourceDocumentId |

@@ -13,6 +13,8 @@ public class Pet
     public Guid SubjectId { get; set; }
     public DataSubject? Subject { get; set; }
     public string Species { get; set; } = "";
+    /// <summary>Other names the household uses for this pet (nicknames, the name on a clinic record). Matched like the main name.</summary>
+    public List<PetAlias> Aliases { get; set; } = [];
     public string? SpeciesCode { get; set; }
     public string? Breed { get; set; }
     public string? BreedCode { get; set; }
@@ -98,4 +100,14 @@ public class Measurement
     public string? Code { get; set; }
     public Guid? VisitId { get; set; }
     public Guid? SourceDocumentId { get; set; }
+}
+
+/// <summary>An additional name for a pet. Unique across the household, case-insensitively.</summary>
+public class PetAlias
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid PetId { get; set; }
+    public string Alias { get; set; } = "";
+    /// <summary>Lowercased alias, computed by the database, used for the uniqueness constraint.</summary>
+    public string AliasKey { get; private set; } = "";
 }

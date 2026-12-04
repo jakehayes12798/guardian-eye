@@ -42,6 +42,16 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Microchip).HasMaxLength(50);
         });
 
+        b.Entity<PetAlias>(e =>
+        {
+            e.ToTable("pet_alias", Schema);
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Alias).IsRequired().HasMaxLength(200);
+            e.Property(x => x.AliasKey).HasComputedColumnSql("lower(\"Alias\")", stored: true);
+            e.HasIndex(x => x.AliasKey).IsUnique();
+            e.HasOne<Pet>().WithMany(p => p.Aliases).HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         Child<Visit>(b, "visit", e =>
         {
             e.Property(x => x.Clinic).HasMaxLength(200);

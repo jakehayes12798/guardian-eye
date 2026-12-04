@@ -24,10 +24,10 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
     public async Task<string> ListPets([Description("Include Deceased and Missing pets")] bool includeInactive = false)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var pets = await db.Pets.Include(p => p.Subject).Where(p => includeInactive || p.Status == "Active").OrderBy(p => p.Subject!.DisplayName).ToListAsync();
+        var pets = await db.Pets.Include(p => p.Subject).Include(p => p.Aliases).Where(p => includeInactive || p.Status == "Active").OrderBy(p => p.Subject!.DisplayName).ToListAsync();
         return Ser(pets.Select(p => new
         {
-            name = p.Subject!.DisplayName, p.Species, p.Breed, p.ReproductiveStatus, p.Sex, p.Color,
+            name = p.Subject!.DisplayName, aliases = p.Aliases.Select(a => a.Alias), p.Species, p.Breed, p.ReproductiveStatus, p.Sex, p.Color,
             birthDate = p.BirthDate, p.BirthDateApproximate, p.Status, p.StatusDate, p.Microchip,
         }));
     }
@@ -45,7 +45,7 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
         var meas = await db.Measurements.Where(x => x.PetId == id).OrderByDescending(x => x.ObservedOn).ToListAsync();
         return Ser(new
         {
-            profile = new { name = p.Subject!.DisplayName, p.Species, p.SpeciesCode, p.Breed, p.BreedCode, p.ReproductiveStatus, p.Sex, p.Color, p.BirthDate, p.BirthDateApproximate, p.AcquiredOn, p.Status, p.StatusDate, p.Microchip, p.Notes },
+            profile = new { name = p.Subject!.DisplayName, aliases = p.Aliases.Select(a => a.Alias), p.Species, p.SpeciesCode, p.Breed, p.BreedCode, p.ReproductiveStatus, p.Sex, p.Color, p.BirthDate, p.BirthDateApproximate, p.AcquiredOn, p.Status, p.StatusDate, p.Microchip, p.Notes },
             conditions = conds,
             medications = meds,
             vaccinations = vaccs,
@@ -104,16 +104,18 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
         [Description("Neutered or Intact")] string? reproductiveStatus = null, string? color = null,
         [Description("yyyy-MM-dd")] string? birthDate = null, bool birthDateApproximate = false,
         string? acquiredOn = null, string? microchip = null, string? notes = null,
-        string? speciesCode = null, string? breedCode = null)
+        string? speciesCode = null, string? breedCode = null,
+        [Description("Other names this pet goes by, e.g. a nickname or the name on a clinic record")] string[]? aliases = null)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var household = await Household(db);
-        if (await db.DataSubjects.AnyAsync(s => s.HouseholdId == household.Id && s.Kind == DataSubjectKind.Pet && s.DisplayName.ToLower() == name.ToLower()))
-            throw new InvalidOperationException($"A pet named '{name}' already exists.");
+        await EnsureNamesFree(db, [name, .. aliases ?? []], exceptPetId: null);
         var subject = new DataSubject { HouseholdId = household.Id, Kind = DataSubjectKind.Pet, DisplayName = name };
         db.DataSubjects.Add(subject);
         db.Pets.Add(new Pet
         {
+            Aliases = (aliases ?? []).Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(a => new PetAlias { PetId = subject.Id, Alias = a }).ToList(),
             SubjectId = subject.Id, Species = species, SpeciesCode = speciesCode, Breed = breed, BreedCode = breedCode,
             Sex = sex, ReproductiveStatus = reproductiveStatus, Color = color, BirthDate = D(birthDate),
             BirthDateApproximate = birthDateApproximate, AcquiredOn = D(acquiredOn), Microchip = microchip, Notes = notes,
@@ -125,10 +127,24 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
     [McpServerTool(Name = "update_pet"), Description("Updates fields on an existing pet. Only the fields you pass are changed. When a pet dies or goes missing, set status to Deceased or Missing and statusDate to that date; status can be set back to Active.")]
     public async Task<string> UpdatePet(string pet, string? breed = null, string? sex = null, string? reproductiveStatus = null,
         string? color = null, string? birthDate = null, bool? birthDateApproximate = null, string? acquiredOn = null,
-        string? status = null, string? statusDate = null, string? microchip = null, string? notes = null)
+        string? status = null, string? statusDate = null, string? microchip = null, string? notes = null,
+        [Description("Aliases to add (existing aliases are kept)")] string[]? addAliases = null,
+        [Description("Aliases to remove")] string[]? removeAliases = null)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var p = await FindPet(db, pet);
+        if (removeAliases is { Length: > 0 })
+        {
+            var drop = removeAliases.Select(a => a.Trim().ToLower()).ToHashSet();
+            p.Aliases.RemoveAll(a => drop.Contains(a.Alias.ToLower()));
+        }
+        if (addAliases is { Length: > 0 })
+        {
+            var fresh = addAliases.Select(a => a.Trim()).Where(a => a.Length > 0)
+                .Where(a => !p.Aliases.Any(x => string.Equals(x.Alias, a, StringComparison.OrdinalIgnoreCase))).ToList();
+            await EnsureNamesFree(db, fresh, exceptPetId: p.SubjectId);
+            p.Aliases.AddRange(fresh.Select(a => new PetAlias { PetId = p.SubjectId, Alias = a }));
+        }
         if (breed != null) p.Breed = breed;
         if (sex != null) p.Sex = sex;
         if (reproductiveStatus != null) p.ReproductiveStatus = reproductiveStatus;
@@ -235,10 +251,25 @@ public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore
         await db.Households.OrderBy(h => h.CreatedAt).FirstOrDefaultAsync()
         ?? throw new InvalidOperationException("No household exists. Run the Pets Lens with --migrate first.");
 
+    /// <summary>Throws if any of the names is already the name or an alias of a different pet.</summary>
+    private static async Task EnsureNamesFree(PetsDbContext db, IEnumerable<string> names, Guid? exceptPetId)
+    {
+        var wanted = names.Select(n => n.Trim().ToLower()).Where(n => n.Length > 0).ToList();
+        var all = await db.Pets.Include(p => p.Subject).Include(p => p.Aliases).ToListAsync();
+        foreach (var p in all.Where(p => p.SubjectId != exceptPetId))
+        {
+            var taken = p.Aliases.Select(a => a.Alias).Append(p.Subject!.DisplayName)
+                .FirstOrDefault(x => wanted.Contains(x.ToLower()));
+            if (taken is not null) throw new InvalidOperationException($"'{taken}' is already the name or alias of {p.Subject!.DisplayName}.");
+        }
+        if (wanted.Count != wanted.Distinct().Count()) throw new InvalidOperationException("The same name or alias was given twice.");
+    }
+
     private static async Task<Pet> FindPet(PetsDbContext db, string name)
     {
         var n = name.Trim().ToLower();
-        var matches = await db.Pets.Include(p => p.Subject).Where(p => p.Subject!.DisplayName.ToLower() == n).ToListAsync();
+        var all = await db.Pets.Include(p => p.Subject).Include(p => p.Aliases).ToListAsync();
+        var matches = all.Where(p => p.Subject!.DisplayName.ToLower() == n || p.Aliases.Any(a => a.Alias.ToLower() == n)).ToList();
         return matches.Count switch
         {
             1 => matches[0],
