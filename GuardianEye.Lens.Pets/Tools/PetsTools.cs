@@ -1,0 +1,239 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
+using GuardianEye.Data;
+using GuardianEye.Lens.Pets.Models;
+using GuardianEye.Lens.Pets.Services;
+using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol.Server;
+
+namespace GuardianEye.Lens.Pets.Tools;
+
+/// <summary>
+/// MCP tools for the Pets Lens. Dates are ISO yyyy-MM-dd strings. Pets are looked up by name (case-insensitive).
+/// Tools that add records return the new record's id as JSON.
+/// </summary>
+[McpServerToolType]
+public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore documents)
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    // --== READ ==-- //
+
+    [McpServerTool(Name = "list_pets", ReadOnly = true), Description("Lists every pet in the household with species, breed, age info, and whether deceased.")]
+    public async Task<string> ListPets()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var pets = await db.Pets.Include(p => p.Subject).OrderBy(p => p.Subject!.DisplayName).ToListAsync();
+        return Ser(pets.Select(p => new
+        {
+            name = p.Subject!.DisplayName, p.Species, p.Breed, p.ReproductiveStatus, p.Sex, p.Color,
+            birthDate = p.BirthDate, p.BirthDateApproximate, p.DeceasedOn, p.Microchip,
+        }));
+    }
+
+    [McpServerTool(Name = "get_pet_record", ReadOnly = true), Description("Returns a pet's full medical record: profile, active conditions, current medications, vaccinations, recent visits, and latest measurement of each kind.")]
+    public async Task<string> GetPetRecord([Description("The pet's name")] string pet)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var id = p.SubjectId;
+        var visits = await db.Visits.Where(x => x.PetId == id).OrderByDescending(x => x.Date).ToListAsync();
+        var vaccs = await db.Vaccinations.Where(x => x.PetId == id).OrderByDescending(x => x.AdministeredOn).ToListAsync();
+        var meds = await db.Medications.Where(x => x.PetId == id).OrderByDescending(x => x.StartedOn).ToListAsync();
+        var conds = await db.Conditions.Where(x => x.PetId == id).OrderByDescending(x => x.OnsetOn).ToListAsync();
+        var meas = await db.Measurements.Where(x => x.PetId == id).OrderByDescending(x => x.ObservedOn).ToListAsync();
+        return Ser(new
+        {
+            profile = new { name = p.Subject!.DisplayName, p.Species, p.SpeciesCode, p.Breed, p.BreedCode, p.ReproductiveStatus, p.Sex, p.Color, p.BirthDate, p.BirthDateApproximate, p.AcquiredOn, p.DeceasedOn, p.Microchip, p.Notes },
+            conditions = conds,
+            medications = meds,
+            vaccinations = vaccs,
+            visits,
+            latestMeasurements = meas.GroupBy(m => m.Kind).Select(g => g.First()),
+        });
+    }
+
+    [McpServerTool(Name = "get_measurement_history", ReadOnly = true), Description("Returns every recorded value of one measurement kind (e.g. 'weight', 'creatinine') for a pet, oldest first, for trend questions.")]
+    public async Task<string> GetMeasurementHistory(string pet, [Description("Measurement kind, case-insensitive, e.g. weight")] string kind)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var k = kind.ToLower();
+        var rows = await db.Measurements.Where(m => m.PetId == p.SubjectId && m.Kind.ToLower() == k)
+            .OrderBy(m => m.ObservedOn).ToListAsync();
+        return Ser(rows);
+    }
+
+    [McpServerTool(Name = "get_upcoming_due", ReadOnly = true), Description("Lists vaccinations that are overdue or due within the next N days (default 60) across all living pets. Uses each pet's most recent dose of each vaccine.")]
+    public async Task<string> GetUpcomingDue([Description("Look-ahead window in days")] int days = 60)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var horizon = today.AddDays(days);
+        var latest = await db.Vaccinations
+            .Where(v => v.NextDueOn != null)
+            .GroupBy(v => new { v.PetId, v.Vaccine })
+            .Select(g => g.OrderByDescending(v => v.AdministeredOn).First())
+            .ToListAsync();
+        var names = await db.Pets.Include(p => p.Subject).Where(p => p.DeceasedOn == null)
+            .ToDictionaryAsync(p => p.SubjectId, p => p.Subject!.DisplayName);
+        return Ser(latest.Where(v => names.ContainsKey(v.PetId) && v.NextDueOn <= horizon)
+            .OrderBy(v => v.NextDueOn)
+            .Select(v => new { pet = names[v.PetId], v.Vaccine, v.NextDueOn, overdue = v.NextDueOn < today }));
+    }
+
+    [McpServerTool(Name = "list_documents", ReadOnly = true), Description("Lists imported source documents (e.g. vet PDFs) with the pet they belong to.")]
+    public async Task<string> ListDocuments()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var names = await db.DataSubjects.ToDictionaryAsync(s => s.Id, s => s.DisplayName);
+        var docs = await db.SourceDocuments.Where(d => d.Domain == Domain).OrderByDescending(d => d.ImportedAt).ToListAsync();
+        return Ser(docs.Select(d => new { d.Id, d.FileName, pet = d.SubjectId is { } s ? names.GetValueOrDefault(s) : null, d.ImportedAt, d.SizeBytes, d.Notes }));
+    }
+
+    // --== WRITE ==-- //
+
+    [McpServerTool(Name = "add_pet"), Description("Adds a pet to the household. Works for any species. Use 'species' as plain text (Cat, Dog, Rabbit...). Codes are optional SNOMED CT Veterinary codes.")]
+    public async Task<string> AddPet(string name, string species, string? breed = null, string? sex = null,
+        [Description("Neutered or Intact")] string? reproductiveStatus = null, string? color = null,
+        [Description("yyyy-MM-dd")] string? birthDate = null, bool birthDateApproximate = false,
+        string? acquiredOn = null, string? microchip = null, string? notes = null,
+        string? speciesCode = null, string? breedCode = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var household = await Household(db);
+        if (await db.DataSubjects.AnyAsync(s => s.HouseholdId == household.Id && s.Kind == DataSubjectKind.Pet && s.DisplayName.ToLower() == name.ToLower()))
+            throw new InvalidOperationException($"A pet named '{name}' already exists.");
+        var subject = new DataSubject { HouseholdId = household.Id, Kind = DataSubjectKind.Pet, DisplayName = name };
+        db.DataSubjects.Add(subject);
+        db.Pets.Add(new Pet
+        {
+            SubjectId = subject.Id, Species = species, SpeciesCode = speciesCode, Breed = breed, BreedCode = breedCode,
+            Sex = sex, ReproductiveStatus = reproductiveStatus, Color = color, BirthDate = D(birthDate),
+            BirthDateApproximate = birthDateApproximate, AcquiredOn = D(acquiredOn), Microchip = microchip, Notes = notes,
+        });
+        await db.SaveChangesAsync();
+        return Ser(new { subject.Id, name });
+    }
+
+    [McpServerTool(Name = "update_pet"), Description("Updates fields on an existing pet. Only the fields you pass are changed. Set deceasedOn when a pet passes away.")]
+    public async Task<string> UpdatePet(string pet, string? breed = null, string? sex = null, string? reproductiveStatus = null,
+        string? color = null, string? birthDate = null, bool? birthDateApproximate = null, string? acquiredOn = null,
+        string? deceasedOn = null, string? microchip = null, string? notes = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        if (breed != null) p.Breed = breed;
+        if (sex != null) p.Sex = sex;
+        if (reproductiveStatus != null) p.ReproductiveStatus = reproductiveStatus;
+        if (color != null) p.Color = color;
+        if (birthDate != null) p.BirthDate = D(birthDate);
+        if (birthDateApproximate != null) p.BirthDateApproximate = birthDateApproximate.Value;
+        if (acquiredOn != null) p.AcquiredOn = D(acquiredOn);
+        if (deceasedOn != null) p.DeceasedOn = D(deceasedOn);
+        if (microchip != null) p.Microchip = microchip;
+        if (notes != null) p.Notes = notes;
+        await db.SaveChangesAsync();
+        return Ser(new { updated = p.Subject!.DisplayName });
+    }
+
+    [McpServerTool(Name = "record_visit"), Description("Records a vet visit. Returns the visit id; pass it as visitId to record_vaccination / record_measurement from the same visit.")]
+    public async Task<string> RecordVisit(string pet, [Description("yyyy-MM-dd")] string date, string? clinic = null,
+        string? veterinarian = null, string? reason = null, string? summary = null, decimal? cost = null, string? sourceDocumentId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var v = new Visit { PetId = p.SubjectId, Date = D(date)!.Value, Clinic = clinic, Veterinarian = veterinarian, Reason = reason, Summary = summary, Cost = cost, SourceDocumentId = G(sourceDocumentId) };
+        db.Visits.Add(v);
+        await db.SaveChangesAsync();
+        return Ser(new { v.Id });
+    }
+
+    [McpServerTool(Name = "record_vaccination"), Description("Records a vaccination, with the next due date if the record gives one.")]
+    public async Task<string> RecordVaccination(string pet, string vaccine, [Description("yyyy-MM-dd")] string administeredOn,
+        string? nextDueOn = null, string? lotNumber = null, string? manufacturer = null, string? visitId = null, string? sourceDocumentId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var v = new Vaccination { PetId = p.SubjectId, Vaccine = vaccine, AdministeredOn = D(administeredOn)!.Value, NextDueOn = D(nextDueOn), LotNumber = lotNumber, Manufacturer = manufacturer, VisitId = G(visitId), SourceDocumentId = G(sourceDocumentId) };
+        db.Vaccinations.Add(v);
+        await db.SaveChangesAsync();
+        return Ser(new { v.Id });
+    }
+
+    [McpServerTool(Name = "record_medication"), Description("Records a medication a pet is or was on.")]
+    public async Task<string> RecordMedication(string pet, string name, string? dose = null, string? route = null, string? frequency = null,
+        string? startedOn = null, string? endedOn = null, string? reason = null, string? sourceDocumentId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var m = new Medication { PetId = p.SubjectId, Name = name, Dose = dose, Route = route, Frequency = frequency, StartedOn = D(startedOn), EndedOn = D(endedOn), Reason = reason, SourceDocumentId = G(sourceDocumentId) };
+        db.Medications.Add(m);
+        await db.SaveChangesAsync();
+        return Ser(new { m.Id });
+    }
+
+    [McpServerTool(Name = "record_condition"), Description("Records a diagnosis or ongoing condition. Status is Active, Chronic, or Resolved.")]
+    public async Task<string> RecordCondition(string pet, string name, string status = "Active", string? onsetOn = null,
+        string? resolvedOn = null, string? notes = null, string? sourceDocumentId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var c = new Condition { PetId = p.SubjectId, Name = name, Status = status, OnsetOn = D(onsetOn), ResolvedOn = D(resolvedOn), Notes = notes, SourceDocumentId = G(sourceDocumentId) };
+        db.Conditions.Add(c);
+        await db.SaveChangesAsync();
+        return Ser(new { c.Id });
+    }
+
+    [McpServerTool(Name = "record_measurement"), Description("Records one measured value: weight, a lab result, temperature, etc. Use UCUM units (kg, mg/dL, ...) and keep the reference range text from the lab if given.")]
+    public async Task<string> RecordMeasurement(string pet, string kind, decimal value, [Description("yyyy-MM-dd")] string observedOn,
+        string? unit = null, string? referenceRange = null, string? code = null, string? visitId = null, string? sourceDocumentId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var m = new Measurement { PetId = p.SubjectId, Kind = kind, Value = value, Unit = unit, ObservedOn = D(observedOn)!.Value, ReferenceRange = referenceRange, Code = code, VisitId = G(visitId), SourceDocumentId = G(sourceDocumentId) };
+        db.Measurements.Add(m);
+        await db.SaveChangesAsync();
+        return Ser(new { m.Id });
+    }
+
+    [McpServerTool(Name = "import_document"), Description("Copies a local file (PDF, image, or text, up to 50 MB) into the private document store and records it. Returns a document id to pass as sourceDocumentId when recording the facts read from it. Re-importing the same file returns the existing id.")]
+    public async Task<string> ImportDocument([Description("Absolute path on this computer")] string path, string? pet = null, string? notes = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var household = await Household(db);
+        Guid? subjectId = pet is null ? null : (await FindPet(db, pet)).SubjectId;
+        var (doc, already) = await documents.ImportAsync(household.Id, subjectId, Domain, path, notes);
+        return Ser(new { doc.Id, doc.FileName, alreadyImported = already });
+    }
+
+    // --== HELPERS ==-- //
+
+    private const string Domain = "pets";
+
+    private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
+
+    private static DateOnly? D(string? s) => string.IsNullOrWhiteSpace(s) ? null
+        : DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d
+        : throw new ArgumentException($"'{s}' is not a valid yyyy-MM-dd date.");
+
+    private static Guid? G(string? s) => string.IsNullOrWhiteSpace(s) ? null
+        : Guid.TryParse(s, out var g) ? g : throw new ArgumentException($"'{s}' is not a valid id.");
+
+    private static async Task<Household> Household(PetsDbContext db) =>
+        await db.Households.OrderBy(h => h.CreatedAt).FirstOrDefaultAsync()
+        ?? throw new InvalidOperationException("No household exists. Run the Pets Lens with --migrate first.");
+
+    private static async Task<Pet> FindPet(PetsDbContext db, string name)
+    {
+        var n = name.Trim().ToLower();
+        var matches = await db.Pets.Include(p => p.Subject).Where(p => p.Subject!.DisplayName.ToLower() == n).ToListAsync();
+        return matches.Count switch
+        {
+            1 => matches[0],
+            0 => throw new InvalidOperationException($"No pet named '{name}'. Use list_pets to see names."),
+            _ => throw new InvalidOperationException($"More than one pet is named '{name}'."),
+        };
+    }
+}
