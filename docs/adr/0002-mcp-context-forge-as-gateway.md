@@ -1,16 +1,28 @@
 # IBM mcp-context-forge as the Gateway
 
-Federating multiple MCP servers behind one endpoint with its own auth, rate-limiting,
-and observability is a solved problem, not something worth hand-rolling for a personal
-project. IBM's `mcp-context-forge` (Apache-2.0, actively maintained) does exactly
-this, speaks to upstreams over the wire so the .NET Lenses need no rewrite to sit
-behind it, and brings its own bearer-token auth — which is what actually protects the
-publicly-reachable endpoint once Tailscale Funnel exposes it (see ADR-0003).
+- Status: Accepted with authentication requirements expanded
+- Date: 2026-12-04
 
-Considered: Docker MCP Gateway, MetaMCP, Bifrost, Agentgateway, MCPJungle — all viable
-but either less verified or pull in a container-ops model heavier than this project
-needs; hand-rolling a proxy — rejected as unnecessary effort for an already-solved
-problem. Note: `mcp-context-forge` doesn't register a bare stdio server as an upstream
-directly, so each Lens speaks Streamable HTTP (in addition to stdio, kept for direct
-local use) specifically so it can be registered with the Gateway without an extra
-translation sidecar process.
+Federating multiple MCP servers behind one endpoint with rate-limiting and
+observability is a solved problem, not something worth hand-rolling for a personal
+project. IBM's `mcp-context-forge` remains the initial Gateway candidate because it
+can federate upstream MCP servers over the wire. Each Lens should support
+Streamable HTTP for Gateway registration while retaining stdio for direct local use.
+
+The Gateway is the remote MCP entry point, but it must not be treated as the sole
+record-level authorization boundary. Individual users authenticate independently.
+The Gateway validates caller credentials and routes requests; the household node
+validates trusted caller context and applies subject- and domain-level permissions
+before returning data.
+
+The existing bearer-token configuration is suitable only as an interim service
+credential for controlled development, not as the household identity model. A
+shared long-lived household token cannot distinguish one household member from another and cannot
+safely authorize "my records." Before remote personal-data access is enabled, verify
+that the selected Gateway and mobile MCP client can support the required
+OAuth 2.1 / OpenID Connect flow or another explicitly reviewed, individual,
+revocable authentication design.
+
+Considered: Docker MCP Gateway, MetaMCP, Bifrost, Agentgateway, MCPJungle, and a
+hand-rolled proxy. Revisit the choice if the authentication, authorization-context,
+or mobile-client requirements cannot be met cleanly by ContextForge.

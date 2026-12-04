@@ -1,84 +1,94 @@
-﻿# GuardianEye
+# GuardianEye
 
-GuardianEye is Jake's personal command center: one place that gathers data from the
-services he uses (bills, finances, smart home, health, ...) and makes it available to
-AI assistants (Claude, Codex, ...) through the
-[Model Context Protocol](https://modelcontextprotocol.io).
+GuardianEye is a private, household-first command center that gathers data from the
+services the household uses (bills, finance, health, pets, smart home, ...) and makes
+it available to AI assistants through the Model Context Protocol (MCP).
 
-The shape it's growing into: one small MCP server ("**Lens**") per domain, sharing a
-common library (`GuardianEye.Core`), eventually federated behind a single Gateway so
-any MCP client only has to connect to one place. See [`CONTEXT.md`](CONTEXT.md) for the
-glossary and [`docs/adr/`](docs/adr/) for why things are built this way.
+The first deployment runs on the household's existing always-on Windows PC. The PC
+hosts the database, encrypted documents, provider integrations, domain Lenses, and
+MCP Gateway. Remote AI clients connect through one authenticated HTTPS endpoint.
+No dedicated server purchase is required; a future mini-PC migration is an
+infrastructure move, not an architectural rewrite.
 
-This README is split into what's **done**, what's **coming up** next, and what's still
-**aspirational** — don't assume anything past the first section actually works yet.
+See [CONTEXT.md](CONTEXT.md), [architecture decisions](docs/adr/), and the
+[home-node deployment guide](docs/architecture/home-node-deployment.md).
 
-## Done
+This README distinguishes what is **implemented** from what is **planned**. The
+architecture documents are decisions and blueprints, not claims that every component
+already exists.
+
+## Implemented
 
 ### Bills Lens (`GuardianEye.Lens.Bills`)
 
 A .NET 10 app with two run modes:
 
-- **MCP server mode (default)** — `dotnet GuardianEye.Lens.Bills.dll`. Starts an MCP
-  server over stdio and exposes a `get_all_bills` tool that runs every bill source
-  below and returns a consolidated, JSON-encoded list of bills (name, amount due, due
-  date, payment URL, success/error status). This is the mode an MCP client (Claude
-  Desktop, Codex, etc.) launches as a child process.
-- **Console mode** — `dotnet GuardianEye.Lens.Bills.dll --console`. Runs the same bill
-  sources once, logs the results to the console, and exits. Useful for a quick manual
-  check or for debugging a source without an MCP client in the loop.
+- **MCP server mode (default)** — starts an MCP server over stdio and exposes
+  `get_all_bills`, which runs configured bill sources and returns consolidated
+  JSON-encoded bill reports.
+- **Console mode** — runs the same sources once, logs results, and exits.
 
-Each bill source is an `IBillSource` implementation under `Sources/`: it logs into the
-provider's site with Playwright (headless Chromium by default) and scrapes the amount
-due and due date off the account page.
+Each bill source is an `IBillSource` implementation under `Sources/`; providers use
+Playwright browser automation where appropriate.
 
 | Source | Status |
 |---|---|
-| `FirstEnergyBillSource` | Working. Reads the amount-due widget off the "My Account" landing page. |
-| `FamilyMobileBillSource` | **Not fixed, by design.** The login page is behind a genuine Imperva bot-detection challenge. GuardianEye will not attempt to get around bot detection, so this one needs to be checked manually for now. |
-| `ExampleBillSource` | A fake source that always returns the same dummy bill. Useful for exercising the pipeline without touching a real site. |
+| `FirstEnergyBillSource` | Working; reads the amount-due widget from the account page. |
+| `FamilyMobileBillSource` | Not fixed by design; the login flow presents a bot-detection challenge. GuardianEye does not attempt to bypass it. |
+| `ExampleBillSource` | Fake source for exercising the pipeline. |
 
-All sources run concurrently (bounded by `GuardianEye:Lens:Bills:MaxConcurrency`,
-default 2) in their own browser context, coordinated by
-`Services/BillsOrchestrator.cs`.
-
-`dashboard/index.html` is a static, hand-updated snapshot dashboard (not a live
-connection to the MCP server) showing the most recent bill data. Refresh it by
-re-running `get_all_bills` or `--console` and updating the embedded `BILLS` array in
-the page.
+Sources run concurrently with bounded concurrency in
+`Services/BillsOrchestrator.cs`. The current Bills Lens is live-fetch oriented; the
+persistent historical store described below is planned, not yet implemented.
 
 ### Shared library (`GuardianEye.Core`)
 
-- **Secrets** — `Configuration/SecretsManagerConfigurationProvider.cs` resolves config
-  values from [Bitwarden Secrets Manager](https://bitwarden.com/products/secrets-manager/)
-  via the `bws` CLI, falling back to .NET User Secrets for anything not found there. See
-  [ADR-0005](docs/adr/0005-secrets-via-bitwarden-on-host.md). Run
+- **Secrets** — resolves configuration from Bitwarden Secrets Manager using a
+  machine-account token, with .NET User Secrets as a development fallback. Run
   [`scripts/setup-bitwarden-secrets-manager.sh`](scripts/setup-bitwarden-secrets-manager.sh)
-  (Git Bash) to walk through creating the organization, project, secrets, and
-  machine-account token this provider needs.
-- **Logging** — `Logging/SerilogSetup.cs` configures the shared Serilog pipeline (file +
-  Seq, plus console in `--console` mode) used by every Lens. MCP server mode never
-  writes to stdout outside the JSON-RPC protocol itself, since stdout *is* the MCP
-  transport.
+  (Git Bash) to create the organization, project, secrets, and token.
+- **Logging** — shared Serilog configuration. MCP stdio mode does not write
+  application logs to stdout.
 
-## Coming up
+## Architecture decisions
 
-- Adding a Streamable HTTP transport to the Bills Lens, alongside stdio (see
-  [ADR-0002](docs/adr/0002-mcp-context-forge-as-gateway.md)) — needed so a Gateway can
-  register it.
-- Standing up the Gateway ([mcp-context-forge](https://github.com/IBM/mcp-context-forge),
-  per [ADR-0002](docs/adr/0002-mcp-context-forge-as-gateway.md)) that federates every
-  Lens behind one endpoint.
-- A Finance Lens, built on the [Plaid](https://plaid.com/) API, following the same
-  shape as the Bills Lens.
+- One domain Lens per life domain; provider adapters remain domain-specific.
+- PostgreSQL is the planned persistent store on the household PC.
+- Health data uses HL7 FHIR R4 (4.0.1) as its canonical interoperability model.
+- Each record is scoped to a household and an explicit data subject (person, pet, or
+  household).
+- One isolated database/storage boundary per household; the current deployment is
+  a single household.
+- The household node is authoritative for authorization. Individual users
+  authenticate separately; household membership does not automatically grant access
+  to every adult's records.
+- Original documents and source payloads are retained in encrypted storage with
+  provenance and synchronization history.
+- Tailscale Funnel is the initial candidate for remote HTTPS reachability, not an
+  authentication or authorization mechanism.
 
-## Aspirational
+See ADR-0006 through ADR-0013 for the accepted decisions and their consequences.
 
-- Remote/phone access via [Tailscale Funnel](docs/adr/0003-tailscale-funnel-for-remote-access.md),
-  so GuardianEye is reachable from Claude's mobile app (and possibly ChatGPT/Codex,
-  though its mobile MCP support is unconfirmed) without being physically on the home
-  network.
-- More Lenses beyond Bills and Finance — smart home, health, and whatever else turns
-  out to be worth wiring in, each genuinely its own domain (see
-  [ADR-0004](docs/adr/0004-sources-have-no-shared-interface.md) on why these
-  deliberately don't share a common interface).
+## Planned implementation sequence
+
+1. Add PostgreSQL, EF Core migrations, and the household/data-subject foundation.
+2. Add individual authentication, trusted identity propagation, authorization, and
+   audit logging.
+3. Add ingestion metadata, encrypted document storage, deduplication, and sync history.
+4. Build the Health Lens around FHIR R4 and the Firely .NET SDK.
+5. Add the remote MCP Gateway path and validate mobile-client OAuth compatibility.
+6. Persist Bills and Finance data; add Pets and other domain Lenses.
+7. Automate backup/restore, health checks, and eventual mini-PC migration.
+
+## Security and availability boundaries
+
+Only the authenticated MCP HTTPS endpoint should be remotely reachable. PostgreSQL,
+Bitwarden access, document storage, admin interfaces, and individual Lens ports stay
+private. The PC must remain awake and connected for remote queries to work. Encrypted
+off-host backups and tested restoration are required before importing irreplaceable
+records.
+
+A cloud-hosted AI receives the information returned by its MCP tools. Keeping the
+database at home does not mean data sent to an AI service remains exclusively local;
+tool responses should be minimized and household members should understand this
+boundary.

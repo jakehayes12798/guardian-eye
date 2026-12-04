@@ -1,13 +1,28 @@
-# Tailscale Funnel for remote/phone reachability
+# Tailscale Funnel as the initial remote-reachability option
 
-GuardianEye needs to be reachable from Jake's phone, but it carries financial and
-health credentials, so "public but obscure" isn't good enough on its own. Tailscale
-Funnel exposes just the Gateway's one endpoint publicly over HTTPS with no open
-router ports, which the Gateway's own bearer-token auth (ADR-0002) then actually
-protects — Funnel itself provides no access control of its own ("whoever has the URL
-can reach it"), so the Gateway's auth is load-bearing here, not optional.
+- Status: Accepted with security conditions
+- Date: 2026-12-04
 
-Considered: Cloudflare Tunnel + Cloudflare Access (rejected — more moving parts, and
-Access would be a second auth system layered on top of the Gateway's own); raw
-port-forwarding plus a reverse proxy (rejected outright given the sensitivity of
-what's exposed).
+GuardianEye needs to be reachable from AI clients on household members' phones while
+the household node remains at home. The initial node is the existing always-on PC;
+the database and provider credentials stay on that machine.
+
+Tailscale Funnel is the initial candidate for exposing only the Gateway's HTTPS
+endpoint without router port forwarding. Funnel provides public reachability, not
+user authentication or record authorization. Anyone who can reach the public URL
+can reach the exposed service, so the Gateway must require individual authentication
+and the household node must independently authorize every request.
+
+Never expose PostgreSQL, Bitwarden, document storage, administrative dashboards, or
+individual Lens ports through Funnel. Keep internal services bound to private
+interfaces/container networks.
+
+Before enabling access to real personal data, validate the full authentication flow
+with the actual AI client on a phone. The client must support the chosen individual
+OAuth/OIDC mechanism. Do not replace a failed OAuth flow with an unauthenticated
+endpoint or a shared, permanent household bearer token.
+
+Considered: a private Tailscale-only endpoint (excellent for administration but
+requires the AI client device to join the tailnet), Cloudflare Tunnel plus Access,
+and raw port forwarding. Funnel remains the simplest initial reachability candidate,
+subject to the authentication proof-of-concept and security review.
