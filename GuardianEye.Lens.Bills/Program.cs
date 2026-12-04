@@ -130,10 +130,10 @@ internal static class Program
     // you've created them in your Secrets Manager account (see docs/adr/0005-secrets-via-bitwarden-on-host.md).
     private static readonly SecretMapping[] SecretMappings =
     [
-        new("00000000-0000-0000-0000-000000000001", "FirstEnergy:Username"), // TODO: replace with real secret ID
-        new("00000000-0000-0000-0000-000000000002", "FirstEnergy:Password"), // TODO: replace with real secret ID
-        new("00000000-0000-0000-0000-000000000003", "FamilyMobile:PhoneNumber"), // TODO: replace with real secret ID
-        new("00000000-0000-0000-0000-000000000004", "FamilyMobile:Password"), // TODO: replace with real secret ID
+        new("00000000-0000-0000-0000-000000000001", "FirstEnergy:Username"),
+        new("00000000-0000-0000-0000-000000000002", "FirstEnergy:Password"),
+        new("00000000-0000-0000-0000-000000000003", "FamilyMobile:PhoneNumber"),
+        new("00000000-0000-0000-0000-000000000004", "FamilyMobile:Password"),
     ];
 
     private static IConfiguration BuildConfiguration() =>
