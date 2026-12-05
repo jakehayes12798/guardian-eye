@@ -4,7 +4,7 @@
   crash, and runs as a limited virtual account instead of as you. DRAFT: review before running.
 
 .DESCRIPTION
-  Run from an ELEVATED PowerShell 7 prompt, as the same Windows user whose User Secrets hold the gateway settings.
+  Run from an ELEVATED PowerShell prompt (Windows PowerShell 5.1 or PowerShell 7), as the same Windows user whose User Secrets hold the gateway settings.
   What it does:
     1. Stops any hand-started gateway and the service, then publishes the gateway to C:\Dev\guardianeye\gateway.
     2. Reads the gateway's User Secrets and writes the Gateway:* settings (never the dev signing key) to
@@ -49,9 +49,10 @@ function Test-Admin {
     ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-if (-not $DryRun -and -not (Test-Admin)) { throw 'Run this from an elevated (Run as administrator) PowerShell 7 prompt, or use -DryRun.' }
+if (-not $DryRun -and -not (Test-Admin)) { throw 'Run this from an elevated (Run as administrator) PowerShell prompt, or use -DryRun.' }
 
-$dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue)?.Source
+$dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
+if ($dotnetCmd) { $dotnet = $dotnetCmd.Source } else { $dotnet = $null }
 if (-not $dotnet -and (Test-Path 'C:\Program Files\dotnet\dotnet.exe')) { $dotnet = 'C:\Program Files\dotnet\dotnet.exe' }
 if (-not $dotnet) { throw 'dotnet was not found on PATH.' }
 
@@ -77,7 +78,7 @@ $adminConn = $secrets['GuardianEye:Database:ConnectionString']
 if (-not $adminConn) { throw "User Secrets lack 'GuardianEye:Database:ConnectionString'." }
 $conn = @{}
 foreach ($part in ($adminConn -split ';')) { if ($part -match '^\s*(?<k>[^=]+?)\s*=\s*(?<v>.*)$') { $conn[$Matches.k.ToLower()] = $Matches.v } }
-$dbHost = $conn['host'] ?? 'localhost'; $dbPort = $conn['port'] ?? '5432'; $dbName = $conn['database']; $dbUser = $conn['username']; $dbPass = $conn['password']
+$dbHost = if ($conn['host']) { $conn['host'] } else { 'localhost' }; $dbPort = if ($conn['port']) { $conn['port'] } else { '5432' }; $dbName = $conn['database']; $dbUser = $conn['username']; $dbPass = $conn['password']
 if (-not $dbName -or -not $dbUser -or -not $dbPass) { throw 'The connection string needs Database, Username and Password.' }
 
 foreach ($required in 'Gateway:Authority', 'Gateway:Audience', 'Gateway:PublicUrl', 'Gateway:Users:0:Subject') {
@@ -96,14 +97,16 @@ function Set-Nested($root, [string]$path, $value) {
     }
     $node[$parts[-1]] = $value
 }
-$newPassword = -join ([Security.Cryptography.RandomNumberGenerator]::GetBytes(32) | ForEach-Object { '{0:x2}' -f $_ })
+$pwBytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($pwBytes); $rng.Dispose()
+$newPassword = -join ($pwBytes | ForEach-Object { '{0:x2}' -f $_ })
 $settings = [ordered]@{}
 foreach ($key in ($secrets.Keys | Sort-Object)) {
     if ($key -eq 'Gateway:DevSigningKey') { continue }
     if ($key -like 'Gateway:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') { Set-Nested $settings $key $secrets[$key] }
 }
 Set-Nested $settings 'GuardianEye:Database:ConnectionString' "Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=$newPassword"
-$docRoot = $secrets['GuardianEye:Documents:Root'] ?? $DefaultDocs
+$docRoot = if ($secrets['GuardianEye:Documents:Root']) { $secrets['GuardianEye:Documents:Root'] } else { $DefaultDocs }
 
 if ($DryRun) {
     Write-Step 'DRY RUN: settings that would be written (values hidden unless harmless)'
@@ -138,7 +141,8 @@ if (-not (Test-Path (Join-Path $InstallDir 'GuardianEye.Gateway.exe'))) { throw 
 
 # --== Least-privilege Postgres role ==-- #
 Write-Step "Creating or refreshing the '$DbRole' Postgres role"
-$psql = (Get-Command psql -ErrorAction SilentlyContinue)?.Source
+$psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
+if ($psqlCmd) { $psql = $psqlCmd.Source } else { $psql = $null }
 if (-not $psql) { $psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName }
 if (-not $psql) { throw 'psql.exe was not found; add PostgreSQL''s bin folder to PATH.' }
 
@@ -217,3 +221,4 @@ if ($healthy) {
     Write-Warning "The service is $status but /healthz did not answer. Check $LogDir\guardianeye-gateway.log and Windows Event Viewer (Application) for 'GuardianEyeGateway'."
     exit 1
 }
+
