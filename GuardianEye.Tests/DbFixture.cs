@@ -1,0 +1,79 @@
+using GuardianEye.Core.Auditing;
+using GuardianEye.Data;
+using GuardianEye.Lens.Health;
+using GuardianEye.Lens.Health.Services;
+using GuardianEye.Lens.Health.Tools;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GuardianEye.Tests;
+
+/// <summary>
+/// These tests run against a SCRATCH PostgreSQL database named by GUARDIANEYE_TEST_DB (a normal connection string).
+/// Never point it at the real database: tests create people and grants, and the audit tables are append-only.
+/// Without the variable, tests are skipped.
+/// </summary>
+public sealed class DbFactAttribute : FactAttribute
+{
+    public const string Variable = "GUARDIANEYE_TEST_DB";
+    public DbFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(Variable)))
+            Skip = $"Set {Variable} to a scratch database connection string to run this test.";
+    }
+}
+
+public sealed class DbFixture : IDisposable
+{
+    public string? ConnectionString { get; } = Environment.GetEnvironmentVariable(DbFactAttribute.Variable);
+    public string DocumentRoot { get; } = Path.Combine(Path.GetTempPath(), "ge-tests-" + Guid.NewGuid().ToString("N"));
+    public ServiceProvider? Services { get; }
+    public Guid HouseholdId { get; private set; }
+
+    public DbFixture()
+    {
+        if (ConnectionString is null) return;
+        var services = new ServiceCollection();
+        services.AddHealthLens(ConnectionString, DocumentRoot);
+        services.AddSingleton<HealthTools>();
+        Services = services.BuildServiceProvider();
+
+        using var core = Services.GetRequiredService<IDbContextFactory<CoreDbContext>>().CreateDbContext();
+        core.Database.Migrate();
+        using var health = Services.GetRequiredService<IDbContextFactory<HealthDbContext>>().CreateDbContext();
+        health.Database.Migrate();
+        var hh = core.Households.FirstOrDefault() ?? core.Households.Add(new Household { Name = "Test household" }).Entity;
+        core.SaveChanges();
+        HouseholdId = hh.Id;
+        Directory.CreateDirectory(Path.Combine(DocumentRoot, "Pending"));
+        Directory.CreateDirectory(Path.Combine(DocumentRoot, "Processed"));
+    }
+
+    public T Get<T>() where T : notnull => Services!.GetRequiredService<T>();
+    public CoreDbContext Core() => Get<IDbContextFactory<CoreDbContext>>().CreateDbContext();
+    public HealthDbContext Health() => Get<IDbContextFactory<HealthDbContext>>().CreateDbContext();
+
+    /// <summary>Creates a person and a login for them; returns both.</summary>
+    public (Guid Id, string Login, string Name) NewPerson(string prefix = "P")
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        using var core = Core();
+        var s = new DataSubject { HouseholdId = HouseholdId, Kind = DataSubjectKind.Person, DisplayName = $"{prefix}-{tag}" };
+        core.DataSubjects.Add(s);
+        var login = $"https://test.example/|test|{tag}";
+        core.PersonAccounts.Add(new PersonAccount { HouseholdId = HouseholdId, Login = login, PersonId = s.Id });
+        core.SaveChanges();
+        return (s.Id, login, s.DisplayName);
+    }
+
+    public static IDisposable As(string login) => AuditContext.Begin(login, "test", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        Services?.Dispose();
+        try { if (Directory.Exists(DocumentRoot)) Directory.Delete(DocumentRoot, true); } catch { /* best effort */ }
+    }
+}
+
+[CollectionDefinition("db")]
+public class DbCollection : ICollectionFixture<DbFixture>;
