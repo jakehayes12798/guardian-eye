@@ -1,3 +1,4 @@
+using GuardianEye.Core.Auditing;
 using System.Security.Cryptography;
 using System.Text.Json;
 using GuardianEye.Lens.Pets.Models;

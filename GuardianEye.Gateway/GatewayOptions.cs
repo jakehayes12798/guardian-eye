@@ -80,9 +80,11 @@ public static class GatewayPolicy
     public const string WriteScope = "guardianeye:write";
 
     // Anything not listed here is denied.
-    private static readonly HashSet<string> ReadTools = ["list_pets", "get_pet_record", "get_measurement_history", "get_upcoming_due", "list_documents"];
-    private static readonly HashSet<string> WriteTools = ["add_pet", "update_pet", "record_visit", "record_vaccination", "record_medication", "record_condition", "record_measurement"];
-    // import_document is never available remotely: it reads a file path on the host PC.
+    private static readonly HashSet<string> ReadTools = ["list_pets", "get_pet_record", "get_measurement_history", "get_upcoming_due", "list_documents",
+        "list_health_people", "search_health_records", "get_health_record", "list_health_documents", "list_health_shares", "get_health_access_log"];
+    private static readonly HashSet<string> WriteTools = ["add_pet", "update_pet", "record_visit", "record_vaccination", "record_medication", "record_condition", "record_measurement", "revoke_health_share"];
+    // Never remote: import_document and import_health_file (they read files on the host PC), share_health_data and add_health_provider (they widen access or add sources),
+    // and every edit and delete tool. Health tools only ever return what the caller's linked person may see (ADR-0017).
 
     public static string? AccessOf(ClaimsPrincipal? user) => user?.FindFirst(AccessClaim)?.Value;
 

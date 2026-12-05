@@ -1,4 +1,4 @@
-namespace GuardianEye.Lens.Pets.Services;
+namespace GuardianEye.Core.Auditing;
 
 /// <summary>Ambient identity for one write operation; local stdio calls receive a local identity by default.</summary>
 public static class AuditContext

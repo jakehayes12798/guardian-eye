@@ -157,12 +157,12 @@ DO $$ BEGIN
 END $$;
 ALTER ROLE __ROLE__ PASSWORD '__PASSWORD__';
 GRANT CONNECT ON DATABASE "__DB__" TO __ROLE__;
-GRANT USAGE ON SCHEMA core, pets TO __ROLE__;
+GRANT USAGE ON SCHEMA core, pets, health TO __ROLE__;
 DO $$ DECLARE t record; BEGIN
-  FOR t IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('core', 'pets') LOOP
+  FOR t IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('core', 'pets', 'health') LOOP
     EXECUTE format('REVOKE ALL ON %I.%I FROM __ROLE__', t.schemaname, t.tablename);
     IF t.tablename LIKE '\_\_ef\_migrations%' THEN CONTINUE; END IF;
-    IF t.tablename = 'change_log' THEN
+    IF t.tablename IN ('change_log', 'grant_event', 'access_log') THEN
       EXECUTE format('GRANT SELECT, INSERT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
     ELSE
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I.%I TO __ROLE__', t.schemaname, t.tablename);

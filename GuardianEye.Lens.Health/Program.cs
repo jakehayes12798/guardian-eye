@@ -1,0 +1,107 @@
+using GuardianEye.Core.Logging;
+using GuardianEye.Data;
+using GuardianEye.Lens.Health;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Serilog;
+
+const string LogPath = "C:/Dev/logs/guardianeye-health.log";
+const string DocumentRootKey = "GuardianEye:Documents:Root";
+
+// Administrative commands (run on the PC; they are not MCP tools):
+//   --migrate                                   apply core and health migrations, create the import folders
+//   --add-person "Name"                         add a person
+//   --link-account "<login>" --person "Name"    link a login (issuer|sub, or "local") to a person
+//   --add-guardian "Guardian" --child "Name"    record an active guardianship starting today
+static string? Arg(string[] a, string name) { var i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
+
+var migrate = args.Contains("--migrate");
+var admin = migrate || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
+
+// stdout is the MCP transport in server mode, so the console sink is only safe for administrative commands.
+SerilogSetup.Configure(includeConsoleSink: admin, path: LogPath);
+
+try
+{
+    var builder = Host.CreateApplicationBuilder(Array.Empty<string>());
+    builder.Configuration.AddUserSecrets<HealthDbContext>(optional: true).AddEnvironmentVariables();
+    builder.Logging.ClearProviders();
+    builder.Logging.AddSerilog();
+
+    var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
+        ?? throw new InvalidOperationException(
+            $"Missing '{DatabaseConfig.ConnectionStringKey}'. Set it with: dotnet user-secrets set \"{DatabaseConfig.ConnectionStringKey}\" \"Host=localhost;Database=guardianeye;Username=...;Password=...\" --project GuardianEye.Lens.Health");
+    var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
+    builder.Services.AddHealthLens(connectionString, documentRoot);
+
+    if (admin)
+    {
+        using var host = builder.Build();
+        var coreFactory = host.Services.GetRequiredService<IDbContextFactory<CoreDbContext>>();
+
+        if (migrate)
+        {
+            await using (var core = await coreFactory.CreateDbContextAsync()) await core.Database.MigrateAsync();
+            await using (var health = await host.Services.GetRequiredService<IDbContextFactory<HealthDbContext>>().CreateDbContextAsync())
+                await health.Database.MigrateAsync();
+            Directory.CreateDirectory(Path.Combine(documentRoot, "Pending"));
+            Directory.CreateDirectory(Path.Combine(documentRoot, "Processed"));
+            Console.WriteLine("Database is up to date.");
+            return;
+        }
+
+        await using var db = await coreFactory.CreateDbContextAsync();
+        var household = await db.Households.FirstAsync();
+
+        async Task<DataSubject> Person(string name) =>
+            await db.DataSubjects.FirstOrDefaultAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == name)
+            ?? throw new InvalidOperationException($"No person named '{name}'. Add them first with --add-person.");
+
+        if (Arg(args, "--add-person") is { } newName)
+        {
+            if (await db.DataSubjects.AnyAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == newName))
+            { Console.WriteLine($"'{newName}' already exists."); return; }
+            db.DataSubjects.Add(new DataSubject { HouseholdId = household.Id, Kind = DataSubjectKind.Person, DisplayName = newName });
+            await db.SaveChangesAsync();
+            Console.WriteLine($"Added person '{newName}'.");
+        }
+        else if (Arg(args, "--link-account") is { } login)
+        {
+            var person = await Person(Arg(args, "--person") ?? throw new ArgumentException("--person \"Name\" is required."));
+            var existing = await db.PersonAccounts.FirstOrDefaultAsync(a => a.HouseholdId == household.Id && a.Login == login);
+            if (existing is not null && existing.PersonId != person.Id) throw new InvalidOperationException("That login is already linked to a different person. Remove the link in the database first if that is intended.");
+            if (existing is null) db.PersonAccounts.Add(new PersonAccount { HouseholdId = household.Id, Login = login, PersonId = person.Id });
+            await db.SaveChangesAsync();
+            Console.WriteLine($"Linked a login to '{person.DisplayName}'.");
+        }
+        else if (Arg(args, "--add-guardian") is { } guardianName)
+        {
+            var guardian = await Person(guardianName);
+            var child = await Person(Arg(args, "--child") ?? throw new ArgumentException("--child \"Name\" is required."));
+            db.Guardianships.Add(new Guardianship { HouseholdId = household.Id, GuardianId = guardian.Id, ChildId = child.Id, StartsOn = DateOnly.FromDateTime(DateTime.UtcNow) });
+            await db.SaveChangesAsync();
+            Console.WriteLine($"'{guardian.DisplayName}' is now guardian of '{child.DisplayName}'.");
+        }
+        return;
+    }
+
+    builder.Services
+        .AddMcpServer(o => o.ServerInstructions = HealthInstructions.Text)
+        .WithStdioServerTransport()
+        .WithToolsFromAssembly();
+
+    await builder.Build().RunAsync();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "Health Lens failed");
+    if (admin) Console.Error.WriteLine(ex.Message);
+    throw;
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}

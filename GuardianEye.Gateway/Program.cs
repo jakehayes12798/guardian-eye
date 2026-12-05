@@ -1,7 +1,10 @@
+using GuardianEye.Core.Auditing;
 using System.Security.Claims;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
+using GuardianEye.Lens.Health;
+using GuardianEye.Lens.Health.Tools;
 using GuardianEye.Lens.Pets;
 using GuardianEye.Lens.Pets.Tools;
 using GuardianEye.Lens.Pets.Services;
@@ -45,7 +48,9 @@ builder.WebHost.UseUrls(options.ListenUrl);
 
 var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
     ?? throw new InvalidOperationException($"Missing '{DatabaseConfig.ConnectionStringKey}' (User Secrets).");
-builder.Services.AddPetsLens(connectionString, builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents");
+var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+builder.Services.AddPetsLens(connectionString, documentRoot);
+builder.Services.AddHealthLens(connectionString, documentRoot);
 
 builder.Services.AddSingleton(options);
 builder.Services.AddHttpContextAccessor();
@@ -94,9 +99,10 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
 
 builder.Services
-    .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text)
+    .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text)
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
+    .WithTools<HealthTools>()
     .WithRequestFilters(f =>
     {
         f.AddListToolsFilter(next => async (ctx, ct) =>

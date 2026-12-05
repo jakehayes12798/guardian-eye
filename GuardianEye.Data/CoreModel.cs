@@ -51,7 +51,15 @@ public class CoreDbContext(DbContextOptions<CoreDbContext> options) : DbContext(
     public DbSet<Household> Households => Set<Household>();
     public DbSet<DataSubject> DataSubjects => Set<DataSubject>();
     public DbSet<SourceDocument> SourceDocuments => Set<SourceDocument>();
+    public DbSet<PersonAccount> PersonAccounts => Set<PersonAccount>();
+    public DbSet<Guardianship> Guardianships => Set<Guardianship>();
+    public DbSet<AccessGrant> AccessGrants => Set<AccessGrant>();
+    public DbSet<GrantEvent> GrantEvents => Set<GrantEvent>();
+    public DbSet<AccessLogEntry> AccessLog => Set<AccessLogEntry>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
         CoreModel.Configure(modelBuilder, excludeFromMigrations: false);
+        AccessModel.Configure(modelBuilder, excludeFromMigrations: false);
+    }
 }

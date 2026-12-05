@@ -1,0 +1,245 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Import;
+using GuardianEye.Data;
+using GuardianEye.Lens.Health.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace GuardianEye.Lens.Health.Services;
+
+public sealed record ImportResult(Guid DocumentId, bool DocumentAlreadyImported, Guid IngestRunId, int Added, int Updated, int Skipped, int Unsupported, IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// Imports a file from the Pending folder (ADR-0018). A FHIR R4 Bundle is parsed into versioned resources;
+/// every other file type is stored as a source document with a DocumentReference and no extracted facts.
+/// The caller must already have authorized the import for the subject.
+/// </summary>
+public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string root)
+{
+    public const string MapperVersion = "fhir-bundle-1";
+
+    private static readonly Dictionary<string, string> AllowedTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".json"] = "application/json", [".xml"] = "application/xml", [".pdf"] = "application/pdf",
+        [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".txt"] = "text/plain",
+    };
+
+    private static readonly HashSet<string> SupportedTypes =
+    [
+        "Observation", "DiagnosticReport", "Condition", "AllergyIntolerance", "MedicationRequest", "MedicationStatement",
+        "MedicationAdministration", "Encounter", "Procedure", "Immunization", "DocumentReference",
+    ];
+
+    public async Task<ImportResult> ImportAsync(Guid householdId, Guid subjectId, Provider provider, string requestedSensitivity, string fileName, string? notes)
+    {
+        var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
+        var baseSensitivity = Sensitivity.Max(provider.DefaultSensitivity, requestedSensitivity);
+        var actor = AuditContext.Current;
+        var warnings = new List<string>();
+
+        await using var db = await dbFactory.CreateDbContextAsync();
+
+        // --== Source document (deduplicated per household; never shared across people) ==-- //
+        var doc = await db.SourceDocuments.FirstOrDefaultAsync(d => d.HouseholdId == householdId && d.Sha256 == file.Sha256);
+        var alreadyImported = doc is not null;
+        if (doc is not null && doc.SubjectId != subjectId)
+            throw new InvalidOperationException("This exact file was already imported for a different person. It was not imported again.");
+        if (doc is null)
+        {
+            var relative = Path.Combine("health", file.Sha256[..2], file.Sha256 + file.Extension);
+            var destination = Path.Combine(root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            await File.WriteAllBytesAsync(destination, file.Bytes);
+            doc = new SourceDocument
+            {
+                HouseholdId = householdId, SubjectId = subjectId, Domain = AccessService.Domain, FileName = file.FileName,
+                ContentType = file.ContentType, Sha256 = file.Sha256, SizeBytes = file.Bytes.LongLength,
+                StoragePath = relative.Replace('\\', '/'), Notes = notes,
+            };
+            db.SourceDocuments.Add(doc);
+        }
+
+        var run = new IngestRun
+        {
+            HouseholdId = householdId, SubjectId = subjectId, ProviderId = provider.Id, SourceDocumentId = doc.Id,
+            MapperVersion = MapperVersion, Actor = actor.Actor,
+        };
+        db.IngestRuns.Add(run);
+        await db.SaveChangesAsync(); // document and run exist before resources reference them
+
+        int added = 0, updated = 0, skipped = 0, unsupported = 0;
+        var seen = new HashSet<string>();
+
+        async Task Upsert(JsonElement resource, string type)
+        {
+            var raw = resource.GetRawText();
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+            if (!seen.Add(hash) || await db.Resources.AnyAsync(r => r.SubjectId == subjectId && r.ContentHash == hash)) { skipped++; return; }
+
+            var fhirId = resource.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String && idEl.GetString() is { Length: > 0 } s ? s : "h-" + hash[..16];
+            var (system, code, display) = FhirFields.Coding(resource, type);
+            var sensitivity = FhirFields.LooksSensitive(system, code) ? Sensitivity.Sensitive : Sensitivity.Standard;
+            var current = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subjectId && r.ProviderId == provider.Id && r.FhirId == fhirId && r.IsCurrent && r.ResourceType == type);
+            var version = 1;
+            if (current is not null)
+            {
+                current.IsCurrent = false;
+                current.SupersededAt = DateTimeOffset.UtcNow;
+                version = current.Version + 1;
+                sensitivity = Sensitivity.Max(sensitivity, current.Sensitivity);
+                updated++;
+            }
+            else added++;
+
+            db.Resources.Add(new HealthResource
+            {
+                HouseholdId = householdId, SubjectId = subjectId, ResourceType = type, FhirId = fhirId, Version = version, Resource = raw,
+                EffectiveAt = FhirFields.Effective(resource, type), CodeSystem = system, Code = code, Display = display,
+                Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity), ProviderId = provider.Id, SourceDocumentId = doc.Id,
+                IngestRunId = run.Id, SourceRecordId = fhirId, ContentHash = hash, MappingVersion = MapperVersion,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var isBundle = false;
+        if (file.Extension == ".json")
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(file.Bytes);
+                var rootEl = json.RootElement;
+                if (rootEl.ValueKind == JsonValueKind.Object && rootEl.TryGetProperty("resourceType", out var rt) && rt.GetString() == "Bundle")
+                {
+                    isBundle = true;
+                    var patients = 0;
+                    if (rootEl.TryGetProperty("entry", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var entry in entries.EnumerateArray())
+                        {
+                            if (!entry.TryGetProperty("resource", out var res) || res.ValueKind != JsonValueKind.Object ||
+                                !res.TryGetProperty("resourceType", out var t) || t.GetString() is not { Length: > 0 } type)
+                            { unsupported++; continue; }
+                            if (type == "Patient") { patients++; unsupported++; continue; }
+                            if (!SupportedTypes.Contains(type)) { unsupported++; continue; }
+                            await Upsert(res, type);
+                        }
+                    }
+                    if (patients > 1) warnings.Add($"The bundle contains {patients} Patient resources; everything was filed under the chosen person. Check that the file is for them.");
+                    if (unsupported > 0) warnings.Add($"{unsupported} entries were not stored (Patient, practitioner, organization or other types outside the supported set).");
+                }
+                else warnings.Add("The JSON file is not a FHIR Bundle, so it was kept as a document only.");
+            }
+            catch (JsonException)
+            {
+                warnings.Add("The file is not valid JSON, so it was kept as a document only.");
+            }
+        }
+        else if (file.Extension == ".xml")
+            warnings.Add("XML (for example C-CDA) is kept as a document only; converting it to resources is not built yet.");
+
+        if (!isBundle)
+        {
+            // A DocumentReference so the file is findable alongside the record.
+            var title = JsonSerializer.Serialize(file.FileName);
+            var docRef = $"{{\"resourceType\":\"DocumentReference\",\"id\":\"{doc.Id}\",\"status\":\"current\",\"description\":{title},\"date\":\"{DateTimeOffset.UtcNow:O}\",\"content\":[{{\"attachment\":{{\"contentType\":\"{file.ContentType}\",\"title\":{title}}}}}]}}";
+            using var parsed = JsonDocument.Parse(docRef);
+            await UpsertDocRef(parsed.RootElement.Clone());
+        }
+
+        async Task UpsertDocRef(JsonElement el)
+        {
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(doc.Sha256 + ":docref"))).ToLowerInvariant();
+            if (await db.Resources.AnyAsync(r => r.SubjectId == subjectId && r.ContentHash == hash)) { skipped++; return; }
+            db.Resources.Add(new HealthResource
+            {
+                HouseholdId = householdId, SubjectId = subjectId, ResourceType = "DocumentReference", FhirId = doc.Id.ToString(), Resource = el.GetRawText(),
+                EffectiveAt = DateTimeOffset.UtcNow, Display = file.FileName, Sensitivity = baseSensitivity, ProviderId = provider.Id,
+                SourceDocumentId = doc.Id, IngestRunId = run.Id, SourceRecordId = doc.Id.ToString(), ContentHash = hash, MappingVersion = MapperVersion,
+            });
+            added++;
+            await db.SaveChangesAsync();
+        }
+
+        run.FinishedAt = DateTimeOffset.UtcNow;
+        run.Outcome = "completed";
+        run.Added = added; run.Updated = updated; run.Skipped = skipped; run.Unsupported = unsupported;
+        run.Warnings = JsonSerializer.Serialize(warnings);
+        db.ChangeLog.Add(new HealthChangeLogEntry
+        {
+            Action = "import", Kind = "ingest_run", RecordId = run.Id, SubjectId = subjectId,
+            After = JsonSerializer.Serialize(new { run.Id, document = doc.Id, file = file.FileName, sha256 = file.Sha256, added, updated, skipped, unsupported }),
+            Actor = actor.Actor, Origin = actor.Origin, RequestId = actor.RequestId,
+        });
+        await db.SaveChangesAsync();
+        PendingFolder.MoveToProcessed(file);
+        return new ImportResult(doc.Id, alreadyImported, run.Id, added, updated, skipped, unsupported, warnings);
+    }
+}
+
+/// <summary>Field extraction from FHIR R4 JSON for the indexed columns. The full resource is always kept unchanged.</summary>
+internal static class FhirFields
+{
+    public static (string? System, string? Code, string? Display) Coding(JsonElement r, string type)
+    {
+        var path = type switch
+        {
+            "MedicationRequest" or "MedicationStatement" or "MedicationAdministration" => "medicationCodeableConcept",
+            "Immunization" => "vaccineCode",
+            "Encounter" => "type",
+            _ => "code",
+        };
+        if (!r.TryGetProperty(path, out var concept)) return (null, null, null);
+        if (concept.ValueKind == JsonValueKind.Array) concept = concept.GetArrayLength() > 0 ? concept[0] : default;
+        if (concept.ValueKind != JsonValueKind.Object) return (null, null, null);
+        string? text = concept.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+        if (concept.TryGetProperty("coding", out var codings) && codings.ValueKind == JsonValueKind.Array && codings.GetArrayLength() > 0)
+        {
+            var c = codings[0];
+            string? Get(string n) => c.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            return (Get("system"), Get("code"), text ?? Get("display"));
+        }
+        return (null, null, text);
+    }
+
+    public static DateTimeOffset? Effective(JsonElement r, string type)
+    {
+        string[] names = type switch
+        {
+            "Observation" => ["effectiveDateTime", "effectivePeriod", "issued"],
+            "Condition" => ["onsetDateTime", "recordedDate"],
+            "AllergyIntolerance" => ["onsetDateTime", "recordedDate"],
+            "MedicationRequest" => ["authoredOn"],
+            "MedicationStatement" => ["effectiveDateTime", "effectivePeriod", "dateAsserted"],
+            "MedicationAdministration" => ["effectiveDateTime", "effectivePeriod"],
+            "Immunization" => ["occurrenceDateTime", "recorded"],
+            "Encounter" => ["period"],
+            "Procedure" => ["performedDateTime", "performedPeriod"],
+            "DiagnosticReport" => ["effectiveDateTime", "effectivePeriod", "issued"],
+            "DocumentReference" => ["date"],
+            _ => [],
+        };
+        foreach (var n in names)
+        {
+            if (!r.TryGetProperty(n, out var v)) continue;
+            if (v.ValueKind == JsonValueKind.Object && v.TryGetProperty("start", out var start)) v = start;
+            if (v.ValueKind == JsonValueKind.String && ParseFhirDate(v.GetString()) is { } d) return d;
+        }
+        return null;
+    }
+
+    public static DateTimeOffset? ParseFhirDate(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        if (s.Length == 4) s += "-01-01";
+        else if (s.Length == 7) s += "-01";
+        return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d.ToUniversalTime() : null;
+    }
+
+    /// <summary>A conservative automatic flag: ICD-10 chapter F (mental and behavioural disorders). Providers can carry a broader default.</summary>
+    public static bool LooksSensitive(string? system, string? code) =>
+        system is not null && system.Contains("icd-10", StringComparison.OrdinalIgnoreCase) &&
+        code is { Length: > 0 } && (code[0] == 'F' || code[0] == 'f');
+}
