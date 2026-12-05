@@ -6,12 +6,13 @@ Draft: written from what was built and tested on 2026-12-05. Anything marked "un
 
 | Piece | What it does | Where it lives |
 |---|---|---|
-| PostgreSQL 17 | Holds all records (schemas `core`, `pets`) | Windows service `postgresql-x64-17`, port 5432 (local only) |
-| Gateway | The remote entry point; checks the sign-in token, then runs the Pets tools | Windows service `GuardianEyeGateway`, listens on `127.0.0.1:5180` |
+| PostgreSQL 17 | Holds all records (schemas `core`, `pets`, `health`) | Windows service `postgresql-x64-17`, port 5432 (local only) |
+| Gateway | The remote entry point; checks the sign-in token, then runs the Pets and Health tools | Windows service `GuardianEyeGateway`, listens on `127.0.0.1:5180` |
 | Tailscale Funnel | Publishes the gateway on the internet over HTTPS | `https://guardian-host.tailf2c9db.ts.net` forwards to `http://127.0.0.1:5180` |
 | Auth0 | Signs people in (Google) and issues tokens | Tenant `dev-3whwo1hn1icqjdaa.us.auth0.com` |
 | Pets Lens (local) | The same tools for Claude Code on this PC, no sign-in | Published to `C:\Dev\guardianeye\pets-lens` |
-| Document store | Original PDFs, named by SHA-256 hash | `C:\Dev\guardianeye-documents` (`Pending`, `Processed`, `pets`) |
+| Health Lens (local) | Health tools for Claude Code on this PC, including the local-only import and sharing tools | Published to `C:\Dev\guardianeye\health-lens` |
+| Document store | Original PDFs, named by SHA-256 hash | `C:\Dev\guardianeye-documents` (`Pending`, `Processed`, `pets`, `health`) |
 | Backups | Nightly dump plus encrypted off-site copy | `C:\Dev\backups` and Google Drive folder `guardianeye-backups` |
 
 How a phone question flows: phone AI app, then Auth0 sign-in, then Funnel, then the gateway (checks the token and the allow-list), then the Pets tools, then PostgreSQL.
@@ -32,6 +33,8 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | `setup-pets-database.ps1` | Once, on a new machine: creates the database and the `guardianeye` role, applies migrations | The `postgres` password (asked once) |
 | `install-gateway-service.ps1` | After changing gateway code, after changing User Secrets, or after any new migration. Add `-SkipPublish` if only secrets or grants changed. `-DryRun` previews. `-Uninstall` removes the service only | An elevated (administrator) terminal; the `postgres` password |
 | `publish-pets-lens.ps1` | After changing Pets Lens code, so Claude Code gets the new tools | Stop the running Lens first (see section 6) |
+| `publish-health-lens.ps1` | After changing Health Lens code; then `claude mcp add guardianeye-health -- dotnet C:/Dev/guardianeye/health-lens/GuardianEye.Lens.Health.dll` once | Stop the running Lens first |
+| `create-test-database.ps1` | Once, to create the scratch database the tests use; `-Run` also runs the tests | The `postgres` password |
 | `backup-guardianeye.ps1` | Runs nightly. Run by hand any time. `-SkipUpload` makes a local dump only. `-Register` creates the nightly task, `-Unregister` removes it | rclone configured (section 4) |
 | `restore-test.ps1` | Monthly, and after big changes. Proves the newest off-site backup restores | The `postgres` password |
 | `setup-bitwarden-secrets-manager.sh` | Only if Bitwarden Secrets Manager is adopted (ADR-0005) | Not in use today |
@@ -77,8 +80,23 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 3. Auth0: Actions, Library, `GuardianEye allow-list`, Secrets. Append the ID to `ALLOWED_USERS` (comma-separated, no spaces needed), save, and click Deploy.
 4. Gateway: add three User Secrets with the next free N: `Gateway:Users:N:Subject`, `:Name` and `:Access` (`read` or `write`). The Subject is issuer-qualified and must match exactly: `https://dev-3whwo1hn1icqjdaa.us.auth0.com/|google-oauth2|<their id>` (note the trailing slash and the `|` after it). Example: `dotnet user-secrets set "Gateway:Users:2:Subject" "<value>" --project GuardianEye.Gateway`.
 5. Run `install-gateway-service.ps1 -SkipPublish` in an elevated terminal, then have them sign in again.
+6. For health data, give them a person record and link their login to it (run from the repo folder; the login is the same `https://dev-3whwo1hn1icqjdaa.us.auth0.com/|google-oauth2|<their id>` string as in step 4):
+   `dotnet run --project GuardianEye.Lens.Health -- --add-person "Name"`
+   `dotnet run --project GuardianEye.Lens.Health -- --link-account "<login>" --person "Name"`
+   Without this link they can reach the gateway but see no health records.
 
-**Remove a person**: delete their ID from the Action secret (redeploy) and from User Secrets, then re-run the installer.
+**Remove a person**: delete their ID from the Action secret (redeploy) and from User Secrets, then re-run the installer. Their person record and any records stay; to stop access, delete their `core.person_account` row (and revoke shares).
+
+**Health access rules** (ADR-0017, the short version): a person sees their own records, a child's records if they are the child's guardian, and records another person has shared with them. A child never sees a parent's records unless the parent shares them. Sharing is revocable at any time by the person it protects, their guardian, or the person it was shared with. Sensitive records (mental health and similar) are excluded from a share unless it says so. Every look at someone else's records is logged, and each person can ask for the log.
+
+- Add a child: `dotnet run --project GuardianEye.Lens.Health -- --add-person "Child"`, then `--add-guardian "Parent" --child "Child"` for each guardian.
+- Share records: ask the local Claude Code (Health Lens connected) to share, for example "share my health records with Bunny, standard only". Sharing is local only on purpose, so a phone assistant cannot widen access.
+- See and revoke shares: `list_health_shares` and `revoke_health_share`, which also work from the phone.
+- Who has looked at my records: `get_health_access_log`.
+
+**Health import:** put the file in `C:\Dev\guardianeye-documents\Pending`, then ask the local Claude Code to import it for the right person and provider (register a provider first with `add_health_provider`; mark psychiatry practices `sensitive`). A FHIR bundle (`.json`) becomes records; PDFs and XML are kept as documents. Rows are never overwritten: a changed record becomes a new version.
+
+**Running the tests:** `.\scripts\create-test-database.ps1 -Run` creates a scratch database (once) and runs the access and import tests against it. The tests never touch the real database.
 
 **Auth0 settings that matter** (they are easy to break):
 
