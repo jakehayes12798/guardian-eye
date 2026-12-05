@@ -13,6 +13,8 @@ infrastructure move, not an architectural rewrite.
 See [CONTEXT.md](CONTEXT.md), [architecture decisions](docs/adr/), and the
 [home-node deployment guide](docs/architecture/home-node-deployment.md). For what runs where, the scripts, backups
 and what to do when something breaks, read the [operations guide](docs/operations.md).
+The [Aisle Planner integration investigation](docs/architecture/aisle-planner-integration.md)
+documents the client-account constraints and the proposed read-only Wedding Lens.
 
 This README distinguishes what is **implemented** from what is **planned**. The
 architecture documents are decisions and blueprints, not claims that every component
@@ -52,7 +54,7 @@ A species-agnostic medical record for household pets on PostgreSQL (schemas `cor
 MCP tools over stdio: `list_pets`, `get_pet_record`, `get_measurement_history`, `get_upcoming_due`,
 `add_pet`, `update_pet`, `record_visit`, `record_vaccination`, `record_medication`, `record_condition`,
 `record_measurement`, `import_document` (filename in the Pending folder), `list_documents`. See
-[ADR-0014](docs/adr/0014-pets-lens-and-veterinary-data-model.md). Set up the database with
+[ADR-0014](docs/adr/0014-pets-veterinary-data-model.md). Set up the database with
 [`scripts/setup-pets-database.ps1`](scripts/setup-pets-database.ps1) after installing PostgreSQL. It runs
 locally only, without authentication, until the access work in ADR-0012 is done.
 
