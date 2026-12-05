@@ -5,6 +5,8 @@ using GuardianEye.Data;
 using GuardianEye.Gateway;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Tools;
+using GuardianEye.Lens.Media;
+using GuardianEye.Lens.Media.Tools;
 using GuardianEye.Lens.Pets;
 using GuardianEye.Lens.Pets.Tools;
 using GuardianEye.Lens.Pets.Services;
@@ -51,6 +53,7 @@ var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
 var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);
+var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
 
 builder.Services.AddSingleton(options);
 builder.Services.AddHttpContextAccessor();
@@ -98,8 +101,8 @@ builder.Services
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
 
-builder.Services
-    .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text)
+var mcpServer = builder.Services
+    .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text + (mediaEnabled ? " " + MediaInstructions.Text : ""))
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
     .WithTools<HealthTools>()
@@ -132,6 +135,9 @@ builder.Services
             return outcome;
         });
     });
+
+if (mediaEnabled)
+    mcpServer.WithTools<MediaTools>();
 
 var app = builder.Build();
 var boundAddressesValidated = false;

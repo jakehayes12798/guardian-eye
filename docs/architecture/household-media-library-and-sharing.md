@@ -1,6 +1,6 @@
 # Household media library and sharing
 
-**Status:** Proposed (draft, needs human review)
+**Status:** Proposed; a first read-only Gateway integration (`GuardianEye.Lens.Media`) exists and is off unless Immich is configured.
 **Scope:** Photos, videos, and other household-owned media
 **Related architecture:** `CONTEXT.md`, [home-node deployment](home-node-deployment.md), [gateway](gateway.md), ADR-0007 (identity and authorization), ADR-0009 (ingestion provenance), ADR-0013 (availability and recovery), ADR-0016 (Gateway hosting)
 
@@ -33,10 +33,9 @@ This is a proposal, not a commitment. Prototype on a small set of photos before 
 
 ## 4. Identity and sharing
 
-Immich keeps its own accounts, so there are two identity systems. Decide this before building anything:
+Immich keeps its own accounts, so there are two identity systems. Immich supports OIDC for interactive sign-in. The Media Lens currently maps each GuardianEye issuer-qualified login to that person's own Immich API key; this lets Immich enforce its own library and sharing permissions for every search. It does not use an administrator key or assume that matching email addresses grant access.
 
-1. **Preferred:** configure Immich to sign in through the same Auth0 tenant as the gateway, if its documentation confirms OIDC support (not verified here). One set of people, one allow-list.
-2. **Fallback:** separate Immich accounts created by hand for each household member, mapped to GuardianEye users in the Media Lens configuration.
+For the prototype, configure the same OIDC provider for the human's Immich web/mobile sign-in and GuardianEye, then create a dedicated Immich API key with only `asset.read` for each user and map `{issuer}|{subject}` to that user's key in protected service configuration. OIDC sign-in in Immich is a separate login flow; it does not make GuardianEye API requests inherit the user's Immich browser session.
 
 Rules that hold either way:
 
@@ -102,14 +101,14 @@ Photos and videos are the data you cannot recreate. Do not tell anyone the libra
 2. **Identity:** decide Auth0 sign-in versus separate accounts; create accounts; test private, household album and partner sharing with two people.
 3. **Phone upload:** install the mobile app for you and Bunny, with selected albums and Wi-Fi-only upload to start.
 4. **Remote viewing:** a reviewed HTTPS route, with bandwidth and port limits checked first.
-5. **Media Lens:** read-only `search_media`, `get_media_details` and `get_media_link` against the Immich API, added to the gateway read allow-list.
+5. **Media Lens:** `GuardianEye.Lens.Media` adds read-only `search_media` and `get_media_link` to the authenticated Gateway when Immich configuration is present. It calls Immich's smart-search API with the caller's own read-only API key and returns compact metadata and a signed-in viewer URL; no image bytes or public links pass through MCP. `get_media_details`, album browsing and tested user-specific sharing remain follow-up work.
 6. **Backups:** extend the backup job to originals and database dumps with a media-sized target, then run a full restore test.
 7. **Sharing links:** `create_media_share` only if a real need appears.
 
 ## 10. Open questions
 
 - Does Immich support signing in through Auth0 (OIDC) in its current version?
-- Which Immich API endpoints and API-key scopes cover search, links and per-user impersonation?
+- Does the configured Immich release support the smart-search filter fields used by this prototype, and what timeout is acceptable on the host?
 - Can face recognition and smart search be disabled individually?
 - Is the PC strong enough to run Immich beside the gateway and Postgres?
 - What is the target library size and yearly growth, and where does the media backup go?

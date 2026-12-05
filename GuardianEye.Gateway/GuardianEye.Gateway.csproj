@@ -19,6 +19,7 @@
     <ProjectReference Include="..\GuardianEye.Data\GuardianEye.Data.csproj" />
     <ProjectReference Include="..\GuardianEye.Lens.Pets\GuardianEye.Lens.Pets.csproj" />
     <ProjectReference Include="..\GuardianEye.Lens.Health\GuardianEye.Lens.Health.csproj" />
+    <ProjectReference Include="..\GuardianEye.Lens.Media\GuardianEye.Lens.Media.csproj" />
   </ItemGroup>
 
 </Project>

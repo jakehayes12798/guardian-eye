@@ -56,6 +56,10 @@ MCP tools over stdio: `list_pets`, `get_pet_record`, `get_measurement_history`, 
 [`scripts/setup-pets-database.ps1`](scripts/setup-pets-database.ps1) after installing PostgreSQL. It runs
 locally only, without authentication, until the access work in ADR-0012 is done.
 
+### Media Lens (`GuardianEye.Lens.Media`)
+
+The Media Lens adds optional, read-only Immich search tools to the authenticated Gateway. When configured, `search_media` uses the caller's own Immich API key (with `asset.read`) for natural-language search and returns compact metadata; `get_media_link` returns a signed-in Immich viewer URL. It never sends media bytes through MCP. Immich is not required to run the Gateway unless `GuardianEye:Media:Immich:BaseUrl` is configured. See [the media architecture](docs/architecture/household-media-library-and-sharing.md) for per-user key setup and prototype boundaries.
+
 ### Shared library (`GuardianEye.Core`)
 
 - **Secrets** — resolves configuration from Bitwarden Secrets Manager using a

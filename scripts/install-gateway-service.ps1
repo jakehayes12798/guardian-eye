@@ -106,7 +106,7 @@ $newPassword = -join ($pwBytes | ForEach-Object { '{0:x2}' -f $_ })
 $settings = [ordered]@{}
 foreach ($key in ($secrets.Keys | Sort-Object)) {
     if ($key -eq 'Gateway:DevSigningKey') { continue }
-    if ($key -like 'Gateway:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') { Set-Nested $settings $key $secrets[$key] }
+    if ($key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') { Set-Nested $settings $key $secrets[$key] }
 }
 Set-Nested $settings 'GuardianEye:Database:ConnectionString' "Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=$newPassword"
 $docRoot = if ($secrets['GuardianEye:Documents:Root']) { $secrets['GuardianEye:Documents:Root'] } else { $DefaultDocs }
@@ -116,7 +116,7 @@ if ($DryRun) {
     $show = @('Gateway:Authority', 'Gateway:Audience', 'Gateway:PublicUrl', 'Gateway:ListenUrl')
     foreach ($key in ($secrets.Keys | Sort-Object)) {
         if ($key -eq 'Gateway:DevSigningKey') { Write-Host "  (skipped) $key"; continue }
-        if ($key -like 'Gateway:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') {
+        if ($key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') {
             $v = if ($key -in $show -or $key -like 'Gateway:Users:*:Name' -or $key -like 'Gateway:Users:*:Access') { $secrets[$key] } else { '(set)' }
             Write-Host "  $key = $v"
         }
