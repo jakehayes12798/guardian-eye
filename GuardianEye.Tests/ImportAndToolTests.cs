@@ -30,8 +30,11 @@ public class ImportAndToolTests(DbFixture fx)
         return name;
     }
 
-    private static string Bundle(string conditionDisplay, string icd = "I10", string? obsId = "obs-1", decimal value = 120)
+    private static string Uid(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..10];
+
+    private static string Bundle(string conditionDisplay, string icd = "I10", string? obsId = null, decimal value = 120)
     {
+        obsId ??= Uid("obs");
         var obs = $"{{\"resourceType\":\"Observation\",\"id\":\"{obsId}\",\"status\":\"final\",\"code\":{{\"coding\":[{{\"system\":\"http://loinc.org\",\"code\":\"8480-6\",\"display\":\"Systolic blood pressure\"}}]}},\"effectiveDateTime\":\"2026-03-04\",\"valueQuantity\":{{\"value\":{value},\"unit\":\"mmHg\"}}}}";
         var cond = $"{{\"resourceType\":\"Condition\",\"id\":\"c-1\",\"code\":{{\"coding\":[{{\"system\":\"http://hl7.org/fhir/sid/icd-10-cm\",\"code\":\"{icd}\",\"display\":\"{conditionDisplay}\"}}]}},\"onsetDateTime\":\"2025\"}}";
         var patient = "{\"resourceType\":\"Patient\",\"id\":\"p1\"}";
@@ -42,22 +45,23 @@ public class ImportAndToolTests(DbFixture fx)
     public async Task A_bundle_imports_deduplicates_and_versions_changes()
     {
         var owner = fx.NewPerson(); var prov = await NewProvider();
-        var first = await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("a.json", Bundle("Hypertension")), null);
+        var id = Uid("obs");
+        var first = await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("a.json", Bundle("Hypertension", obsId: id)), null);
         Assert.Equal(2, first.Added);
         Assert.Equal(1, first.Unsupported); // the Patient entry
         Assert.Equal(0, first.Skipped);
 
         // The same content again (a different file name, same bytes) adds nothing.
-        var again = await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("b.json", Bundle("Hypertension")), null);
+        var again = await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("b.json", Bundle("Hypertension", obsId: id)), null);
         Assert.True(again.DocumentAlreadyImported);
         Assert.Equal(0, again.Added);
         Assert.Equal(2, again.Skipped);
 
         // A changed observation with the same id is a new version; the old one is superseded, not overwritten.
-        var changed = await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("c.json", Bundle("Hypertension", value: 135)), null);
+        var changed = await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("c.json", Bundle("Hypertension", obsId: id, value: 135)), null);
         Assert.Equal(1, changed.Updated);
         await using var db = fx.Health();
-        var versions = await db.Resources.Where(r => r.SubjectId == owner.Id && r.FhirId == "obs-1").OrderBy(r => r.Version).ToListAsync();
+        var versions = await db.Resources.Where(r => r.SubjectId == owner.Id && r.FhirId == id).OrderBy(r => r.Version).ToListAsync();
         Assert.Equal(new[] { 1, 2 }, versions.Select(v => v.Version));
         Assert.False(versions[0].IsCurrent);
         Assert.True(versions[1].IsCurrent);
@@ -69,9 +73,9 @@ public class ImportAndToolTests(DbFixture fx)
     {
         var owner = fx.NewPerson();
         var standard = await NewProvider();
-        await Importer.ImportAsync(fx.HouseholdId, owner.Id, standard, "standard", Pending("d.json", Bundle("Major depressive disorder", icd: "F32.9", obsId: "o-d")), null);
+        await Importer.ImportAsync(fx.HouseholdId, owner.Id, standard, "standard", Pending("d.json", Bundle("Major depressive disorder", icd: "F32.9", obsId: Uid("o-d"))), null);
         var psych = await NewProvider(Sensitivity.Sensitive);
-        await Importer.ImportAsync(fx.HouseholdId, owner.Id, psych, "standard", Pending("e.json", Bundle("Hypertension", obsId: "o-e", value: 118)), null);
+        await Importer.ImportAsync(fx.HouseholdId, owner.Id, psych, "standard", Pending("e.json", Bundle("Hypertension", obsId: Uid("o-e"), value: 118)), null);
 
         await using var db = fx.Health();
         var rows = await db.Resources.Where(r => r.SubjectId == owner.Id).ToListAsync();
@@ -117,7 +121,7 @@ public class ImportAndToolTests(DbFixture fx)
     {
         var owner = fx.NewPerson(); var friend = fx.NewPerson(); var stranger = fx.NewPerson();
         var prov = await NewProvider();
-        await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("h.json", Bundle("Major depressive disorder", icd: "F32.9", obsId: "o-h")), null);
+        await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("h.json", Bundle("Major depressive disorder", icd: "F32.9", obsId: Uid("o-h"))), null);
 
         var access = fx.Get<AccessService>();
         using (DbFixture.As(owner.Login))
@@ -152,7 +156,7 @@ public class ImportAndToolTests(DbFixture fx)
     {
         var owner = fx.NewPerson(); var friend = fx.NewPerson();
         var prov = await NewProvider(Sensitivity.Sensitive);
-        await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("i.json", Bundle("Hypertension", obsId: "o-i")), null);
+        await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("i.json", Bundle("Hypertension", obsId: Uid("o-i"))), null);
         var access = fx.Get<AccessService>();
         using (DbFixture.As(owner.Login))
             await access.CreateGrantAsync(await access.GetCallerAsync(), owner.Id, friend.Id, includeSensitive: false, null, null);

@@ -84,7 +84,17 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
               ?? visible.SingleOrDefault(s => s.Name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase));
         if (match is null)
         {
-            await LogAsync(caller, null, tool, "denied", 0);
+            // Record the refused attempt against the person who was named (if there is one), so they can see it in their
+            // own access log. The caller is told nothing about whether that person exists.
+            Guid? target = null;
+            if (wanted is not null)
+            {
+                await using var core = await coreFactory.CreateDbContextAsync();
+                var people = await core.DataSubjects.AsNoTracking().Where(s => s.Kind == DataSubjectKind.Person).ToListAsync();
+                target = (people.FirstOrDefault(s => s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                    ?? people.FirstOrDefault(s => s.DisplayName.StartsWith(wanted, StringComparison.OrdinalIgnoreCase)))?.Id;
+            }
+            await LogAsync(caller, target, tool, "denied", 0);
             throw new UnauthorizedAccessException(wanted is null
                 ? "This login is not linked to a person, so it has no health records."
                 : NoAccess);
