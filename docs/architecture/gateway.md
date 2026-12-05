@@ -14,7 +14,7 @@ Draft. The authenticated HTTP entry point for the Lenses. Today it hosts the Pet
 |---|---|
 | read | list_pets, get_pet_record, get_measurement_history, get_upcoming_due, list_documents |
 | write | the read tools plus add_pet, update_pet, record_visit, record_vaccination, record_medication, record_condition, record_measurement |
-| never remote | import_document (it reads a file path on the host PC) |
+| never remote | import_document (it reads a file path on the host PC), update_visit/vaccination/medication/condition/measurement, delete_record (corrections stay local; every one is logged in pets.change_log) |
 
 - Hides tools the caller can't use from `tools/list`, and writes an audit line (tool, subject, error flag) for every call and every denial. Arguments and results are not logged.
 - Fails closed at startup: no `Gateway:Authority` (or dev key) means it won't start, an empty user list means it won't start, a non-loopback listen address means it won't start, and `Gateway:DevSigningKey` is refused outside `ASPNETCORE_ENVIRONMENT=Development`.

@@ -36,7 +36,16 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
 
         await using var db = await dbFactory.CreateDbContextAsync();
         var existing = await db.SourceDocuments.FirstOrDefaultAsync(d => d.HouseholdId == householdId && d.Sha256 == hash);
-        if (existing is not null) return (existing, true);
+        if (existing is not null)
+        {
+            // Re-importing a file can attach it to a pet it was not linked to before (never re-assigns it to a different one).
+            if (existing.SubjectId is null && subjectId is not null)
+            {
+                existing.SubjectId = subjectId;
+                await db.SaveChangesAsync();
+            }
+            return (existing, true);
+        }
 
         var relative = Path.Combine(domain, hash[..2], hash + info.Extension.ToLowerInvariant());
         var destination = Path.Combine(root, relative);

@@ -14,7 +14,7 @@ namespace GuardianEye.Lens.Pets.Tools;
 /// Tools that add records return the new record's id as JSON.
 /// </summary>
 [McpServerToolType]
-public class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore documents)
+public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore documents)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

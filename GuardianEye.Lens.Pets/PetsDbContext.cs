@@ -19,6 +19,7 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
     public DbSet<Medication> Medications => Set<Medication>();
     public DbSet<Condition> Conditions => Set<Condition>();
     public DbSet<Measurement> Measurements => Set<Measurement>();
+    public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -50,6 +51,17 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.AliasKey).HasComputedColumnSql("lower(\"Alias\")", stored: true);
             e.HasIndex(x => x.AliasKey).IsUnique();
             e.HasOne<Pet>().WithMany(p => p.Aliases).HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ChangeLogEntry>(e =>
+        {
+            e.ToTable("change_log", Schema);
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Action).IsRequired().HasMaxLength(20);
+            e.Property(x => x.Kind).IsRequired().HasMaxLength(30);
+            e.Property(x => x.Before).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.After).HasColumnType("jsonb");
+            e.HasIndex(x => x.At);
         });
 
         Child<Visit>(b, "visit", e =>

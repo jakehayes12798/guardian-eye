@@ -111,3 +111,20 @@ public class PetAlias
     /// <summary>Lowercased alias, computed by the database, used for the uniqueness constraint.</summary>
     public string AliasKey { get; private set; } = "";
 }
+
+/// <summary>Audit trail of edits and deletions made through the edit tools: what a record looked like before and after.</summary>
+public class ChangeLogEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>"update" or "delete".</summary>
+    public string Action { get; set; } = "";
+    /// <summary>visit, vaccination, medication, condition or measurement.</summary>
+    public string Kind { get; set; } = "";
+    public Guid RecordId { get; set; }
+    public Guid? PetId { get; set; }
+    /// <summary>JSON of the record before the change.</summary>
+    public string Before { get; set; } = "";
+    /// <summary>JSON of the record after the change; null for deletions.</summary>
+    public string? After { get; set; }
+}
