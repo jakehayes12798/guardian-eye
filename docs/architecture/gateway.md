@@ -14,10 +14,10 @@ Draft. The authenticated HTTP entry point for the Lenses. Today it hosts the Pet
 |---|---|
 | read | list_pets, get_pet_record, get_measurement_history, get_upcoming_due, list_documents |
 | write | the read tools plus add_pet, update_pet, record_visit, record_vaccination, record_medication, record_condition, record_measurement |
-| never remote | import_document (it reads a file path on the host PC), update_visit/vaccination/medication/condition/measurement, delete_record (corrections stay local; every one is logged in pets.change_log) |
+| never remote | import_document (reads files from the host PC's Pending folder), update_visit/vaccination/medication/condition/measurement, delete_record (corrections stay local; every write is logged in pets.change_log with actor, origin and request id) |
 
-- Hides tools the caller can't use from `tools/list`, and writes an audit line (tool, subject, error flag) for every call and every denial. Arguments and results are not logged.
-- Fails closed at startup: no `Gateway:Authority` (or dev key) means it won't start, an empty user list means it won't start, a non-loopback listen address means it won't start, and `Gateway:DevSigningKey` is refused outside `ASPNETCORE_ENVIRONMENT=Development`.
+- Hides tools the caller can't use from `tools/list`, and writes an audit line (tool, issuer-qualified subject, error flag) for every call and every denial. Arguments and results are not logged.
+- Fails closed at startup, and again after Kestrel binds: every listen address (not just the first) must be plain-HTTP loopback, `Gateway:PublicUrl` must be HTTPS outside Development, and the server answers 503 until the bound addresses have been checked. No `Gateway:Authority` (or dev key) means it won't start, an empty user list means it won't start, a non-loopback listen address means it won't start, and `Gateway:DevSigningKey` is refused outside `ASPNETCORE_ENVIRONMENT=Development`.
 
 ## Configuration (User Secrets for `GuardianEye.Gateway`)
 
@@ -40,3 +40,8 @@ With a `DevSigningKey` and dev users set, mint a token with `dotnet run --projec
 - The household user and grant tables from ADR-0007; the allow-list is configuration for now.
 - Funnel exposure, which waits until the identity provider works.
 - Rate limiting and a database-backed audit log.
+
+## Audit and import changes (from the Codex review)
+
+- Every write (create, update, delete, import) is recorded in `pets.change_log` with the actor (`{iss}|{sub}` remotely, `local` over stdio), origin, request id, and the record before and after. A database trigger makes the table append-only; it rejects UPDATE, DELETE and TRUNCATE.
+- `import_document` takes a filename only. It reads from `Pending/` under the document root, rejects paths and links, reads the file once so the hash and the stored copy are the same bytes, and moves the file to `Processed/`. To import, copy the PDF into `C:/Dev/guardianeye-documents/Pending`, then call the tool with its name.

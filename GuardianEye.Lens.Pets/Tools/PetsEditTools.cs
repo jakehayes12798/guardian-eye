@@ -16,14 +16,9 @@ public partial class PetsTools
     private static DateOnly? Dt(DateOnly? current, string? v) => v is null ? current : D(v);
     private static Guid? Gd(Guid? current, string? v) => v is null ? current : G(v);
 
+    // The edit tools' Log is the same audit write as the create tools' Audit (actor, origin and request id included).
     private static void Log(PetsDbContext db, string action, string kind, Guid recordId, Guid? petId, object before, object? after) =>
-        var identity = GuardianEye.Lens.Pets.Services.AuditContext.Current;
-        db.ChangeLog.Add(new ChangeLogEntry
-        {
-            Action = action, Kind = kind, RecordId = recordId, PetId = petId,
-            Before = Ser(before), After = after is null ? null : Ser(after),
-            Actor = identity.Actor, Origin = identity.Origin, RequestId = identity.RequestId,
-        });
+        Audit(db, action, kind, recordId, petId, before, after);
 
     private static async Task<T> Find<T>(DbSet<T> set, Guid id, string kind) where T : class =>
         await set.FindAsync(id) ?? throw new InvalidOperationException($"No {kind} with id {id}.");

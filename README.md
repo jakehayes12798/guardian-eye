@@ -50,7 +50,7 @@ persistent historical store described below is planned, not yet implemented.
 A species-agnostic medical record for household pets on PostgreSQL (schemas `core` and `pets`), exposed as
 MCP tools over stdio: `list_pets`, `get_pet_record`, `get_measurement_history`, `get_upcoming_due`,
 `add_pet`, `update_pet`, `record_visit`, `record_vaccination`, `record_medication`, `record_condition`,
-`record_measurement`, `import_document`, `list_documents`. See
+`record_measurement`, `import_document` (filename in the Pending folder), `list_documents`. See
 [ADR-0014](docs/adr/0014-pets-lens-and-veterinary-data-model.md). Set up the database with
 [`scripts/setup-pets-database.ps1`](scripts/setup-pets-database.ps1) after installing PostgreSQL. It runs
 locally only, without authentication, until the access work in ADR-0012 is done.
