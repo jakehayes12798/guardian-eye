@@ -23,7 +23,7 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0010 | Household-isolated storage | Deferred until a second household exists |
 | 0011 | Home-hosted node and remote access | Proposed |
 | 0012 | OIDC and trusted identity propagation | Accepted for token validation; propagation deferred (see 0016) |
-| 0013 | Home-node availability and recovery | Proposed (backups not built) |
+| 0013 | Home-node availability and recovery | Accepted (backups built and restore-tested; monitoring and key recovery not yet) |
 | 0014 | Pets Lens and veterinary data model | Accepted |
 | 0015 | Fact provenance and conflict resolution | Proposed |
 | 0016 | In-house gateway hosting Lenses in-process | Accepted |

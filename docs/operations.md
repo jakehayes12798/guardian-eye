@@ -1,0 +1,138 @@
+# GuardianEye operations guide
+
+Draft: written from what was built and tested on 2026-12-05. Anything marked "untested" has not been exercised yet. Read this first when something breaks.
+
+## 1. What is running, and where
+
+| Piece | What it does | Where it lives |
+|---|---|---|
+| PostgreSQL 17 | Holds all records (schemas `core`, `pets`) | Windows service `postgresql-x64-17`, port 5432 (local only) |
+| Gateway | The remote entry point; checks the sign-in token, then runs the Pets tools | Windows service `GuardianEyeGateway`, listens on `127.0.0.1:5180` |
+| Tailscale Funnel | Publishes the gateway on the internet over HTTPS | `https://guardian-host.tailf2c9db.ts.net` forwards to `http://127.0.0.1:5180` |
+| Auth0 | Signs people in (Google) and issues tokens | Tenant `dev-3whwo1hn1icqjdaa.us.auth0.com` |
+| Pets Lens (local) | The same tools for Claude Code on this PC, no sign-in | Published to `C:\Dev\guardianeye\pets-lens` |
+| Document store | Original PDFs, named by SHA-256 hash | `C:\Dev\guardianeye-documents` (`Pending`, `Processed`, `pets`) |
+| Backups | Nightly dump plus encrypted off-site copy | `C:\Dev\backups` and Google Drive folder `guardianeye-backups` |
+
+How a phone question flows: phone AI app, then Auth0 sign-in, then Funnel, then the gateway (checks the token and the allow-list), then the Pets tools, then PostgreSQL.
+
+Useful paths:
+
+- Gateway program: `C:\Dev\guardianeye\gateway`
+- Gateway settings: `C:\ProgramData\GuardianEye\gateway.settings.json` (readable only by SYSTEM, Administrators and the service)
+- Logs: `C:\Dev\logs` (`guardianeye-gateway.log`, `guardianeye-backup.log`)
+- Repo: `C:\Users\jbhay\GitHub\guardian-eye`
+
+## 2. The scripts
+
+All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run from the repo folder.
+
+| Script | When to use it | Needs |
+|---|---|---|
+| `setup-pets-database.ps1` | Once, on a new machine: creates the database and the `guardianeye` role, applies migrations | The `postgres` password (asked once) |
+| `install-gateway-service.ps1` | After changing gateway code, after changing User Secrets, or after any new migration. Add `-SkipPublish` if only secrets or grants changed. `-DryRun` previews. `-Uninstall` removes the service only | An elevated (administrator) terminal; the `postgres` password |
+| `publish-pets-lens.ps1` | After changing Pets Lens code, so Claude Code gets the new tools | Stop the running Lens first (see section 6) |
+| `backup-guardianeye.ps1` | Runs nightly. Run by hand any time. `-SkipUpload` makes a local dump only. `-Register` creates the nightly task, `-Unregister` removes it | rclone configured (section 4) |
+| `restore-test.ps1` | Monthly, and after big changes. Proves the newest off-site backup restores | The `postgres` password |
+| `setup-bitwarden-secrets-manager.sh` | Only if Bitwarden Secrets Manager is adopted (ADR-0005) | Not in use today |
+
+## 3. Secrets: where each one lives
+
+| Secret | Where | If lost |
+|---|---|---|
+| Database password for the `guardianeye` role | .NET User Secrets for `GuardianEye.Gateway` and `GuardianEye.Lens.Pets` | Reset it in Postgres and update both User Secrets, then re-run `install-gateway-service.ps1 -SkipPublish` |
+| Gateway settings (authority, audience, users) | User Secrets are the source of truth. The installer copies them into `C:\ProgramData\GuardianEye\gateway.settings.json` | Edit User Secrets, then re-run the installer |
+| `postgres` superuser password | Your memory or Bitwarden. Never stored by these tools | Reset through PostgreSQL's documented procedure |
+| rclone remotes `gdrive` and `gdrive-crypt` | `%APPDATA%\rclone\rclone.conf` | Re-run `rclone config`. You must enter the same crypt password and salt, which are saved in Bitwarden, or the backups cannot be read |
+| Google Cloud OAuth client for rclone | Google Cloud Console project (a Desktop app client, published "In production") | Create a new client and edit the `gdrive` remote. Files made by an older client id are invisible to a newer one (the `drive.file` scope), so re-upload and delete the old folder in Drive by hand |
+| Auth0 allow-list | Auth0 Action `GuardianEye allow-list`, secret `ALLOWED_USERS` | Re-add the IDs (section 5) |
+
+Check User Secrets with `dotnet user-secrets list --project GuardianEye.Gateway`. Do not paste the output anywhere, because it includes the database password.
+
+## 4. Backups
+
+What happens each night at 03:00 (scheduled task `GuardianEye backup`, runs as you while signed in; a missed run starts when the PC is next on):
+
+1. `pg_dump` of the whole database, checked by reading it back with `pg_restore --list`.
+2. The last 14 dumps are kept in `C:\Dev\backups`.
+3. The dump and the documents folder are copied to Google Drive through rclone's encryption layer, so Google only holds ciphertext. It uses `copy`, never `sync`, so a deletion here cannot erase the off-site copy.
+4. Off-site dumps older than 30 days are pruned.
+
+Check it worked: open `C:\Dev\logs\guardianeye-backup.log`. A good night ends with `Off-site OK`. A line starting `FAILED:` says why. Common causes: rclone token expired, PC was off, Google Drive full.
+
+One-time rclone setup (already done on this PC): `winget install Rclone.Rclone`, then `rclone config` to make a `drive` remote named `gdrive` (scope `drive.file`, your own client id) and a `crypt` remote named `gdrive-crypt` pointing at `gdrive:guardianeye-backups`. Save the crypt password and salt in Bitwarden.
+
+Restore test (done once, 2026-12-05: all 13 tables matched): run `.\scripts\restore-test.ps1`, enter the `postgres` password, and look for `RESTORE TEST PASSED`. It uses a scratch database and drops it afterwards.
+
+Not yet covered: the second copy is Google Drive only, and the free space is shared with your other Google files (100 GB plan). Photos and videos would not fit; see the media proposal.
+
+## 5. People and sign-in
+
+Two checks must both allow a person: Auth0 (the Action) and the gateway (its own list).
+
+**Add a person**
+
+1. Have them open the connector and try to sign in once. It will be refused, but Auth0 still creates the user.
+2. In Auth0 go to User Management, then Users, and copy their ID (for Google it looks like `google-oauth2|123...`).
+3. Auth0: Actions, Library, `GuardianEye allow-list`, Secrets. Append the ID to `ALLOWED_USERS` (comma-separated, no spaces needed), save, and click Deploy.
+4. Gateway: add three User Secrets with the next free N: `Gateway:Users:N:Subject`, `:Name` and `:Access` (`read` or `write`). The Subject is issuer-qualified and must match exactly: `https://dev-3whwo1hn1icqjdaa.us.auth0.com/|google-oauth2|<their id>` (note the trailing slash and the `|` after it). Example: `dotnet user-secrets set "Gateway:Users:2:Subject" "<value>" --project GuardianEye.Gateway`.
+5. Run `install-gateway-service.ps1 -SkipPublish` in an elevated terminal, then have them sign in again.
+
+**Remove a person**: delete their ID from the Action secret (redeploy) and from User Secrets, then re-run the installer.
+
+**Auth0 settings that matter** (they are easy to break):
+
+- API identifier must equal the gateway's public MCP URL: `https://guardian-host.tailf2c9db.ts.net/mcp`. A mismatch gives "Service not found".
+- Resource Parameter Compatibility Profile and Dynamic Client Registration are on. The API's user-access policy authorizes applications, and offline access is allowed. A missing setting gives "Client is not authorized to access resource server".
+- The Google connection is promoted to domain level.
+- The Action is attached to the post-login flow. It was applied on 2026-12-05. A refusal test with a third Google account has not been run yet.
+- The old `guardianeye-mcp` API is probably deletable; not confirmed.
+
+## 6. Common jobs
+
+**After a new migration (new tables):** run `install-gateway-service.ps1 -SkipPublish` (elevated) so the gateway's database role gets its permissions on the new tables.
+
+**After changing gateway code:** run `install-gateway-service.ps1` (elevated). It publishes and restarts the service.
+
+**After changing Pets Lens code (Claude Code on this PC):** stop the Lens (`Stop-Process` on the `dotnet` process running `GuardianEye.Lens.Pets.dll`), run `publish-pets-lens.ps1`, then reconnect in Claude Code with `/mcp`. Publishing fails while a client holds the DLL.
+
+**Phones and AI clients cache the tool list.** After a tool is added or renamed, start a new chat or toggle the connector.
+
+**Reboot:** the gateway and Postgres start on their own (untested after a real reboot as of 2026-12-05). After a restart, check `Get-Service GuardianEyeGateway` and open `https://guardian-host.tailf2c9db.ts.net/healthz`. It should return `{"status":"ok"}`.
+
+## 7. When something breaks
+
+| Symptom | Check |
+|---|---|
+| Phone AI says the connection is not responding | `Get-Service GuardianEyeGateway`, then `/healthz` locally (`http://127.0.0.1:5180/healthz`) and publicly. Local good and public bad means Funnel: `tailscale funnel status` |
+| Funnel not serving | `tailscale funnel --bg 5180` (confirm the exact command with `tailscale funnel status` first). Funnel must be enabled for the tailnet |
+| Signed in but the tools fail with 403 | The person is missing from `Gateway:Users` in User Secrets, or the installer was not re-run |
+| "access_denied" at the sign-in page | Their ID is not in the Action's `ALLOWED_USERS` (or the Action is broken) |
+| Gateway will not start | `C:\Dev\logs\guardianeye-gateway.log`. Usual causes: bad settings file, Postgres not running, port in use |
+| Gateway cannot reach the database | `Get-Service postgresql-x64-17`; role permissions after a migration (section 6) |
+| AI client does not use the pet tools unless told to | New chat or toggle the connector. The server sends instructions telling clients to use these tools for any pet question; clients vary |
+| Backup log shows FAILED | Read the message. Token expired: `rclone config reconnect gdrive:`. rclone missing: `winget install Rclone.Rclone` |
+
+Audit trail: every create, update, import and delete is in `pets.change_log` with before and after values, who did it and where from. It is append-only: the database refuses updates and deletes on it (the trigger itself has not been exercised). The gateway log also records each remote tool call and who made it, without the arguments.
+
+## 8. If the PC is lost or replaced (untested end to end)
+
+The pieces are tested individually (restore into a scratch database worked). The full sequence below has not been rehearsed, so treat it as a guide and expect to adjust.
+
+1. Install: PostgreSQL 17, the .NET SDK, Tailscale (same machine name, `guardian-host`, so the public URL does not change), rclone, and git. Clone the repo.
+2. `setup-pets-database.ps1` to create the database, the `guardianeye` role and empty tables.
+3. `rclone config`: recreate `gdrive` and `gdrive-crypt` with the saved crypt password and salt.
+4. Download the newest dump from `gdrive-crypt:guardianeye-backups/db` and the folder `documents` into `C:\Dev\guardianeye-documents`.
+5. As `postgres`, restore the dump over the new database with `pg_restore --clean --if-exists -d guardianeye`. Do not use `--no-owner` here, so the `guardianeye` role keeps ownership.
+6. Re-enter User Secrets (gateway settings and the database password).
+7. Run `install-gateway-service.ps1` (elevated), then re-enable Funnel.
+8. Run `restore-test.ps1`-style row counts against the restored data, and ask a pet question from your phone.
+
+If the machine name or the public URL changes, the Auth0 API identifier, `Gateway:Audience` and `Gateway:PublicUrl` must all change to match, and each person reconnects the connector.
+
+## 9. Open items
+
+- Reboot test of the service and Funnel.
+- Third-account refusal test of the Auth0 Action, and a check that you and Bunny still sign in.
+- Disk encryption (BitLocker or device encryption) on this PC has not been confirmed.
+- Health checks and alerting (ADR-0013), a UPS, and a sleep-setting check are not done.

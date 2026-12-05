@@ -1,6 +1,6 @@
 # Availability, backup, and recovery for the always-on home node
 
-- Status: Proposed
+- Status: Accepted (backups built and restore-tested; monitoring, key recovery and a full recovery rehearsal not yet)
 - Date: 2026-12-04
 
 ## Context
@@ -14,7 +14,7 @@ Treat availability and recoverability as first-class requirements before importi
 - Configure the PC not to sleep while plugged in; allow display sleep independently.
 - Configure services/containers to start automatically after reboot and restart on failure.
 - Add health checks for PostgreSQL, the Gateway, Lenses, storage, and remote reachability.
-- Back up PostgreSQL and source documents on a schedule, encrypting the backups (not yet built); test restoration, not just backup creation.
+- Back up PostgreSQL and source documents on a schedule, encrypting the backups; test restoration, not just backup creation. Built: `scripts/backup-guardianeye.ps1` (nightly dump, encrypted rclone copy to Google Drive) and `scripts/restore-test.ps1`; see the [operations guide](../operations.md).
 - Keep at least one encrypted backup copy physically separate from the PC. Do not store the only backup on the same disk or in the same physical location.
 - Keep backup encryption keys recoverable independently of the failed host, with access restricted to the household owner.
 - Document recovery steps for Windows reinstall, disk replacement, Bitwarden token revocation/rotation, and mini-PC migration.

@@ -11,7 +11,8 @@ No dedicated server purchase is required; a future mini-PC migration is an
 infrastructure move, not an architectural rewrite.
 
 See [CONTEXT.md](CONTEXT.md), [architecture decisions](docs/adr/), and the
-[home-node deployment guide](docs/architecture/home-node-deployment.md).
+[home-node deployment guide](docs/architecture/home-node-deployment.md). For what runs where, the scripts, backups
+and what to do when something breaks, read the [operations guide](docs/operations.md).
 
 This README distinguishes what is **implemented** from what is **planned**. The
 architecture documents are decisions and blueprints, not claims that every component
