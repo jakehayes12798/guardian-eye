@@ -1,184 +1,124 @@
 # Household media library and sharing
 
-**Status:** Proposed  
-**Scope:** Photos, videos, and other household-owned media  
-**Related architecture:** `CONTEXT.md`, [home-node deployment](home-node-deployment.md), ADR-0007 (identity and authorization), ADR-0009 (ingestion provenance and sync history), ADR-0013 (availability and recovery), ADR-0016 (Gateway hosting)
+**Status:** Proposed (draft, needs human review)
+**Scope:** Photos, videos, and other household-owned media
+**Related architecture:** `CONTEXT.md`, [home-node deployment](home-node-deployment.md), [gateway](gateway.md), ADR-0007 (identity and authorization), ADR-0009 (ingestion provenance), ADR-0013 (availability and recovery), ADR-0016 (Gateway hosting)
 
-## 1. Goal
+## 1. Decision direction
 
-Explore a private, self-hosted way for household members to back up, browse, organize, and selectively share photos and videos through GuardianEye.
+Use **Immich** as the media library, and do not build a gallery, uploader or transcoder inside GuardianEye. Immich is open source (AGPL-3.0) and self-hosted, so there is no license fee. Its project site links to a purchase page; what that buys is not verified here, so confirm it is optional before relying on it.
 
-The goal is not to turn the MCP Gateway into a public file server. GuardianEye should own the media library and its permissions; a purpose-built media web/mobile experience should handle browsing and playback, while MCP exposes carefully scoped discovery and metadata operations to AI assistants.
+GuardianEye's role is narrower: household identity, authorization, and an AI-facing search surface. Immich holds the bytes and does browsing, playback, phone upload and sharing. A small **Media Lens** sits between an assistant and Immich and exposes metadata search plus a way to hand the user a link to the item.
 
-This is a proposal, not an implementation commitment. Validate storage, mobile upload, playback, and sharing requirements before choosing libraries or building a UI.
+This is a proposal, not a commitment. Prototype on a small set of photos before migrating anything.
 
-## 2. Product capabilities to consider
+## 2. What Immich provides (from its documentation, read 2026-12-04)
 
-### Personal and household libraries
+- Mobile apps with backup of selected albums, including background backup.
+- Albums shared with other users as viewers or editors, and public links with expiry, a password and limits on allowed actions.
+- Partner sharing of an entire library with a chosen user.
+- Search, including a machine-learning "smart search" (CLIP) powered by a Postgres extension, and face grouping.
+- External libraries: index files already on disk without copying them. Mounted read-only, Immich cannot delete or write metadata to them.
+- An OpenAPI-described REST API and API keys. The exact endpoints and key scopes were not confirmed and must be checked at api.immich.app before design work.
+- Its docs recommend a 3-2-1 backup plan and state that Immich does not back up the filesystem for you. Database dumps hold metadata only, not photos.
 
-- Each media item belongs to a household and has an explicit owner/uploader.
-- Support private-by-default personal libraries and intentionally shared household albums.
-- Albums, folders/collections, favorites, captions, tags, and dates.
-- Preserve the original file unchanged. Generate separate thumbnails, previews, and streaming renditions.
-- Keep the original filename, media type, byte size, checksum, capture date (when available), import date, and source/device provenance.
-- Allow download of the original and convenient viewing of optimized derivatives.
-- Support common image and video formats first; treat RAW, HEIC, Live Photos, and unusual codecs as explicit compatibility decisions.
+## 3. Hosting on the home PC
 
-### Import and backup
+- Immich runs under Docker Compose. On Windows that means Docker Desktop with WSL.
+- Per its requirements page: 8 GB RAM recommended (6 GB minimum), 4 CPU cores recommended, Postgres on local SSD, and the Postgres data folder cannot live on NTFS, so use a Docker volume. Thumbnails and transcodes add roughly 10 to 20 percent to storage.
+- This PC also hosts GuardianEye's Postgres and gateway. Measure memory and disk use during the prototype. If the PC struggles, Immich is the component to move to separate hardware.
+- Immich uses its own Postgres. Do not share GuardianEye's database or its credentials with it.
+- Keep originals on a dedicated drive or folder outside the repository and outside both Postgres data directories.
+- Do not expose Immich ports directly. Public access goes through a single reviewed HTTPS route (see section 5). Check Tailscale's current documentation for which ports and bandwidth Funnel allows before planning remote video playback through it.
 
-Potential import paths:
+## 4. Identity and sharing
 
-1. Mobile browser upload over the authenticated GuardianEye HTTPS endpoint.
-2. A future lightweight phone app with background/camera-roll upload.
-3. Desktop folder import or a watched import directory.
-4. Manual upload through the household media UI.
+Immich keeps its own accounts, so there are two identity systems. Decide this before building anything:
 
-Uploads should be resumable for large videos, retry safely, and report progress. A checksum-based deduplication pass should identify identical content without silently merging distinct user records. Import should never delete the source from a phone or computer as a side effect.
+1. **Preferred:** configure Immich to sign in through the same Auth0 tenant as the gateway, if its documentation confirms OIDC support (not verified here). One set of people, one allow-list.
+2. **Fallback:** separate Immich accounts created by hand for each household member, mapped to GuardianEye users in the Media Lens configuration.
 
-A future phone app could offer configurable upload rules (Wi-Fi only, charging only, selected albums, videos disabled, etc.). Do not assume unrestricted camera-roll access or background execution will be reliable on every mobile platform.
+Rules that hold either way:
 
-## 3. Suggested architecture
+- Uploading does not imply sharing. Libraries are private by default; household albums are an explicit choice.
+- Household membership never grants access to another adult's private library. Partner sharing is a per-person opt-in.
+- Guest access uses Immich's expiring, password-protected links, disabled unless needed, with downloads off by default.
+- The Media Lens acts as the user, never as an all-seeing admin. Whatever Immich would show that person is the most the assistant can see.
 
-Keep media bytes out of PostgreSQL. PostgreSQL stores ownership, metadata, permissions, album membership, processing state, and references to files. Store originals and generated derivatives in a dedicated media directory on the household node, outside the repository and outside the database data directory.
+## 5. Bridging "the AI found it" to "I can watch it"
 
-Conceptual components:
+An assistant cannot play a video inside a text tool result, and large media should never travel through MCP. The Media Lens returns a **pointer**, and the user opens it in a proper viewer.
 
-- **Media Lens / application service:** owns media metadata, ingestion, album operations, and authorization-aware queries.
-- **Media storage service:** reads/writes original and derivative files through opaque storage keys. It must not expose arbitrary filesystem paths.
-- **Media web UI:** authenticated browser experience for upload, gallery browsing, album management, and playback.
-- **Background processor:** generates thumbnails and video renditions, extracts safe metadata, and computes checksums. Processing should be bounded so a large video import cannot starve the PC.
-- **MCP tools:** provide metadata search and explicitly authorized operations; do not use MCP as the primary transport for full-resolution media or long-running video streams.
+Search flow:
 
-A future external media server (for example, an established self-hosted photo/video application) could be evaluated as an alternative to building the gallery and transcoding stack. If adopted, GuardianEye should integrate through a supported API and preserve its own household identity/authorization model rather than treating the media server's login as the sole authority.
+1. The user asks: "find the video of Whisper from the Fourth of July."
+2. The assistant calls `search_media` with the query and filters. The Lens searches Immich as that user and returns small records: opaque item id, title or filename, date, type, album, and a short caption. No bytes.
+3. The assistant calls `get_media_link(id)`. The Lens returns a URL.
+4. The user taps the link on their phone and the item opens in the Immich web viewer or app, which handles range requests, seeking and playback.
 
-### Storage layout (illustrative)
+Link options, in order of preference:
 
-```text
-GuardianEye data root/
-  media/
-    originals/<opaque-id>
-    derivatives/<opaque-id>/<profile>
-    quarantine/<upload-id>
-```
+- **Deep link to the item in Immich.** The user is already signed in to Immich, or signs in through Auth0. Nothing new is exposed and nothing expires. Best for the household.
+- **Expiring Immich shared link,** created through its API on request, for sending to someone without an account. Short expiry, optional password, revocable. The Lens logs who created it.
+- **Inline thumbnail,** only if a client renders MCP image content and only for one explicit item. The image is then sent to the AI provider, so it is opt-in per request and never automatic for a whole album.
 
-Use opaque identifiers, not user filenames, as storage paths. Keep filenames and relative storage keys in metadata. Never place media files in Git, application output directories, or a publicly served static directory.
+The Lens must not return permanent public URLs, filesystem paths, or sequential ids.
 
-## 4. Sharing and authorization model
+## 6. Candidate MCP tools
 
-Sharing should be explicit, revocable, and enforced by the household node on every request.
+Keep these narrow and read-oriented first:
 
-| Scope | Intended behavior |
-|---|---|
-| Private | Only the owner and specifically authorized administrators can access it. |
-| Household | Shared with selected household users or a defined household group. |
-| Album | Access granted to named users for one album, without granting access to the rest of the owner's library. |
-| External guest | Optional, time-limited access to a specific album or selected items, with a revocation mechanism. |
+- `search_media`: filters for text, date range, type, album and person-free tags. Returns metadata only.
+- `get_media_details`: metadata for one item the caller can see.
+- `list_media_albums`: albums visible to the caller.
+- `get_media_link`: deep link to one item.
+- `create_media_share` and `revoke_media_share`: later, after audit, expiry and abuse controls exist.
 
-Important rules:
+Do not expose a generic file-read tool, bulk export, or album download. Media tools join the gateway allow-list only after review, read tools first.
 
-- A household relationship must not automatically grant access to every adult's private media.
-- Uploading an item does not imply consent to share it with the household.
-- Album permissions must not be broader than the permissions of the underlying items.
-- Removing a user or revoking a share must invalidate future access promptly.
-- Log security-relevant actions such as share creation, permission changes, downloads, and revocations.
-- Do not expose sequential IDs, filesystem paths, or permanent bearer URLs.
-- Guest links, if implemented, should be disabled by default, individually revocable, optionally password-protected, and expire. Use short-lived, narrowly scoped download/playback grants rather than public permanent URLs.
-- Decide explicitly whether guests can view, download originals, upload, or reshare; viewing should not silently imply those other permissions.
+## 7. Privacy and AI boundaries
 
-The node remains the authorization authority. A media UI or external media server may improve presentation, but it must not bypass GuardianEye's per-user and per-item access checks.
+Media contains faces, children, home interiors and location data.
 
-## 5. Remote access and delivery
+- Originals and metadata stay on the home node.
+- Immich's face grouping and smart search run on the node. Their models are downloaded on first use, and whether they can be switched off individually should be confirmed. Treat both as opt-in features and review them before enabling for children's photos.
+- Strip GPS and other EXIF data from anything shared outside the household. Keep it in the private original.
+- Search results and logs contain no image contents, link secrets or sensitive EXIF values.
+- Asking an assistant to look at a photo sends that photo to the AI provider. Local storage does not make cloud analysis local. Never send a whole album or camera roll automatically.
 
-Do not expose the media directory, storage service, PostgreSQL, or a media-server administration port directly to the internet.
+## 8. Backups and capacity
 
-The authenticated Gateway remains the only intended public entry point. A future media UI can be served behind the same authenticated edge or a separately reviewed HTTPS application route. Large media delivery may need a dedicated authorized streaming endpoint, but it must still validate the user and item permissions before serving content.
+Photos and videos are the data you cannot recreate. Do not tell anyone the library is backed up until a restore has been tested.
 
-For browser playback and downloads:
+- Back up originals, Immich's database dump (it creates dumps daily by default) and its settings. Back up the database before the files, or stop the server while copying, as its documentation advises.
+- Media grows faster than the pet data. The first off-site backup plan covers GuardianEye's own data only; the cloud tier planned for it (a 100 GB Google One plan) will not hold a real photo library. Choose a media backup target and budget before importing the whole camera roll.
+- Encrypt anything copied off the PC. Keep one copy physically separate from it.
+- Monitor free disk space and reserve room for uploads and transcoding.
+- Do not delete anything from a phone on the strength of this system until a restore has been verified.
 
-- Use short-lived authorization grants bound to a specific media item and operation.
-- Support HTTP range requests for seeking in videos and resuming downloads.
-- Set safe content types and content-disposition behavior; do not trust uploaded MIME types.
-- Apply upload size limits, rate limits, and quotas.
-- Avoid buffering entire video files in application memory.
-- Ensure reverse-proxy and CDN caching cannot leak one user's private media to another.
-- Do not make Tailscale Funnel, an unguessable URL, or a signed URL a substitute for user authentication and authorization.
+## 9. Phases
 
-## 6. Privacy and AI boundaries
+1. **Prototype:** Docker Desktop and Immich on the PC, with a few hundred photos and a few videos. Measure RAM, CPU and disk.
+2. **Identity:** decide Auth0 sign-in versus separate accounts; create accounts; test private, household album and partner sharing with two people.
+3. **Phone upload:** install the mobile app for you and Bunny, with selected albums and Wi-Fi-only upload to start.
+4. **Remote viewing:** a reviewed HTTPS route, with bandwidth and port limits checked first.
+5. **Media Lens:** read-only `search_media`, `get_media_details` and `get_media_link` against the Immich API, added to the gateway read allow-list.
+6. **Backups:** extend the backup job to originals and database dumps with a media-sized target, then run a full restore test.
+7. **Sharing links:** `create_media_share` only if a real need appears.
 
-Media can contain highly sensitive information: faces, children, home interiors, documents, location metadata, and private moments.
+## 10. Open questions
 
-- Keep originals and metadata on the household node by default.
-- Strip or selectively disclose EXIF/GPS metadata when creating externally shared derivatives; preserve original metadata in the private original.
-- Do not run face recognition, people identification, biometric grouping, or cloud AI analysis by default. Treat these as separate opt-in features requiring a privacy review.
-- MCP search results should return minimal metadata (for example, title, date, album, media type, and an opaque item ID), not raw image/video bytes.
-- If an AI assistant is asked to inspect a photo, the user should understand that the selected image may be sent to the AI provider. Local storage does not make cloud inference local.
-- Never automatically send an entire album or camera roll to an AI service.
-- Avoid logging image contents, guest tokens, credentials, or sensitive EXIF values.
+- Does Immich support signing in through Auth0 (OIDC) in its current version?
+- Which Immich API endpoints and API-key scopes cover search, links and per-user impersonation?
+- Can face recognition and smart search be disabled individually?
+- Is the PC strong enough to run Immich beside the gateway and Postgres?
+- What is the target library size and yearly growth, and where does the media backup go?
+- Does Funnel allow video playback at acceptable bandwidth, or should remote viewing use Tailscale directly?
 
-## 7. Reliability, capacity, and backups
+## 11. Non-goals for the first version
 
-Photos and videos may become irreplaceable. The home PC is a single point of failure, so media import should not be advertised as a safe backup until recovery is implemented and tested.
-
-- Include originals, derivatives, metadata, and permission records in the backup/restore plan.
-- Encrypt off-host backups and keep at least one copy physically separate from the home PC.
-- Verify backups and perform periodic restore tests.
-- Monitor disk capacity and reserve space for temporary uploads and video transcoding.
-- Define behavior for interrupted uploads, failed processing, corrupt files, and missing originals.
-- Document retention and deletion semantics, including whether deleting an item also removes derivatives and how backup retention affects final erasure.
-
-Do not promise phone-space savings or automatic deletion until backup completion and restore integrity can be verified.
-
-## 8. Data model sketch
-
-A first implementation could use tables/entities along these lines (names are illustrative):
-
-- `MediaItem`: household, owner, uploader, opaque storage key, original filename, media type, size, checksum, capture/import timestamps, processing status.
-- `MediaDerivative`: media item, derivative profile, storage key, dimensions/duration, size, checksum, processing version.
-- `MediaAlbum`: household, owner, title, description, visibility.
-- `MediaAlbumItem`: album, media item, sort order, caption.
-- `MediaGrant`: resource scope, grantee user or guest, allowed operations, expiry, revocation timestamp.
-- `MediaIngestJob`: source, state, progress, retry count, timestamps, error category.
-- `MediaAuditEvent`: actor, action, resource, timestamp, outcome.
-
-Every record should carry household scope and explicit ownership where applicable. Enforce authorization in application/domain services, not just in UI filtering. Avoid storing a permanent guest bearer token in plaintext; store a verifier/hash and only display the secret at creation time.
-
-## 9. Possible MCP surface
-
-Keep MCP tools metadata-oriented and narrow. Candidate tools:
-
-- `search_media`: search only media visible to the authenticated caller; support filters such as album, date range, media type, and tags.
-- `get_media_details`: return metadata and permission-aware availability for one item.
-- `list_media_albums`: list albums visible to the caller.
-- `create_media_album` / `add_media_to_album`: only if album management through an assistant is useful and authorization rules are clear.
-- `create_media_share` / `revoke_media_share`: defer until guest identity, expiry, audit, and abuse controls are implemented.
-
-Do not expose a generic `read_file(path)`, arbitrary filesystem access, or unrestricted album export tool. Media bytes should be fetched through a separate authenticated UI/streaming flow with explicit user intent.
-
-## 10. Phased exploration
-
-1. **Clarify use cases:** personal backup, shared household albums, remote viewing, external sharing, and/or AI-assisted search are distinct requirements.
-2. **Prototype local library:** upload a small set of photos/videos, store originals outside PostgreSQL, generate thumbnails, and browse on the home network.
-3. **Add identity and permissions:** integrate with the GuardianEye user/data-subject model; test private, household, and album-scoped access with multiple users.
-4. **Add remote viewing:** authenticated access, range streaming, revocation, rate limits, and mobile-browser testing.
-5. **Add phone ingestion:** resumable uploads and configurable camera-roll selection; validate platform background limitations.
-6. **Add external sharing only if needed:** expiring guest access, audit, revocation, and abuse controls.
-7. **Validate backup/restore before relying on it:** perform a full media-library recovery test.
-
-## 11. Open questions
-
-- Is the primary goal a private photo/video backup, a household gallery, sharing albums with friends/family, or all three?
-- Should each adult have a private library by default, with selected household albums?
-- Is mobile-browser upload sufficient initially, or is a native/background phone uploader important?
-- Should external guests be able to download originals, or only view optimized versions?
-- What approximate library size and growth rate should the first deployment support?
-- Would integrating an existing self-hosted media application be preferable to building a custom gallery?
-- Is AI-assisted natural-language search worth the added privacy and compute costs, and should it be strictly opt-in?
-
-## 12. Non-goals for the first version
-
+- Building a custom gallery, uploader or transcoder.
 - Public, unauthenticated photo hosting.
-- Replacing a full cloud photo ecosystem before backup and restore are proven.
-- Automatic deletion from source devices.
-- Default face recognition or cloud-based media analysis.
-- Arbitrary file sharing or general-purpose public file hosting.
-- Serving full-resolution media payloads through MCP tool responses.
+- Face recognition or cloud AI analysis by default.
+- Serving media bytes through MCP tool responses.
+- Automatic deletion from phones or computers.
