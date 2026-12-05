@@ -30,10 +30,8 @@ The following were observed directly in the TP-Link Tether app during household 
 | Property | Observed value |
 |---|---|
 | Model | TP-Link Archer AX1450 |
-| Regional/model marking | USW |
-| Hardware marking | `USW/2.6`; interpreted as hardware revision V2.6/V2.60, subject to confirmation against TP-Link's exact revision nomenclature |
 | Operating mode | Wireless Router (current), not Access Point |
-| Current firmware | `1.3.4 Build 20261119 rel.64829` |
+| Hardware revision and firmware build | Recorded privately, not in this public repository |
 | Firmware status | Tether reported firmware up to date on 2026-12-05 |
 
 The router is operating in Wireless Router mode, so its gateway features are available in the observed configuration. Do not change router mode or firmware as part of routine discovery without explicit household-owner approval.
@@ -90,7 +88,7 @@ This is an existing parental-control feature. GuardianEye does not need to dupli
 
 #### Usage and Top Visited Websites reporting
 
-The profile dashboard offered Daily and Last 7 days views, a Time Spent Online graph, and a Top Visited Websites section. The visible list contained domain names (including subdomains) and a duration next to each entry, with a Show More action. Examples visible during discovery included `api.honeygain.com`, `ff.honeygain.com`, `cloudflare-dns.com`, `api.anthropic.com`, `api.github.com`, `www.petsmart.com`, and `chatgpt.com`.
+The profile dashboard offered Daily and Last 7 days views, a Time Spent Online graph, and a Top Visited Websites section. The visible list contained domain names (including subdomains) and a duration next to each entry, with a Show More action. The specific domains seen are not recorded here, because a browsing list is personal data.
 
 This is more useful than a client list alone: the router UI appears to aggregate domain-level activity by profile and display durations. However, discovery did **not** establish:
 
