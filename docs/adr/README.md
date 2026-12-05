@@ -27,3 +27,5 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0014 | Pets Lens and veterinary data model | Accepted |
 | 0015 | Fact provenance and conflict resolution | Proposed |
 | 0016 | In-house gateway hosting Lenses in-process | Accepted |
+| 0017 | Person accounts, guardianship and revocable access grants | Accepted (Health Lens; Pets keeps the household allow-list) |
+| 0018 | Health Lens data model and file import | Accepted (first slice) |
