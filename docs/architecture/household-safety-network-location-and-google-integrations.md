@@ -1,6 +1,6 @@
 # Household safety, network awareness, location, and personal integrations
 
-**Status:** Proposed  
+**Status:** Proposed — household preferences incorporated  
 **Scope:** Household-wide safety and situational awareness across network activity, location history, calendars, and email  
 **Related architecture:** `CONTEXT.md`, [home-node deployment](home-node-deployment.md), [household media library](household-media-library-and-sharing.md), ADR-0007 (identity and authorization), ADR-0009 (ingestion provenance and sync history), ADR-0012 (identity propagation), ADR-0013 (availability and recovery), ADR-0016 (Gateway hosting)
 
@@ -19,7 +19,7 @@ Examples:
 
 The system should be protective without becoming indiscriminate surveillance. Data access must be transparent, proportionate, purpose-limited, and individually authorized. Children should receive age-appropriate explanations of what is collected, what is private, and what circumstances can trigger a safety review. A parent/guardian role is not a blanket technical permission to read every person's messages, searches, or location history.
 
-This is a proposal for exploration, not an implementation commitment.
+This is a proposal for exploration, not an implementation commitment. The household decisions recorded for this revision are: (1) the router/network environment is currently classified as **other / not yet identified**, so the design must remain vendor- and topology-agnostic until the actual equipment is inventoried; (2) location sharing should support a **family-sharing model**, with household members sharing with the family under explicit, visible, age-appropriate grants; and (3) child safety should use a **more protective, transparently supervised** approach on child-managed devices. These are product-direction decisions, not permission to silently collect every person's data.
 
 ## 2. Network awareness: what a router can and cannot see
 
@@ -46,6 +46,8 @@ HTTPS encrypts page paths, query strings, and content from ordinary network obse
 
 ### Candidate network components
 
+**Decision — router: other / not yet identified.** Do not assume the household uses an ISP gateway, mesh system, UniFi, pfSense, or OpenWrt. Keep the network integration behind a vendor-neutral adapter and begin implementation planning with a capability inventory: router/firewall make and model, firmware, DHCP lease visibility, DNS configuration/control, VLAN or guest-network support, export/API options, and whether a separate DNS resolver can be configured. Select the integration only after those capabilities are known. The candidates below are evaluation options, not a presumed fit.
+
 Evaluate, rather than commit immediately to:
 
 - **AdGuard Home** or **Pi-hole** for household DNS filtering and query logs.
@@ -58,12 +60,14 @@ Assign stable device identities through DHCP reservations or another reliable in
 
 ## 3. Search and browsing safety: privacy-preserving escalation
 
+The selected direction is **more protective, transparently supervised monitoring for child-managed devices**. This permits stronger safeguards than domain-only household monitoring, but not covert surveillance or indiscriminate collection. Explain the rules to children in age-appropriate language, identify which managed devices/profiles are covered, and provide a visible way to understand the monitoring status. Keep adult and guest devices outside child-monitoring policies unless their owners separately opt in.
+
 The desired experience is not "record everything and let AI read it all." Prefer a layered model:
 
 1. **Baseline network protection:** block known malware, phishing, and explicitly selected age-inappropriate categories using DNS/firewall policies.
 2. **Low-detail telemetry:** retain limited domain-level events and device-level security signals, not full browsing histories by default.
 3. **Risk-based alerts:** detect repeated blocked threats, suspicious domains, malware indicators, or other narrowly defined safety events.
-4. **Optional device-level signals:** if exact search-query analysis is a real requirement, evaluate transparent, age-appropriate parental-control features or a managed browser/device integration. Explain what is collected, keep it scoped to the child profile, and do not collect unrelated page contents or private conversations.
+4. **Supervised child-device signals:** for child-managed devices, evaluate transparent parental-control or managed-browser/device integrations that can provide more useful safety context than router DNS alone. Prefer on-device classification and narrow event summaries; disclose what categories/signals are collected, keep collection scoped to the supervised child profile, and avoid unrelated page contents, private conversations, credentials, and keystrokes. Exact search-query collection is not automatically required just because a protective posture was selected; justify it separately, minimize it, and make its limits and retention explicit.
 5. **Human review:** an alert should explain its evidence and uncertainty. AI may summarize and prioritize; it should not autonomously punish, confront, or label a child.
 
 Router DNS logs alone cannot support exact search-text monitoring. Search terms may be available only through a provider's account activity export/API, a supervised browser/device feature, or a purpose-built endpoint integration, each with separate consent, technical limitations, and privacy implications. Do not attempt TLS interception, install covert monitoring certificates, keyloggers, spyware, or hidden browser instrumentation.
@@ -94,9 +98,11 @@ Do not retain raw search text indefinitely. If query-level monitoring is ever ap
 
 Historical location is useful for family logistics, remembering trips, finding a lost device, and answering questions about a person's own movements. It is also exceptionally sensitive.
 
-### Preferred source: explicit device sharing
+### Selected model: family location sharing
 
-A dedicated GuardianEye mobile app (or a carefully selected existing location-sharing provider) could let each person opt in to share location with named household members. The app would request operating-system location permissions, explain background collection, and provide visible controls to pause sharing, inspect history, export, and delete data.
+The household wants a **family-sharing model**, rather than location being limited to one-off trip sharing or on-demand lookups. Design a family location group in which each eligible member's device can share with the family according to explicit, visible grants. Family sharing is the intended product experience; it is not a blanket technical authorization to track every person. Adults must individually opt in and choose the family members who can see their location. For children, use a transparent, age-appropriate guardian-managed policy on child-managed devices, explain the rules, and revisit them as the child matures. Do not silently enroll a device or infer consent from joining the household.
+
+A dedicated GuardianEye mobile app (or a carefully selected existing location-sharing provider) could support this model. The app would request operating-system location permissions, explain background collection, and provide visible controls to pause sharing where appropriate, inspect history, export, and delete data. Support temporary pause and emergency/trip exceptions without making continuous collection invisible.
 
 A location record should include:
 
@@ -118,9 +124,9 @@ Google Maps Platform APIs are for mapping/geocoding/route presentation under the
 
 ### Location access rules
 
-- Location sharing is off until the person or authorized device owner enables it.
-- Each adult controls their own location history and shares it with named people.
-- For children, use an age-appropriate, transparent guardian-managed policy with clear household rules and periodic review; do not hide tracking.
+- Family sharing is the selected experience, but each adult must explicitly opt in and authorize the specific family viewers.
+- Child-managed devices may follow a transparent, age-appropriate guardian-managed sharing policy with clear household rules and periodic review; do not hide tracking.
+- A household membership record alone never grants access to another adult's location history.
 - Provide pause, revoke, inspect, export, and delete controls.
 - Support temporary sharing for a trip or emergency rather than requiring permanent sharing.
 - Do not expose precise coordinates in general AI context unless needed for the request.
@@ -233,10 +239,10 @@ Avoid a generic `get_all_household_data` operation. The assistant should request
 
 ## 10. Open questions
 
-- Which router/firewall model is in use, and can it provide per-device DHCP/DNS logs or run OpenWrt?
+- Which router/firewall make, model, firmware, and topology are in use, and which capabilities does it expose (DHCP/DNS logs, DNS enforcement, API/export, VLANs)? The current selection is deliberately recorded as **other / not yet identified**.
 - Is domain-level network safety enough, or is there a justified need for exact search-query signals on supervised child devices?
-- What age ranges and household rules should the child-safety profile support?
-- Should location be shared only during trips, continuously, or on demand?
+- What age ranges, managed-device boundaries, notice, and review rules should the protective child-safety profile support?
+- Which family members should be included in each location-sharing grant, and what pause/retention defaults should apply?
 - Should Google Timeline import be a manual user-initiated file import, or should another consented location provider be evaluated?
 - Which Google accounts/calendars/mailboxes should each user connect, and what is the minimum useful OAuth scope?
 - What retention periods and audit visibility should apply to network, location, and email-derived data?
