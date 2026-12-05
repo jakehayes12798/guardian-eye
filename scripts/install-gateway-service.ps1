@@ -18,6 +18,9 @@
   Re-run it after changing gateway code or User Secrets (for example to add a user); use -SkipPublish if only the
   settings changed. Nothing in it opens the gateway to the network: it stays on 127.0.0.1, reached through Funnel.
 
+.PARAMETER PostgresAdmin
+  A Postgres superuser (default 'postgres') used only to create the gateway role. The script asks for its password
+  once and does not store it. The application's own login cannot create roles, by design.
 .PARAMETER DryRun
   Reads the secrets and shows which settings it would write (values hidden), changing nothing. Needs no elevation.
 .PARAMETER SkipPublish
@@ -26,7 +29,7 @@
   Stops and removes the service. Leaves the settings file, the Postgres role and the published files in place.
 #>
 [CmdletBinding()]
-param([switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall)
+param([switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall, [string]$PostgresAdmin = 'postgres')
 
 $ErrorActionPreference = 'Stop'
 
@@ -169,11 +172,13 @@ END $$;
 GRANT DELETE ON pets.pet_alias TO __ROLE__;
 '@
 $sql = $sql.Replace('__ROLE__', $DbRole).Replace('__PASSWORD__', $newPassword).Replace('__DB__', $dbName)
-$env:PGPASSWORD = $dbPass
+$adminSecure = Read-Host "Password for the Postgres superuser '$PostgresAdmin' (used only to create the role; not stored)" -AsSecureString
+$adminPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminSecure))
+$env:PGPASSWORD = $adminPlain
 try {
-    $sql | & $psql -h $dbHost -p $dbPort -U $dbUser -d $dbName -v ON_ERROR_STOP=1 -q -f - | Out-Null
+    $sql | & $psql -h $dbHost -p $dbPort -U $PostgresAdmin -d $dbName -v ON_ERROR_STOP=1 -q -f - | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'psql failed to create or update the gateway role.' }
-} finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+} finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue; $adminPlain = $null }
 
 # --== Settings file (written before the ACLs are tightened; contains the new DB password) ==-- #
 Write-Step "Writing $ConfigFile"
@@ -221,4 +226,5 @@ if ($healthy) {
     Write-Warning "The service is $status but /healthz did not answer. Check $LogDir\guardianeye-gateway.log and Windows Event Viewer (Application) for 'GuardianEyeGateway'."
     exit 1
 }
+
 

@@ -94,7 +94,7 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
 
 builder.Services
-    .AddMcpServer()
+    .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text)
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
     .WithRequestFilters(f =>

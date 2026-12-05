@@ -63,7 +63,7 @@ try
     }
 
     builder.Services
-        .AddMcpServer()
+        .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text)
         .WithStdioServerTransport()
         .WithToolsFromAssembly();
 

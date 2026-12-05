@@ -20,7 +20,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
 
     // --== READ ==-- //
 
-    [McpServerTool(Name = "list_pets", ReadOnly = true), Description("Lists the household's current (Active) pets. Pets that have died or gone missing are hidden unless includeInactive is true; set it only when the user explicitly asks about all pets they have ever had, past pets, or a deceased/missing pet in general. A pet asked about by name can always be fetched with get_pet_record.")]
+    [McpServerTool(Name = "list_pets", ReadOnly = true), Description("Use this for any question about the user's pets (cats, dogs, anything): who they have, ages, breeds. Lists the household's current (Active) pets. Pets that have died or gone missing are hidden unless includeInactive is true; set it only when the user explicitly asks about all pets they have ever had, past pets, or a deceased/missing pet in general. A pet asked about by name can always be fetched with get_pet_record.")]
     public async Task<string> ListPets([Description("Include Deceased and Missing pets")] bool includeInactive = false)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -32,7 +32,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         }));
     }
 
-    [McpServerTool(Name = "get_pet_record", ReadOnly = true), Description("Returns a pet's full medical record (works for any pet asked for by name, including deceased or missing ones): profile, active conditions, current medications, vaccinations, recent visits, and latest measurement of each kind.")]
+    [McpServerTool(Name = "get_pet_record", ReadOnly = true), Description("Use this for any question about one pet's health, vet visits, vaccines, medications, weight or labs. Returns a pet's full medical record (works for any pet asked for by name, including deceased or missing ones): profile, active conditions, current medications, vaccinations, recent visits, and latest measurement of each kind.")]
     public async Task<string> GetPetRecord([Description("The pet's name")] string pet)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
