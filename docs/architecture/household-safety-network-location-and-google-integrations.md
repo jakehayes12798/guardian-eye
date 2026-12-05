@@ -19,7 +19,7 @@ Examples:
 
 The system should be protective without becoming indiscriminate surveillance. Data access must be transparent, proportionate, purpose-limited, and individually authorized. Children should receive age-appropriate explanations of what is collected, what is private, and what circumstances can trigger a safety review. A parent/guardian role is not a blanket technical permission to read every person's messages, searches, or location history.
 
-This is a proposal for exploration, not an implementation commitment. The household decisions recorded for this revision are: (1) the router/network environment is currently classified as **other / not yet identified**, so the design must remain vendor- and topology-agnostic until the actual equipment is inventoried; (2) location sharing should support a **family-sharing model**, with household members sharing with the family under explicit, visible, age-appropriate grants; and (3) child safety should use a **more protective, transparently supervised** approach on child-managed devices. These are product-direction decisions, not permission to silently collect every person's data.
+This is a proposal for exploration, not an implementation commitment. The household decisions recorded for this revision are: (1) the household router is a **TP-Link Archer AX1450**; its exact hardware revision, firmware, and operating mode still need to be confirmed; (2) location sharing should support a **family-sharing model**, with household members sharing with the family under explicit, visible, age-appropriate grants; and (3) child safety should use a **more protective, transparently supervised** approach on child-managed devices. These are product-direction decisions, not permission to silently collect every person's data.
 
 ## 2. Network awareness: what a router can and cannot see
 
@@ -46,7 +46,20 @@ HTTPS encrypts page paths, query strings, and content from ordinary network obse
 
 ### Candidate network components
 
-**Decision — router: other / not yet identified.** Do not assume the household uses an ISP gateway, mesh system, UniFi, pfSense, or OpenWrt. Keep the network integration behind a vendor-neutral adapter and begin implementation planning with a capability inventory: router/firewall make and model, firmware, DHCP lease visibility, DNS configuration/control, VLAN or guest-network support, export/API options, and whether a separate DNS resolver can be configured. Select the integration only after those capabilities are known. The candidates below are evaluation options, not a presumed fit.
+**Known router — TP-Link Archer AX1450.** Use this as the initial network integration target, while keeping the adapter vendor-neutral so the architecture can support replacement hardware later. TP-Link's published AX1450 specifications list router and access-point operating modes, parental controls (including URL filtering and time controls), DHCP client listing and address reservation, guest networks, and a SPI firewall. The product documentation also describes device profiles for parental-control policies. These capabilities are useful for device inventory and basic household safeguards, but they do **not** establish that the router offers a supported API or exportable, timestamped DNS/query event stream suitable for GuardianEye alert ingestion.
+
+Before implementation, record the exact hardware version (the TP-Link support page lists multiple AX1450 revisions), installed firmware build, and current operating mode. Confirm which features are exposed in the actual local admin UI and whether the router is the network gateway or only an access point. In access-point mode, some gateway features—including parental controls—may be unavailable. Do not change operating mode or firmware as part of discovery without the household owner's explicit approval.
+
+Initial capability checklist:
+
+- Router mode vs. access-point mode and whether another upstream gateway exists.
+- Hardware revision and firmware build.
+- DHCP client list and address reservation behavior.
+- Parental-control profile and device assignment behavior.
+- URL/content filtering and time-control capabilities.
+- Guest-network isolation and device visibility.
+- DNS configuration, whether custom DNS is honored by clients, and whether DNS-over-HTTPS/TLS or VPN use can be identified or controlled.
+- Supported management API, event log, syslog, or export options (if any); do not assume undocumented endpoints are stable.
 
 Evaluate, rather than commit immediately to:
 
@@ -60,7 +73,7 @@ Assign stable device identities through DHCP reservations or another reliable in
 
 ## 3. Search and browsing safety: privacy-preserving escalation
 
-The selected direction is **more protective, transparently supervised monitoring for child-managed devices**. This permits stronger safeguards than domain-only household monitoring, but not covert surveillance or indiscriminate collection. Explain the rules to children in age-appropriate language, identify which managed devices/profiles are covered, and provide a visible way to understand the monitoring status. Keep adult and guest devices outside child-monitoring policies unless their owners separately opt in.
+The selected direction is **more protective, transparently supervised monitoring for child-managed devices**, with **exception-based alerts rather than routine activity reporting**. The system should not report ordinary, harmless behavior (for example, using an AI assistant for homework) simply because it occurred. It should alert only when a defined safety signal crosses a documented threshold, and explain why the signal matters. This permits stronger safeguards than domain-only household monitoring, but not covert surveillance or indiscriminate collection. Explain the rules to children in age-appropriate language, identify which managed devices/profiles are covered, and provide a visible way to understand the monitoring status. Keep adult and guest devices outside child-monitoring policies unless their owners separately opt in.
 
 The desired experience is not "record everything and let AI read it all." Prefer a layered model:
 
@@ -72,14 +85,17 @@ The desired experience is not "record everything and let AI read it all." Prefer
 
 Router DNS logs alone cannot support exact search-text monitoring. Search terms may be available only through a provider's account activity export/API, a supervised browser/device feature, or a purpose-built endpoint integration, each with separate consent, technical limitations, and privacy implications. Do not attempt TLS interception, install covert monitoring certificates, keyloggers, spyware, or hidden browser instrumentation.
 
-### Alert policy
+### Alert policy: alert on meaningful risk, not ordinary life
+
+The default notification model is **quiet unless there is a meaningful safety concern**. Do not generate alerts for ordinary learning, entertainment, curiosity, homework assistance, harmless searches, or routine website visits. In particular, do not treat use of generative AI for homework as a safety event.
 
 Create a small, explicit set of alert classes, such as:
 
-- Confirmed malware/phishing or credential theft risk.
-- Repeated attempts to access blocked harmful destinations.
-- A credible immediate safety concern surfaced by an explicitly enabled and lawful source.
-- Device compromise or suspicious network behavior.
+- **Critical:** credible indicators of imminent physical danger, exploitation/grooming, or an active account/device compromise. Notify promptly with evidence and confidence, and provide a clear human follow-up path.
+- **High:** repeated, corroborated attempts to reach known malicious, exploitative, or explicitly blocked dangerous destinations; repeated security-control evasion; or a pattern of concerning signals that warrants human review.
+- **Informational/security digest:** malware/phishing blocks and device security anomalies that are useful to know but do not require an interruptive alert, unless severity or repetition raises the risk.
+
+Do not alert on a single ambiguous domain, a generic keyword, an ordinary AI/chatbot visit, or a single age-inappropriate category match without context. Require corroboration, repetition, or a high-confidence threat indicator for non-urgent alerts.
 
 Avoid treating ordinary curiosity, a single ambiguous search, slang, health questions, or visits to support resources as proof of wrongdoing. Search language is context-dependent. False positives can be harmful, especially when they expose a child's sensitive questions or discourage them from seeking help.
 
@@ -90,7 +106,10 @@ Each alert should include:
 - Time window, rule/model version, and a concise explanation.
 - What is unknown and plausible benign explanations.
 - A recommended proportionate next step, not a verdict.
+- Why this crossed the alert threshold and why ordinary activity would not.
 - A retention/expiry policy and an audit record of who viewed it.
+
+Support configurable severity thresholds and quiet hours for non-critical alerts. Critical alerts should not be silently suppressed by a digest schedule. Group repeated related events into one incident rather than flooding a parent with notifications. Let the parent review evidence and mark an alert as benign, which should tune future noise reduction without silently weakening protection.
 
 Do not retain raw search text indefinitely. If query-level monitoring is ever approved, prefer on-device classification and transmit only a minimal alert summary where feasible. Provide age-appropriate notice and a way to review the household's monitoring rules.
 
@@ -231,15 +250,15 @@ Avoid a generic `get_all_household_data` operation. The assistant should request
 1. **Identity and consent foundation:** finish the user/data-subject model, per-source grants, audit trail, and retention controls.
 2. **Google Calendar read-only prototype:** connect one account, search events, and validate account-level isolation.
 3. **Gmail read-only prototype:** connect one account with minimal scopes; test mailbox isolation, search, and safe summarization.
-4. **Network visibility prototype:** evaluate router capabilities and run AdGuard Home on a test network; validate per-device attribution and DNS-over-HTTPS bypass behavior.
-5. **Network alert prototype:** begin with malware/phishing and explicitly selected blocked categories; use domain-level evidence only.
+4. **Network visibility prototype:** inspect the Archer AX1450 hardware revision, firmware, operating mode, DHCP/client inventory, parental-control options, DNS configuration, and supported logs/APIs. Prototype AdGuard Home only if the router's actual DNS configuration and topology support it; validate per-device attribution and DNS-over-HTTPS/VPN bypass behavior.
+5. **Network alert prototype:** begin with high-confidence malware/phishing, known exploitative destinations, and repeated security-control evasion. Use domain-level evidence only, severity thresholds, incident grouping, and a low-noise notification policy. Do not alert on ordinary educational or AI-assistant usage.
 6. **Location import prototype:** test a user-initiated Google Timeline export and document exact supported formats and import limitations.
 7. **Opt-in live location:** only if needed, prototype a visible mobile location-sharing app with pause/revoke controls and accuracy indicators.
 8. **Household safety summaries:** correlate only approved sources, with explainable alerts and human review.
 
 ## 10. Open questions
 
-- Which router/firewall make, model, firmware, and topology are in use, and which capabilities does it expose (DHCP/DNS logs, DNS enforcement, API/export, VLANs)? The current selection is deliberately recorded as **other / not yet identified**.
+- Which AX1450 hardware revision and firmware build are installed, and is it operating in router mode or access-point mode? Which event-log/API/export capabilities are actually exposed?
 - Is domain-level network safety enough, or is there a justified need for exact search-query signals on supervised child devices?
 - What age ranges, managed-device boundaries, notice, and review rules should the protective child-safety profile support?
 - Which family members should be included in each location-sharing grant, and what pause/retention defaults should apply?
