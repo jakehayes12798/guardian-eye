@@ -32,6 +32,11 @@ SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+// Run as a Windows service when installed as one (a no-op when run from a console).
+builder.Host.UseWindowsService();
+// The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
+if (Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is { Length: > 0 } serviceConfigPath)
+    builder.Configuration.AddJsonFile(serviceConfigPath, optional: false, reloadOnChange: false);
 builder.Host.UseSerilog();
 
 var options = GatewayOptions.From(builder.Configuration);
