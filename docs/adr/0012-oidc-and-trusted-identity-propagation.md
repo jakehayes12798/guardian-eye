@@ -1,6 +1,6 @@
 # Individual authentication and trusted identity propagation
 
-- Status: Proposed
+- Status: Accepted for token validation (done in the gateway); trusted propagation to a separate Lens is deferred until the first split, see [ADR-0016](0016-in-house-gateway-hosting-lenses-in-process.md)
 - Date: 2026-12-04
 
 ## Context

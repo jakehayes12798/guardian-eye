@@ -1,6 +1,6 @@
 # Centralized persistence with domain-owned canonical models
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 
 ## Context

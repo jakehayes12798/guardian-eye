@@ -1,5 +1,7 @@
 # Secrets resolved via Bitwarden Secrets Manager, not an unlocked CLI session
 
+- Status: Accepted
+
 Every secret GuardianEye needs — each Lens's own provider credentials (FirstEnergy,
 Plaid, ...) and the Gateway's own bearer token that authenticates incoming client
 calls — is read from Bitwarden **Secrets Manager** via a machine-account access token.

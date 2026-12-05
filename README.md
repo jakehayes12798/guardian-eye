@@ -81,7 +81,7 @@ locally only, without authentication, until the access work in ADR-0012 is done.
 - Tailscale Funnel is the initial candidate for remote HTTPS reachability, not an
   authentication or authorization mechanism.
 
-See ADR-0006 through ADR-0013 for the accepted decisions and their consequences.
+See the [ADR index](docs/adr/README.md) for each decision and whether it is accepted, proposed, deferred or superseded.
 
 ## Planned implementation sequence
 

@@ -14,7 +14,7 @@ Treat availability and recoverability as first-class requirements before importi
 - Configure the PC not to sleep while plugged in; allow display sleep independently.
 - Configure services/containers to start automatically after reboot and restart on failure.
 - Add health checks for PostgreSQL, the Gateway, Lenses, storage, and remote reachability.
-- Back up PostgreSQL and encrypted source documents on a schedule; test restoration, not just backup creation.
+- Back up PostgreSQL and source documents on a schedule, encrypting the backups (not yet built); test restoration, not just backup creation.
 - Keep at least one encrypted backup copy physically separate from the PC. Do not store the only backup on the same disk or in the same physical location.
 - Keep backup encryption keys recoverable independently of the failed host, with access restricted to the household owner.
 - Document recovery steps for Windows reinstall, disk replacement, Bitwarden token revocation/rotation, and mini-PC migration.

@@ -7,9 +7,9 @@ This document describes the first real deployment target: the user's existing Wi
 ## What runs on the PC
 
 - PostgreSQL: canonical persistent records and application metadata.
-- Encrypted document store: original provider exports, reports, and source documents.
+- Document store: original provider exports, reports, and source documents. Today it is a private folder that relies on host disk encryption; application-level encryption and encrypted backups are planned, not built (ADR-0013, ADR-0014).
 - GuardianEye Lenses: Bills, Finance, Health, Pets, and future domains.
-- MCP Gateway: one remote MCP entry point, federating the domain Lenses.
+- MCP Gateway: one remote MCP entry point. Today it hosts the Pets Lens in-process; separate Lens processes come when there is an operational reason (ADR-0016).
 - Bitwarden Secrets Manager integration: machine-account token supplied to the host securely; provider credentials are retrieved at runtime.
 - Monitoring and backup jobs.
 
@@ -38,7 +38,7 @@ If the Gateway is hosted on the same PC as the household node initially, preserv
 - Configure Windows Update active hours/restart behavior to reduce surprise downtime.
 - Monitor disk capacity, database health, service health, and remote endpoint reachability.
 - Consider a UPS when convenient.
-- Back up database and document storage to encrypted off-host storage, and periodically test restore.
+- Back up database and document storage to encrypted off-host storage (planned, not built), and periodically test restore.
 
 ## Mini-PC migration
 

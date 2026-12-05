@@ -18,7 +18,7 @@ Every provider ingestion records a shared, minimal envelope containing:
 - import timestamp, sync run identifier, and outcome
 - normalization/mapping version
 - content hash and deduplication key where applicable
-- references to encrypted raw payloads or original documents
+- references to raw payloads or original documents (stored in the document store; not yet application-encrypted)
 - validation warnings and parse/mapping confidence where relevant
 
 Each Lens owns its canonical payload and domain-specific semantics. The shared envelope is metadata, not a universal source interface.
@@ -32,4 +32,4 @@ Expose separate operations for querying stored data, requesting synchronization,
 - Sync jobs are observable and retryable.
 - Historical answers can distinguish source time from retrieval time.
 - Mapping changes can be audited and, where needed, replayed from retained source material.
-- Sensitive raw payloads require encryption, retention controls, and access checks equivalent to normalized records.
+- Sensitive raw payloads should get encryption, retention controls (target; not yet built), and access checks equivalent to normalized records.

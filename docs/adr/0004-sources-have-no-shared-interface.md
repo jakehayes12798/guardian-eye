@@ -1,5 +1,7 @@
 # Sources are unrelated types, not implementations of a shared interface
 
+- Status: Accepted
+
 `IBillSource`, `IFinanceSource`, and future `I{Domain}Source` types share a naming
 convention, which strongly implies they should share a parent interface — but they
 don't, deliberately. `IBillSource` is shaped around Playwright browser automation

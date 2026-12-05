@@ -1,6 +1,6 @@
 # IBM mcp-context-forge as the Gateway
 
-- Status: Accepted with authentication requirements expanded
+- Status: Superseded by [ADR-0016](0016-in-house-gateway-hosting-lenses-in-process.md) (an in-house gateway was built; context-forge was not adopted)
 - Date: 2026-12-04
 
 Federating multiple MCP servers behind one endpoint with rate-limiting and

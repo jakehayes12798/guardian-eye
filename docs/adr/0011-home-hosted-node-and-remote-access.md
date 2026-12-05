@@ -9,7 +9,7 @@ The user wants to keep the database and Bitwarden Secrets Manager access on thei
 
 ## Decision
 
-The current desktop PC is the household node and system of record. It hosts PostgreSQL, encrypted document storage, provider adapters, domain Lenses, the MCP Gateway/front door, and the Bitwarden Secrets Manager machine-account integration. The PC must be configured for unattended startup and operation.
+The current desktop PC is the household node and system of record. It hosts PostgreSQL, a private document store (host disk encryption today; application-level encryption planned), provider adapters, domain Lenses, the MCP Gateway/front door, and the Bitwarden Secrets Manager machine-account integration. The PC must be configured for unattended startup and operation.
 
 Expose only the authenticated HTTPS MCP entry point for remote use. The initial remote-access candidate remains Tailscale Funnel, subject to a security review and proof that the chosen MCP client can complete the required authentication flow. Funnel provides reachability, not user authorization. Never expose PostgreSQL, Bitwarden, document storage, or individual Lens ports publicly.
 

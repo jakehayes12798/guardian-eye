@@ -1,5 +1,7 @@
 # Domain Lenses federated behind one Gateway
 
+- Status: Accepted (amended by [ADR-0016](0016-in-house-gateway-hosting-lenses-in-process.md): the isolation is a goal; Lenses run in the gateway process for now)
+
 GuardianEye is growing from one bill-scraping MCP server into a hub covering many
 personal domains (bills, finance, health, smart home, ...) reachable from multiple AI
 clients (Claude, Codex) and eventually a phone. Each domain gets its own MCP server

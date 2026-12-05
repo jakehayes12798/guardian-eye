@@ -1,6 +1,6 @@
 # Pets Lens: species-agnostic model aligned to the FHIR patient-animal extension
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 
 ## Context

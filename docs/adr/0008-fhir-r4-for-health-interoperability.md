@@ -22,7 +22,7 @@ Initial resource coverage:
 
 Use established terminologies where appropriate: LOINC for laboratory observations, UCUM for units, and SNOMED CT / ICD mappings where source data and licensing permit. Preserve source coding and display text; do not discard original codes when mapping to a standard terminology.
 
-Store FHIR resources as versioned resources with stable internal identifiers and references. Keep original source documents and payloads separately in encrypted document storage, with DocumentReference and Provenance linking them to normalized resources.
+Store FHIR resources as versioned resources with stable internal identifiers and references. Keep original source documents and payloads separately in document storage (application-level encryption is planned, not built; see ADR-0014), with DocumentReference and Provenance linking them to normalized resources.
 
 Do not claim that every portal is FHIR-compatible. Each provider adapter may use APIs, standards-based exports, permitted browser automation, PDF extraction, or manual import, then map the result into FHIR. Mapping must preserve uncertainty and source provenance rather than fabricate clinical certainty.
 

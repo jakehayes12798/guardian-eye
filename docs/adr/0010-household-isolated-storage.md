@@ -1,6 +1,6 @@
 # Isolated storage boundary per household
 
-- Status: Proposed
+- Status: Deferred until a second household exists
 - Date: 2026-12-04
 
 ## Context
@@ -9,7 +9,7 @@ GuardianEye is household-first but may eventually support other families. Health
 
 ## Decision
 
-Use one independently secured PostgreSQL database/instance and encrypted document-storage namespace per household node. The current deployment has one household node on the user's always-on PC. A future family receives a separate node and storage boundary rather than sharing the current household database.
+Use one independently secured PostgreSQL database/instance and document-storage folder per household node (encryption target, see ADR-0014). The current deployment has one household node on the user's always-on PC. A future family receives a separate node and storage boundary rather than sharing the current household database.
 
 Still include HouseholdId (or an equivalent explicit ownership key) on household-owned records and in domain contracts. This makes household ownership an invariant, supports exports and migrations, and catches accidental cross-household references even within a dedicated database.
 
