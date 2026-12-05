@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>3c9f5b0a-2d64-4c1e-8f5a-61b7a0d2e9c4</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.9" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+    <PackageReference Include="Serilog.Extensions.Hosting" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GuardianEye.Core\GuardianEye.Core.csproj" />
+    <ProjectReference Include="..\GuardianEye.Data\GuardianEye.Data.csproj" />
+    <ProjectReference Include="..\GuardianEye.Lens.Pets\GuardianEye.Lens.Pets.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,121 @@
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace GuardianEye.Gateway;
+
+/// <summary>A household member allowed through the gateway. The subject is issuer-qualified: "{iss}|{sub}".</summary>
+public class GatewayUser
+{
+    public string Subject { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>"read" or "write".</summary>
+    public string Access { get; set; } = "read";
+}
+
+/// <summary>Gateway settings, read from the "Gateway" configuration section (User Secrets in development).</summary>
+public class GatewayOptions
+{
+    public string ListenUrl { get; set; } = "http://127.0.0.1:5180";
+    /// <summary>The public HTTPS address clients will use (the Funnel URL), used in OAuth discovery metadata.</summary>
+    public string PublicUrl { get; set; } = "http://127.0.0.1:5180";
+    /// <summary>OIDC issuer (for example the Auth0 tenant URL).</summary>
+    public string? Authority { get; set; }
+    /// <summary>The API identifier tokens must be issued for.</summary>
+    public string Audience { get; set; } = "guardianeye-mcp";
+    /// <summary>Development only: signs locally minted test tokens. Never set outside Development.</summary>
+    public string? DevSigningKey { get; set; }
+    public List<GatewayUser> Users { get; set; } = [];
+
+    public static GatewayOptions From(IConfiguration config)
+    {
+        var o = new GatewayOptions();
+        config.GetSection("Gateway").Bind(o);
+        return o;
+    }
+
+    /// <summary>Fails closed: refuses to start without real token validation, or with the dev key outside Development.</summary>
+    public void Validate(bool isDevelopment)
+    {
+        var loopback = Uri.TryCreate(ListenUrl.Split(';')[0], UriKind.Absolute, out var u) && (u.IsLoopback);
+        if (!loopback) throw new InvalidOperationException("Gateway:ListenUrl must be a loopback address; expose it with Tailscale Funnel instead of binding publicly.");
+        if (!string.IsNullOrEmpty(DevSigningKey))
+        {
+            if (!isDevelopment) throw new InvalidOperationException("Gateway:DevSigningKey is only allowed when ASPNETCORE_ENVIRONMENT=Development.");
+            if (DevSigningKey.Length < 32) throw new InvalidOperationException("Gateway:DevSigningKey must be at least 32 characters.");
+        }
+        else if (string.IsNullOrWhiteSpace(Authority))
+        {
+            throw new InvalidOperationException("Set Gateway:Authority (OIDC issuer). The gateway does not run without token validation.");
+        }
+        if (Users.Count == 0) throw new InvalidOperationException("Gateway:Users is empty; nobody could sign in. Add at least one user.");
+        foreach (var user in Users)
+            if (user.Access is not ("read" or "write")) throw new InvalidOperationException($"User '{user.Name}': Access must be 'read' or 'write'.");
+    }
+}
+
+/// <summary>Per-tool rules for the remote surface.</summary>
+public static class GatewayPolicy
+{
+    public const string KnownUser = "known-user";
+    public const string AccessClaim = "ge:access";
+    public const string ReadScope = "guardianeye:read";
+    public const string WriteScope = "guardianeye:write";
+
+    // Anything not listed here is denied.
+    private static readonly HashSet<string> ReadTools = ["list_pets", "get_pet_record", "get_measurement_history", "get_upcoming_due", "list_documents"];
+    private static readonly HashSet<string> WriteTools = ["add_pet", "update_pet", "record_visit", "record_vaccination", "record_medication", "record_condition", "record_measurement"];
+    // import_document is never available remotely: it reads a file path on the host PC.
+
+    public static string? AccessOf(ClaimsPrincipal? user) => user?.FindFirst(AccessClaim)?.Value;
+
+    public static bool Allows(string? access, string tool) => access switch
+    {
+        "write" => ReadTools.Contains(tool) || WriteTools.Contains(tool),
+        "read" => ReadTools.Contains(tool),
+        _ => false,
+    };
+}
+
+/// <summary>Adds the household access level to an authenticated caller if (and only if) they are on the allow-list.</summary>
+public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformation
+{
+    public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+    {
+        if (principal.Identity?.IsAuthenticated != true || principal.HasClaim(c => c.Type == GatewayPolicy.AccessClaim))
+            return Task.FromResult(principal);
+
+        var iss = principal.FindFirst("iss")?.Value ?? "";
+        var sub = principal.FindFirst("sub")?.Value ?? "";
+        var key = $"{iss}|{sub}";
+        var user = options.Users.FirstOrDefault(u => string.Equals(u.Subject, key, StringComparison.Ordinal));
+        if (user is null) return Task.FromResult(principal);
+
+        var clone = principal.Clone();
+        ((ClaimsIdentity)clone.Identity!).AddClaim(new Claim(GatewayPolicy.AccessClaim, user.Access));
+        return Task.FromResult(clone);
+    }
+}
+
+/// <summary>Locally minted tokens for testing the gateway without an identity provider.</summary>
+public static class DevTokens
+{
+    public const string Issuer = "https://dev.guardianeye.local/";
+
+    public static string Mint(GatewayOptions options, string subject)
+    {
+        if (string.IsNullOrEmpty(options.DevSigningKey) || options.DevSigningKey.Length < 32)
+            throw new InvalidOperationException("Set Gateway:DevSigningKey (32+ characters) in User Secrets first.");
+        var descriptor = new SecurityTokenDescriptor
+        {
+            Issuer = Issuer,
+            Audience = options.Audience,
+            Expires = DateTime.UtcNow.AddHours(1),
+            Claims = new Dictionary<string, object> { ["sub"] = subject },
+            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.DevSigningKey)), SecurityAlgorithms.HmacSha256),
+        };
+        return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+}

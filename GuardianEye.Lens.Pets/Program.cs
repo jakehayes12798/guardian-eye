@@ -33,9 +33,7 @@ try
             $"Missing '{DatabaseConfig.ConnectionStringKey}'. Set it with: dotnet user-secrets set \"{DatabaseConfig.ConnectionStringKey}\" \"Host=localhost;Database=guardianeye;Username=...;Password=...\" --project GuardianEye.Lens.Pets");
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
 
-    builder.Services.AddDbContextFactory<CoreDbContext>(o => o.UseGuardianEyePostgres(connectionString, CoreModel.Schema));
-    builder.Services.AddDbContextFactory<PetsDbContext>(o => o.UseGuardianEyePostgres(connectionString, PetsDbContext.Schema));
-    builder.Services.AddSingleton(sp => new DocumentStore(sp.GetRequiredService<IDbContextFactory<PetsDbContext>>(), documentRoot));
+    builder.Services.AddPetsLens(connectionString, documentRoot);
 
     if (migrate)
     {

@@ -1,0 +1,128 @@
+using System.Security.Claims;
+using GuardianEye.Core.Logging;
+using GuardianEye.Data;
+using GuardianEye.Gateway;
+using GuardianEye.Lens.Pets;
+using GuardianEye.Lens.Pets.Tools;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.AspNetCore.Authentication;
+using ModelContextProtocol.Authentication;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using Serilog;
+using System.Text;
+
+// --== Dev helper: mint a local test token (Development only, loopback only) ==-- //
+if (args.Contains("--mint-dev-token"))
+{
+    var cfg = new ConfigurationBuilder().AddUserSecrets<GatewayOptions>().AddEnvironmentVariables().Build();
+    var opts = GatewayOptions.From(cfg);
+    var subject = args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
+    Console.WriteLine(DevTokens.Mint(opts, subject));
+    return;
+}
+
+SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-gateway.log");
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+builder.Host.UseSerilog();
+
+var options = GatewayOptions.From(builder.Configuration);
+options.Validate(builder.Environment.IsDevelopment());
+builder.WebHost.UseUrls(options.ListenUrl);
+
+var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
+    ?? throw new InvalidOperationException($"Missing '{DatabaseConfig.ConnectionStringKey}' (User Secrets).");
+builder.Services.AddPetsLens(connectionString, builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents");
+
+builder.Services.AddSingleton(options);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IClaimsTransformation, HouseholdAccessClaims>();
+
+builder.Services
+    .AddAuthentication(o =>
+    {
+        o.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+        o.DefaultChallengeScheme = McpAuthenticationDefaults.AuthenticationScheme;
+    })
+    .AddJwtBearer(o =>
+    {
+        o.MapInboundClaims = false;
+        if (options.DevSigningKey is { Length: > 0 } devKey)
+        {
+            // Development only (Validate() refuses this outside Development): locally minted tokens.
+            o.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidIssuer = DevTokens.Issuer,
+                ValidAudience = options.Audience,
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(devKey)),
+                ValidateIssuerSigningKey = true,
+                ValidateLifetime = true,
+                NameClaimType = "sub",
+            };
+        }
+        else
+        {
+            o.Authority = options.Authority;
+            o.Audience = options.Audience;
+            o.TokenValidationParameters = new TokenValidationParameters { ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true, NameClaimType = "sub" };
+        }
+    })
+    .AddMcp(o =>
+    {
+        o.ResourceMetadata = new ProtectedResourceMetadata
+        {
+            Resource = options.PublicUrl.TrimEnd('/') + "/mcp",
+            AuthorizationServers = { options.Authority ?? options.PublicUrl },
+            ScopesSupported = [GatewayPolicy.ReadScope, GatewayPolicy.WriteScope],
+        };
+    });
+
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
+
+builder.Services
+    .AddMcpServer()
+    .WithHttpTransport(o => o.Stateless = true)
+    .WithTools<PetsTools>()
+    .WithRequestFilters(f =>
+    {
+        f.AddListToolsFilter(next => async (ctx, ct) =>
+        {
+            var result = await next(ctx, ct);
+            var access = GatewayPolicy.AccessOf(ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext?.User);
+            result.Tools = result.Tools.Where(t => GatewayPolicy.Allows(access, t.Name)).ToList();
+            return result;
+        });
+        f.AddCallToolFilter(next => async (ctx, ct) =>
+        {
+            var http = ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext;
+            var access = GatewayPolicy.AccessOf(http?.User);
+            var tool = ctx.Params?.Name ?? "";
+            var who = http?.User.FindFirstValue("sub") ?? "unknown";
+            if (!GatewayPolicy.Allows(access, tool))
+            {
+                Log.Warning("DENIED tool {Tool} for {Subject} (access {Access})", tool, who, access ?? "none");
+                return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = $"Not permitted: '{tool}' is not available to this account over the remote connection." }] };
+            }
+            var outcome = await next(ctx, ct);
+            // Audit: who called what and whether it worked. Arguments and results are deliberately not logged.
+            Log.Information("AUDIT tool {Tool} by {Subject} error={IsError}", tool, who, outcome.IsError == true);
+            return outcome;
+        });
+    });
+
+var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
+
+try { await app.RunAsync(); }
+finally { await Log.CloseAndFlushAsync(); }
+
+public partial class Program;
