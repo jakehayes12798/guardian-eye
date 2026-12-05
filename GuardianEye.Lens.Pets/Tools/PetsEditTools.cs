@@ -17,7 +17,13 @@ public partial class PetsTools
     private static Guid? Gd(Guid? current, string? v) => v is null ? current : G(v);
 
     private static void Log(PetsDbContext db, string action, string kind, Guid recordId, Guid? petId, object before, object? after) =>
-        db.ChangeLog.Add(new ChangeLogEntry { Action = action, Kind = kind, RecordId = recordId, PetId = petId, Before = Ser(before), After = after is null ? null : Ser(after) });
+        var identity = GuardianEye.Lens.Pets.Services.AuditContext.Current;
+        db.ChangeLog.Add(new ChangeLogEntry
+        {
+            Action = action, Kind = kind, RecordId = recordId, PetId = petId,
+            Before = Ser(before), After = after is null ? null : Ser(after),
+            Actor = identity.Actor, Origin = identity.Origin, RequestId = identity.RequestId,
+        });
 
     private static async Task<T> Find<T>(DbSet<T> set, Guid id, string kind) where T : class =>
         await set.FindAsync(id) ?? throw new InvalidOperationException($"No {kind} with id {id}.");
@@ -122,7 +128,7 @@ public partial class PetsTools
         return Ser(new { deleted = rid, kind = kind.Trim().ToLower() });
     }
 
-    [McpServerTool(Name = "get_change_log", ReadOnly = true), Description("Shows recent edits and deletions (newest first) with each record's before and after, for reviewing or undoing a correction.")]
+    [McpServerTool(Name = "get_change_log", ReadOnly = true), Description("Shows recent creates, updates, imports and deletions (newest first) with actor, origin and request id.")]
     public async Task<string> GetChangeLog(int limit = 20)
     {
         await using var db = await dbFactory.CreateDbContextAsync();

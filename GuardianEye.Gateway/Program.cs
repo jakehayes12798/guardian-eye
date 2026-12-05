@@ -4,6 +4,7 @@ using GuardianEye.Data;
 using GuardianEye.Gateway;
 using GuardianEye.Lens.Pets;
 using GuardianEye.Lens.Pets.Tools;
+using GuardianEye.Lens.Pets.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -14,6 +15,8 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Serilog;
 using System.Text;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 
 // --== Dev helper: mint a local test token (Development only, loopback only) ==-- //
 if (args.Contains("--mint-dev-token"))
@@ -103,12 +106,15 @@ builder.Services
             var http = ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext;
             var access = GatewayPolicy.AccessOf(http?.User);
             var tool = ctx.Params?.Name ?? "";
-            var who = http?.User.FindFirstValue("sub") ?? "unknown";
+            var issuer = http?.User.FindFirstValue("iss");
+            var subject = http?.User.FindFirstValue("sub");
+            var who = !string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject) ? $"{issuer}|{subject}" : "unknown";
             if (!GatewayPolicy.Allows(access, tool))
             {
                 Log.Warning("DENIED tool {Tool} for {Subject} (access {Access})", tool, who, access ?? "none");
                 return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = $"Not permitted: '{tool}' is not available to this account over the remote connection." }] };
             }
+            using var auditScope = AuditContext.Begin(who, "remote", http?.TraceIdentifier ?? Guid.NewGuid().ToString("N"));
             var outcome = await next(ctx, ct);
             // Audit: who called what and whether it worked. Arguments and results are deliberately not logged.
             Log.Information("AUDIT tool {Tool} by {Subject} error={IsError}", tool, who, outcome.IsError == true);
@@ -117,12 +123,30 @@ builder.Services
     });
 
 var app = builder.Build();
+var boundAddressesValidated = false;
+app.Use(async (context, next) =>
+{
+    if (!Volatile.Read(ref boundAddressesValidated))
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return;
+    }
+    await next();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
 
-try { await app.RunAsync(); }
+try
+{
+    await app.StartAsync();
+    var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses
+        ?? throw new InvalidOperationException("Kestrel did not expose its effective bound addresses.");
+    GatewayOptions.ValidateBoundAddresses(addresses, options.PublicUrl, app.Environment.IsDevelopment());
+    Volatile.Write(ref boundAddressesValidated, true);
+    await app.WaitForShutdownAsync();
+}
 finally { await Log.CloseAndFlushAsync(); }
 
 public partial class Program;

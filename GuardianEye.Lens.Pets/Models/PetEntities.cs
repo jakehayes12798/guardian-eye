@@ -127,4 +127,7 @@ public class ChangeLogEntry
     public string Before { get; set; } = "";
     /// <summary>JSON of the record after the change; null for deletions.</summary>
     public string? After { get; set; }
+    public string Actor { get; set; } = "local";
+    public string Origin { get; set; } = "local";
+    public string RequestId { get; set; } = "";
 }

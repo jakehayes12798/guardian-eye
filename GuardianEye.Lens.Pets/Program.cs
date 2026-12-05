@@ -56,6 +56,8 @@ try
             await pets.Database.MigrateAsync();
 
         Directory.CreateDirectory(documentRoot);
+        Directory.CreateDirectory(Path.Combine(documentRoot, "Pending"));
+        Directory.CreateDirectory(Path.Combine(documentRoot, "Processed"));
         Log.Information("Database is up to date. Document store: {Root}", documentRoot);
         return;
     }

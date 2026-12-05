@@ -39,8 +39,12 @@ public class GatewayOptions
     /// <summary>Fails closed: refuses to start without real token validation, or with the dev key outside Development.</summary>
     public void Validate(bool isDevelopment)
     {
-        var loopback = Uri.TryCreate(ListenUrl.Split(';')[0], UriKind.Absolute, out var u) && (u.IsLoopback);
-        if (!loopback) throw new InvalidOperationException("Gateway:ListenUrl must be a loopback address; expose it with Tailscale Funnel instead of binding publicly.");
+        var configuredAddresses = ListenUrl.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (configuredAddresses.Length == 0 || configuredAddresses.Any(address =>
+                !Uri.TryCreate(address, UriKind.Absolute, out var uri) || !uri.IsLoopback || uri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("Every Gateway:ListenUrl address must be loopback; expose it with Tailscale Funnel instead of binding publicly.");
+        if (!isDevelopment && (!Uri.TryCreate(PublicUrl, UriKind.Absolute, out var publicUri) || publicUri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidOperationException("Gateway:PublicUrl must be an HTTPS URL outside Development.");
         if (!string.IsNullOrEmpty(DevSigningKey))
         {
             if (!isDevelopment) throw new InvalidOperationException("Gateway:DevSigningKey is only allowed when ASPNETCORE_ENVIRONMENT=Development.");
@@ -53,6 +57,17 @@ public class GatewayOptions
         if (Users.Count == 0) throw new InvalidOperationException("Gateway:Users is empty; nobody could sign in. Add at least one user.");
         foreach (var user in Users)
             if (user.Access is not ("read" or "write")) throw new InvalidOperationException($"User '{user.Name}': Access must be 'read' or 'write'.");
+    }
+
+    /// <summary>Validates effective listener addresses after Kestrel has applied all configuration sources.</summary>
+    public static void ValidateBoundAddresses(IEnumerable<string> addresses, string publicUrl, bool isDevelopment)
+    {
+        var bound = addresses.ToArray();
+        if (bound.Length == 0 || bound.Any(address =>
+                !Uri.TryCreate(address, UriKind.Absolute, out var uri) || !uri.IsLoopback || uri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("The gateway bound a non-loopback or non-HTTP address. Only plain HTTP loopback listeners are allowed.");
+        if (!isDevelopment && (!Uri.TryCreate(publicUrl, UriKind.Absolute, out var publicUri) || publicUri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidOperationException("Gateway:PublicUrl must be an HTTPS URL outside Development.");
     }
 }
 

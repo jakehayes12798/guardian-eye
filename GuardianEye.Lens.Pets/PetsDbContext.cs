@@ -61,6 +61,9 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Kind).IsRequired().HasMaxLength(30);
             e.Property(x => x.Before).IsRequired().HasColumnType("jsonb");
             e.Property(x => x.After).HasColumnType("jsonb");
+            e.Property(x => x.Actor).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Origin).IsRequired().HasMaxLength(20);
+            e.Property(x => x.RequestId).IsRequired().HasMaxLength(100);
             e.HasIndex(x => x.At);
         });
 

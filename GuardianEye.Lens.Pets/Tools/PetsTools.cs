@@ -120,6 +120,8 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
             Sex = sex, ReproductiveStatus = reproductiveStatus, Color = color, BirthDate = D(birthDate),
             BirthDateApproximate = birthDateApproximate, AcquiredOn = D(acquiredOn), Microchip = microchip, Notes = notes,
         });
+        var createdPet = db.Pets.Local.Single(x => x.SubjectId == subject.Id);
+        Audit(db, "create", "pet", subject.Id, subject.Id, new { }, new { subject.DisplayName, profile = createdPet });
         await db.SaveChangesAsync();
         return Ser(new { subject.Id, name });
     }
@@ -133,6 +135,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var p = await FindPet(db, pet);
+        var before = Ser(new { name = p.Subject!.DisplayName, profile = p, aliases = p.Aliases.Select(a => a.Alias).ToArray() });
         if (removeAliases is { Length: > 0 })
         {
             var drop = removeAliases.Select(a => a.Trim().ToLower()).ToHashSet();
@@ -160,6 +163,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         if (statusDate != null) p.StatusDate = D(statusDate);
         if (microchip != null) p.Microchip = microchip;
         if (notes != null) p.Notes = notes;
+        Audit(db, "update", "pet", p.SubjectId, p.SubjectId, System.Text.Json.JsonDocument.Parse(before).RootElement, new { name = p.Subject!.DisplayName, profile = p, aliases = p.Aliases.Select(a => a.Alias).ToArray() });
         await db.SaveChangesAsync();
         return Ser(new { updated = p.Subject!.DisplayName });
     }
@@ -172,6 +176,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         var p = await FindPet(db, pet);
         var v = new Visit { PetId = p.SubjectId, Date = D(date)!.Value, Clinic = clinic, Veterinarian = veterinarian, Reason = reason, Summary = summary, Cost = cost, SourceDocumentId = G(sourceDocumentId) };
         db.Visits.Add(v);
+        Audit(db, "create", "visit", v.Id, v.PetId, new { }, v);
         await db.SaveChangesAsync();
         return Ser(new { v.Id });
     }
@@ -184,6 +189,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         var p = await FindPet(db, pet);
         var v = new Vaccination { PetId = p.SubjectId, Vaccine = vaccine, AdministeredOn = D(administeredOn)!.Value, NextDueOn = D(nextDueOn), LotNumber = lotNumber, Manufacturer = manufacturer, VisitId = G(visitId), SourceDocumentId = G(sourceDocumentId) };
         db.Vaccinations.Add(v);
+        Audit(db, "create", "vaccination", v.Id, v.PetId, new { }, v);
         await db.SaveChangesAsync();
         return Ser(new { v.Id });
     }
@@ -196,6 +202,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         var p = await FindPet(db, pet);
         var m = new Medication { PetId = p.SubjectId, Name = name, Dose = dose, Route = route, Frequency = frequency, StartedOn = D(startedOn), EndedOn = D(endedOn), Reason = reason, SourceDocumentId = G(sourceDocumentId) };
         db.Medications.Add(m);
+        Audit(db, "create", "medication", m.Id, m.PetId, new { }, m);
         await db.SaveChangesAsync();
         return Ser(new { m.Id });
     }
@@ -208,6 +215,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         var p = await FindPet(db, pet);
         var c = new Condition { PetId = p.SubjectId, Name = name, Status = status, OnsetOn = D(onsetOn), ResolvedOn = D(resolvedOn), Notes = notes, SourceDocumentId = G(sourceDocumentId) };
         db.Conditions.Add(c);
+        Audit(db, "create", "condition", c.Id, c.PetId, new { }, c);
         await db.SaveChangesAsync();
         return Ser(new { c.Id });
     }
@@ -220,23 +228,36 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         var p = await FindPet(db, pet);
         var m = new Measurement { PetId = p.SubjectId, Kind = kind, Value = value, Unit = unit, ObservedOn = D(observedOn)!.Value, ReferenceRange = referenceRange, Code = code, VisitId = G(visitId), SourceDocumentId = G(sourceDocumentId) };
         db.Measurements.Add(m);
+        Audit(db, "create", "measurement", m.Id, m.PetId, new { }, m);
         await db.SaveChangesAsync();
         return Ser(new { m.Id });
     }
 
-    [McpServerTool(Name = "import_document"), Description("Copies a local file (PDF, image, or text, up to 50 MB) into the private document store and records it. Returns a document id to pass as sourceDocumentId when recording the facts read from it. Re-importing the same file returns the existing id.")]
-    public async Task<string> ImportDocument([Description("Absolute path on this computer")] string path, string? pet = null, string? notes = null)
+    [McpServerTool(Name = "import_document"), Description("Imports a PDF, image, or text file (up to 50 MB) from the configured Pending folder. Pass only a filename, never a path. The file is moved to Processed after import.")]
+    public async Task<string> ImportDocument([Description("Filename directly inside the configured Pending folder; paths are not accepted")] string fileName, string? pet = null, string? notes = null)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var household = await Household(db);
         Guid? subjectId = pet is null ? null : (await FindPet(db, pet)).SubjectId;
-        var (doc, already) = await documents.ImportAsync(household.Id, subjectId, Domain, path, notes);
+        var (doc, already) = await documents.ImportAsync(household.Id, subjectId, Domain, fileName, notes);
         return Ser(new { doc.Id, doc.FileName, alreadyImported = already });
     }
 
     // --== HELPERS ==-- //
 
     private const string Domain = "pets";
+
+
+    private static void Audit(PetsDbContext db, string action, string kind, Guid recordId, Guid? petId, object before, object? after)
+    {
+        var identity = AuditContext.Current;
+        db.ChangeLog.Add(new ChangeLogEntry
+        {
+            Action = action, Kind = kind, RecordId = recordId, PetId = petId,
+            Before = Ser(before), After = after is null ? null : Ser(after),
+            Actor = identity.Actor, Origin = identity.Origin, RequestId = identity.RequestId,
+        });
+    }
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
