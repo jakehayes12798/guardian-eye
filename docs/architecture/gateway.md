@@ -45,3 +45,7 @@ With a `DevSigningKey` and dev users set, mint a token with `dotnet run --projec
 
 - Every write (create, update, delete, import) is recorded in `pets.change_log` with the actor (`{iss}|{sub}` remotely, `local` over stdio), origin, request id, and the record before and after. A database trigger makes the table append-only; it rejects UPDATE, DELETE and TRUNCATE.
 - `import_document` takes a filename only. It reads from `Pending/` under the document root, rejects paths and links, reads the file once so the hash and the stored copy are the same bytes, and moves the file to `Processed/`. To import, copy the PDF into `C:/Dev/guardianeye-documents/Pending`, then call the tool with its name.
+
+## Running as a service
+
+`scripts/install-gateway-service.ps1` (elevated) installs the gateway as the Windows service `GuardianEyeGateway`: delayed auto-start after PostgreSQL, automatic restart after a crash, running as `NT SERVICE\GuardianEyeGateway`. Its settings live in `C:\ProgramData\GuardianEye\gateway.settings.json` (readable only by SYSTEM, Administrators and the service). It connects as the Postgres role `guardianeye_gateway`, which can read, insert and update, delete only pet aliases, and only append to `pets.change_log`. Re-run the script after changing User Secrets (`-SkipPublish`), gateway code, or after a new migration so the role gets its grants. `-Uninstall` removes only the service.
