@@ -57,6 +57,31 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         return changed;
     }
 
+    /// <summary>
+    /// Runs every stored XML document through the importer again (after a mapper change). Facts already stored are
+    /// skipped by content hash; only what the newer mapper adds is stored. Each file is copied into Pending first,
+    /// because the importer only ever reads from there.
+    /// </summary>
+    public async Task<(int Documents, int Added, int Updated)> ReimportStoredXmlAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var docs = await db.SourceDocuments.AsNoTracking().Where(d => d.Domain == "health" && d.ContentType == "application/xml" && d.SubjectId != null).ToListAsync();
+        int n = 0, added = 0, updated = 0;
+        foreach (var d in docs)
+        {
+            var run = await db.IngestRuns.AsNoTracking().Where(r => r.SourceDocumentId == d.Id && r.ProviderId != null).OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync();
+            var provider = run?.ProviderId is { } pid ? await db.Providers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid) : null;
+            if (provider is null) continue;
+            var stored = Path.Combine(root, d.StoragePath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(stored)) continue;
+            var name = "reimport-" + d.Id.ToString("N")[..12] + ".xml";
+            File.Copy(stored, Path.Combine(root, "Pending", name), overwrite: true);
+            var result = await ImportAsync(d.HouseholdId, d.SubjectId!.Value, provider, Sensitivity.Standard, name, null);
+            n++; added += result.Added; updated += result.Updated;
+        }
+        return (n, added, updated);
+    }
+
     public async Task<ImportResult> ImportAsync(Guid householdId, Guid subjectId, Provider provider, string requestedSensitivity, string fileName, string? notes)
     {
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
@@ -263,7 +288,7 @@ public static class FhirFields
             "Encounter" => ["period"],
             "Procedure" => ["performedDateTime", "performedPeriod"],
             "DiagnosticReport" => ["effectiveDateTime", "effectivePeriod", "issued"],
-            "DocumentReference" => ["date"],
+            "DocumentReference" or "List" => ["date"],
             _ => [],
         };
         foreach (var n in names)

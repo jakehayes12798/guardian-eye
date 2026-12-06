@@ -41,14 +41,14 @@ public class HealthTools(
         });
     }
 
-    [McpServerTool(Name = "search_health_records", ReadOnly = true), Description("Use this for any question about a person's health: conditions, medications, allergies, immunizations, lab results and vitals, visits, procedures. person is a name or 'me' (default). Filters: resourceType (Observation, Condition, MedicationRequest, MedicationStatement, Immunization, AllergyIntolerance, Encounter, Procedure, DiagnosticReport, DocumentReference), text matches the name or code, from and to are yyyy-MM-dd. Returns compact rows; call get_health_record for full detail. Only records the signed-in person is allowed to see are returned. Never guess values that are not in the results, and never read someone's records unless they asked about that person.")]
+    [McpServerTool(Name = "search_health_records", ReadOnly = true), Description("Use this for any question about a person's health: conditions, medications, allergies, immunizations, lab results and vitals, visits, procedures. person is a name or 'me' (default). Filters: resourceType (Observation, Condition, MedicationRequest, MedicationStatement, Immunization, AllergyIntolerance, Encounter, Procedure, DiagnosticReport, DocumentReference), text matches the name or code, from and to are yyyy-MM-dd. This returns everything ever recorded, including stopped medications and resolved conditions: for what a person has now, use get_current_health_list instead. Returns compact rows; call get_health_record for full detail. Only records the signed-in person is allowed to see are returned. Never guess values that are not in the results, and never read someone's records unless they asked about that person.")]
     public async Task<string> SearchHealthRecords(string? person = null, string? resourceType = null, string? text = null,
         [Description("yyyy-MM-dd")] string? from = null, [Description("yyyy-MM-dd")] string? to = null, int limit = 30)
     {
         var (subject, caller) = await access.ResolveAsync(person, "search_health_records");
         var f = ParseDate(from); var t = ParseDate(to);
         await using var db = await dbFactory.CreateDbContextAsync();
-        var q = db.Resources.AsNoTracking().Where(r => r.SubjectId == subject.Id && r.IsCurrent);
+        var q = db.Resources.AsNoTracking().Where(r => r.SubjectId == subject.Id && r.IsCurrent && r.ResourceType != "List");
         if (subject.Reach == Reach.Standard) q = q.Where(r => r.Sensitivity == Sensitivity.Standard);
         if (!string.IsNullOrWhiteSpace(resourceType)) q = q.Where(r => r.ResourceType == resourceType.Trim());
         if (!string.IsNullOrWhiteSpace(text))
@@ -116,6 +116,50 @@ public class HealthTools(
             person = subject.Name,
             documents = rows.Select(r => new { id = r.Id, name = r.Display, importedAt = r.IngestedAt, provider = r.ProviderId is { } p ? providers.GetValueOrDefault(p) : null, sensitivity = r.Sensitivity }),
         });
+    }
+
+    [McpServerTool(Name = "get_current_health_list", ReadOnly = true), Description("Use this for what a person has NOW, as opposed to ever: kind is 'medications', 'problems' (conditions) or 'allergies'. It returns the list from each provider's most recent document, with the date that list was current. search_health_records returns everything ever recorded, including stopped medications and resolved conditions, so use this tool, not search, to answer 'what am I on?' or 'what are my current conditions?'. Report the as-of date, because a list is only as current as the last import. Only records the signed-in person may see are returned.")]
+    public async Task<string> GetCurrentHealthList(string kind, string? person = null)
+    {
+        var (type, loinc) = kind.Trim().ToLowerInvariant() switch
+        {
+            "medications" or "medication" => ("MedicationStatement", "10160-0"),
+            "problems" or "conditions" => ("Condition", "11450-4"),
+            "allergies" => ("AllergyIntolerance", "48765-2"),
+            _ => throw new ArgumentException("kind must be medications, problems or allergies."),
+        };
+        var (subject, caller) = await access.ResolveAsync(person, "get_current_health_list");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var lists = await db.Resources.AsNoTracking().Where(r => r.SubjectId == subject.Id && r.IsCurrent && r.ResourceType == "List" && r.Code == loinc && r.EffectiveAt != null).ToListAsync();
+        var providers = await db.Providers.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Name);
+        var results = new List<object>();
+        foreach (var byProvider in lists.GroupBy(l => l.ProviderId))
+        {
+            var asOf = byProvider.Max(l => l.EffectiveAt);
+            var ids = new HashSet<string>();
+            foreach (var l in byProvider.Where(l => l.EffectiveAt == asOf))
+            {
+                using var doc = JsonDocument.Parse(l.Resource);
+                if (!doc.RootElement.TryGetProperty("entry", out var entries)) continue;
+                foreach (var e in entries.EnumerateArray())
+                    if (e.TryGetProperty("item", out var item) && item.TryGetProperty("reference", out var rf) && rf.GetString() is { } s && s.StartsWith(type + "/"))
+                        ids.Add(s[(type.Length + 1)..]);
+            }
+            var rows = await db.Resources.AsNoTracking()
+                .Where(r => r.SubjectId == subject.Id && r.ProviderId == byProvider.Key && r.IsCurrent && r.ResourceType == type && ids.Contains(r.FhirId))
+                .ToListAsync();
+            var visible = rows.Where(r => Allowed(subject.Reach, r.Sensitivity)).OrderBy(r => r.Display).ToList();
+            results.Add(new
+            {
+                provider = byProvider.Key is { } p ? providers.GetValueOrDefault(p) : null,
+                asOf = asOf?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                count = visible.Count,
+                withheldAsSensitive = rows.Count - visible.Count,
+                items = visible.Select(r => new { id = r.Id, display = r.Display, code = r.Code, since = r.EffectiveAt?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), sensitivity = r.Sensitivity }),
+            });
+        }
+        await access.LogReadAsync(caller, subject.Id, "get_current_health_list", results.Count);
+        return Ser(new { person = subject.Name, kind = type, note = results.Count == 0 ? "No current list has been imported for this person." : "Each provider's list is from its most recent imported document; items not on it were stopped, resolved or never listed.", sources = results });
     }
 
     [McpServerTool(Name = "list_health_shares", ReadOnly = true), Description("Shows who the signed-in person shares their health records with, who shares with them, and any guardian relationships, with each share's id so it can be revoked.")]

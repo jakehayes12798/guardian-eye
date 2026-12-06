@@ -60,6 +60,7 @@ public static class CcdaConverter
         {
             var code = (string?)section.Element(H + "code")?.Attribute("code");
             var entries = section.Elements(H + "entry").ToList();
+            ctx.SectionRefs.Clear();
             foreach (var entry in entries)
             {
                 var main = entry.Elements().FirstOrDefault();
@@ -84,6 +85,10 @@ public static class CcdaConverter
                 }
                 if (ctx.Out.Count == before) ctx.Skipped++;
             }
+            // A snapshot of what this document listed as current in the section. Documents repeat history, so "what is
+            // current" is only knowable from the newest document's list, never from the individual resources.
+            if (code is "10160-0" or "11450-4" or "48765-2" && ctx.SectionRefs.Count > 0)
+                ctx.AddSnapshot(doc, code, ctx.SectionRefs.Distinct().ToList());
         }
         return new CcdaResult(ctx.Out, ctx.Skipped, warnings);
     }
@@ -325,8 +330,32 @@ public static class CcdaConverter
                 if ((string?)e.Attribute("ID") is { Length: > 0 } id) _byId.TryAdd(id, e);
         }
 
-        public void Add(string type, Obj o, bool sensitive) =>
+        public readonly List<string> SectionRefs = [];
+
+        public void Add(string type, Obj o, bool sensitive)
+        {
             Out.Add(new CcdaResource(type, JsonSerializer.Serialize(o), sensitive));
+            if (o.TryGetValue("id", out var id) && id is string s && type is "Condition" or "AllergyIntolerance" or "MedicationStatement")
+                SectionRefs.Add($"{type}/{s}");
+        }
+
+        public void AddSnapshot(XDocument doc, string section, List<string> refs)
+        {
+            var root = doc.Root!;
+            var docId = root.Element(H + "id");
+            var date = Time((string?)root.Element(H + "effectiveTime")?.Attribute("value"));
+            if (date is null) return; // without a date it cannot be ranked against other snapshots
+            var title = section switch { "10160-0" => "Medications", "11450-4" => "Problems", _ => "Allergies" };
+            var basis = $"snapshot|{(string?)docId?.Attribute("root")}|{(string?)docId?.Attribute("extension")}|{section}";
+            var o = new Obj
+            {
+                ["resourceType"] = "List", ["id"] = "c-" + System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(basis))).ToLowerInvariant()[..24],
+                ["status"] = "current", ["mode"] = "snapshot", ["title"] = title + " listed in a document",
+                ["code"] = new Obj { ["coding"] = new[] { new Obj { ["system"] = "http://loinc.org", ["code"] = section } } },
+                ["date"] = date, ["entry"] = refs.Select(r => new Obj { ["item"] = new Obj { ["reference"] = r } }).ToList(),
+            };
+            Out.Add(new CcdaResource("List", JsonSerializer.Serialize(o), false));
+        }
 
         /// <summary>Stable id from the entry's own identifier; falls back to a hash of the given content.</summary>
         public string Id(XElement entry, string fallback)
