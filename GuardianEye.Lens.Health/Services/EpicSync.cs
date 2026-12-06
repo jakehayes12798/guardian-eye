@@ -100,7 +100,7 @@ public static class EpicSync
             {
                 string body;
                 try { body = await GetStringAsync(http, next, access, ct); }
-                catch (HttpRequestException ex) { notes.Add($"{search.Split('?')[0]}: {ex.Message}"); break; }
+                catch (HttpRequestException ex) { notes.Add($"{search.Replace("patient={p}&", "").Replace("?patient={p}", "")}: {ex.Message}"); break; }
                 using var doc = JsonDocument.Parse(body);
                 if (doc.RootElement.TryGetProperty("entry", out var entries))
                     foreach (var entry in entries.EnumerateArray())
