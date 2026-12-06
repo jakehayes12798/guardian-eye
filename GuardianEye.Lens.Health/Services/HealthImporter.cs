@@ -19,7 +19,7 @@ public sealed record ImportResult(Guid DocumentId, bool DocumentAlreadyImported,
 /// </summary>
 public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string root)
 {
-    public const string MapperVersion = "fhir-bundle-1";
+    public const string MapperVersion = "fhir-bundle-1+ccda-1";
 
     private static readonly Dictionary<string, string> AllowedTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -73,7 +73,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         int added = 0, updated = 0, skipped = 0, unsupported = 0;
         var seen = new HashSet<string>();
 
-        async Task Upsert(JsonElement resource, string type)
+        async Task Upsert(JsonElement resource, string type, bool sensitiveHint = false)
         {
             var raw = resource.GetRawText();
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
@@ -81,7 +81,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 
             var fhirId = resource.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String && idEl.GetString() is { Length: > 0 } s ? s : "h-" + hash[..16];
             var (system, code, display) = FhirFields.Coding(resource, type);
-            var sensitivity = FhirFields.LooksSensitive(system, code) ? Sensitivity.Sensitive : Sensitivity.Standard;
+            var sensitivity = sensitiveHint || FhirFields.LooksSensitive(system, code) ? Sensitivity.Sensitive : Sensitivity.Standard;
             var current = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subjectId && r.ProviderId == provider.Id && r.FhirId == fhirId && r.IsCurrent && r.ResourceType == type);
             var version = 1;
             if (current is not null)
@@ -138,7 +138,28 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             }
         }
         else if (file.Extension == ".xml")
-            warnings.Add("XML (for example C-CDA) is kept as a document only; converting it to resources is not built yet.");
+        {
+            try
+            {
+                if (CcdaConverter.IsClinicalDocument(file.Bytes))
+                {
+                    var converted = CcdaConverter.Convert(file.Bytes);
+                    foreach (var r in converted.Resources)
+                    {
+                        using var parsed = JsonDocument.Parse(r.Json);
+                        await Upsert(parsed.RootElement.Clone(), r.Type, r.Sensitive);
+                    }
+                    unsupported += converted.SkippedEntries;
+                    if (converted.SkippedEntries > 0)
+                        warnings.Add($"{converted.SkippedEntries} entries (notes, care team, insurance, plan of treatment or unrecognised codes) were left in the source document.");
+                }
+                else warnings.Add("The XML file is not a C-CDA document, so it was kept as a document only.");
+            }
+            catch (System.Xml.XmlException)
+            {
+                warnings.Add("The file is not valid XML, so it was kept as a document only.");
+            }
+        }
 
         if (!isBundle)
         {
