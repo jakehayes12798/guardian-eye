@@ -15,6 +15,9 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //   --migrate                                   apply core and health migrations, create the import folders
 //   --reflag-medications                        raise existing psychiatric/ADHD/sleep medication records to sensitive
 //   --reimport-documents                        re-run stored XML documents through the current mapper
+//   --epic-sync [--epic-base <url>] [--dry-run] [--person "Name" --provider "Name"]
+//                                               sign in to an Epic health system (SMART, PKCE) and import your own record;
+//                                               the default endpoint is Epic's sandbox, which only allows --dry-run
 //   --add-person "Name"                         add a person
 //   --link-account "<login>" --person "Name"    link a login (issuer|sub, or "local") to a person
 //   --add-guardian "Guardian" --child "Name"    record an active guardianship starting today
@@ -23,7 +26,8 @@ static string? Arg(string[] a, string name) { var i = Array.IndexOf(a, name); re
 var migrate = args.Contains("--migrate");
 var reflag = args.Contains("--reflag-medications");
 var reimport = args.Contains("--reimport-documents");
-var admin = migrate || reflag || reimport || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
+var epic = args.Contains("--epic-sync");
+var admin = migrate || reflag || reimport || epic || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
 
 // stdout is the MCP transport in server mode, so the console sink is only safe for administrative commands.
 SerilogSetup.Configure(includeConsoleSink: admin, path: LogPath);
@@ -54,6 +58,39 @@ try
             Directory.CreateDirectory(Path.Combine(documentRoot, "Pending"));
             Directory.CreateDirectory(Path.Combine(documentRoot, "Processed"));
             Console.WriteLine("Database is up to date.");
+            return;
+        }
+
+        if (epic)
+        {
+            var sandbox = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4";
+            var fhirBase = Arg(args, "--epic-base") ?? sandbox;
+            var isSandbox = fhirBase.TrimEnd('/').Equals(sandbox, StringComparison.OrdinalIgnoreCase);
+            var dryRun = args.Contains("--dry-run");
+            if (isSandbox && !dryRun) throw new InvalidOperationException("The Epic sandbox holds made-up patients. Use --dry-run with it; nothing from it may be stored in a real person's record.");
+            var clientId = builder.Configuration[isSandbox ? "GuardianEye:Epic:NonProdClientId" : "GuardianEye:Epic:ClientId"]
+                ?? throw new InvalidOperationException($"Missing 'GuardianEye:Epic:{(isSandbox ? "NonProdClientId" : "ClientId")}' in user secrets.");
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
+            var fetched = await GuardianEye.Lens.Health.Services.EpicSync.RunAsync(http, fhirBase, clientId, 8765, Console.WriteLine, CancellationToken.None);
+            foreach (var note in fetched.Notes) Console.WriteLine("Note: " + note);
+            var byType = fetched.Resources.GroupBy(r => r.GetProperty("resourceType").GetString()).OrderByDescending(g => g.Count()).Select(g => $"{g.Key}: {g.Count()}");
+            Console.WriteLine($"Fetched {fetched.Resources.Count} resources ({string.Join(", ", byType)}).");
+            if (dryRun) { Console.WriteLine("Dry run: nothing was stored."); return; }
+
+            await using var core = await coreFactory.CreateDbContextAsync();
+            var personName = Arg(args, "--person") ?? throw new ArgumentException("--person \"Name\" is required.");
+            var who = await core.DataSubjects.FirstOrDefaultAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == personName)
+                ?? throw new InvalidOperationException($"No person named '{personName}'.");
+            var providerName = Arg(args, "--provider") ?? throw new ArgumentException("--provider \"Name\" is required (add it first with add_health_provider).");
+            await using var health = await host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>().CreateDbContextAsync();
+            var provider = await health.Providers.FirstOrDefaultAsync(p => p.Name.ToLower() == providerName.ToLower())
+                ?? throw new InvalidOperationException($"Unknown provider '{providerName}'. Add it first with add_health_provider.");
+            var name = $"epic-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json";
+            await File.WriteAllTextAsync(Path.Combine(documentRoot, "Pending", name), GuardianEye.Lens.Health.Services.EpicSync.ToBundle(fetched.Resources));
+            var hh = await core.Households.Select(h => h.Id).FirstAsync();
+            var result = await host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>().ImportAsync(hh, who.Id, provider, "standard", name, "Epic FHIR sync");
+            Console.WriteLine($"Imported for {who.DisplayName}: {result.Added} added, {result.Updated} updated, {result.Skipped} unchanged.");
+            foreach (var w in result.Warnings) Console.WriteLine("Warning: " + w);
             return;
         }
 

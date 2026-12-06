@@ -1,0 +1,149 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace GuardianEye.Lens.Health.Services;
+
+/// <summary>PKCE (RFC 7636) helpers for the SMART standalone launch.</summary>
+public static class Pkce
+{
+    public static string NewVerifier() => Base64Url(RandomNumberGenerator.GetBytes(48));
+    public static string Challenge(string verifier) => Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+    public static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+public sealed record EpicFetch(IReadOnlyList<JsonElement> Resources, IReadOnlyList<string> Notes);
+
+/// <summary>
+/// Reads a patient's own record from an Epic FHIR R4 endpoint using the SMART standalone launch with PKCE (a public
+/// client: no secret). The person signs in on the health system's own page; this code never sees their password. The
+/// access token lives in memory for this one run and is never logged or written. Everything fetched is read-only.
+/// </summary>
+public static class EpicSync
+{
+    public static readonly string[] Scopes =
+    [
+        "openid", "fhirUser", "patient/Patient.read", "patient/Condition.read", "patient/MedicationRequest.read",
+        "patient/AllergyIntolerance.read", "patient/Observation.read", "patient/Immunization.read",
+    ];
+
+    // Epic requires a category on Condition and Observation searches.
+    private static readonly string[] Searches =
+    [
+        "Condition?patient={p}&category=problem-list-item", "Condition?patient={p}&category=encounter-diagnosis",
+        "AllergyIntolerance?patient={p}", "MedicationRequest?patient={p}",
+        "Observation?patient={p}&category=laboratory", "Observation?patient={p}&category=vital-signs",
+        "Observation?patient={p}&category=social-history", "Immunization?patient={p}",
+    ];
+
+    public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct)
+    {
+        fhirBase = fhirBase.TrimEnd('/');
+        var origin = new Uri(fhirBase);
+        if (origin.Scheme != Uri.UriSchemeHttps) throw new ArgumentException("The FHIR endpoint must be https.");
+
+        // --== Discover the authorization and token endpoints ==-- //
+        using var cfg = JsonDocument.Parse(await GetStringAsync(http, fhirBase + "/.well-known/smart-configuration", null, ct));
+        var authorize = Required(cfg, "authorization_endpoint");
+        var tokenUrl = Required(cfg, "token_endpoint");
+        if (new Uri(authorize).Host != origin.Host || new Uri(tokenUrl).Host != origin.Host)
+            throw new InvalidOperationException("The sign-in endpoints are on a different host than the FHIR endpoint; refusing to continue.");
+
+        // --== Sign in on the health system's own page ==-- //
+        var redirect = $"http://localhost:{port}/callback";
+        var verifier = Pkce.NewVerifier();
+        var state = Pkce.Base64Url(RandomNumberGenerator.GetBytes(24));
+        var url = authorize + "?" + string.Join("&", new Dictionary<string, string>
+        {
+            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["scope"] = string.Join(' ', Scopes),
+            ["state"] = state, ["aud"] = fhirBase, ["code_challenge"] = Pkce.Challenge(verifier), ["code_challenge_method"] = "S256",
+        }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
+
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://localhost:{port}/");
+        listener.Start();
+        say("Opening the sign-in page. If it does not open, paste this address into your browser:");
+        say(url);
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { /* the address was printed */ }
+
+        var contextTask = listener.GetContextAsync();
+        if (await Task.WhenAny(contextTask, Task.Delay(TimeSpan.FromMinutes(5), ct)) != contextTask) throw new TimeoutException("No sign-in within 5 minutes.");
+        var context = await contextTask;
+        var query = context.Request.QueryString;
+        var ok = query["state"] == state && query["code"] is { Length: > 0 } && query["error"] is null;
+        var page = Encoding.UTF8.GetBytes(ok ? "<p>Signed in. You can close this tab and return to the terminal.</p>" : "<p>Sign-in did not complete. You can close this tab.</p>");
+        context.Response.ContentType = "text/html";
+        await context.Response.OutputStream.WriteAsync(page, ct);
+        context.Response.Close();
+        if (!ok) throw new InvalidOperationException("Sign-in failed or the state did not match" + (query["error"] is { } e ? $" ({e})." : "."));
+
+        // --== Exchange the code for a short-lived token ==-- //
+        using var tokenResponse = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code", ["code"] = query["code"]!, ["redirect_uri"] = redirect,
+            ["client_id"] = clientId, ["code_verifier"] = verifier,
+        }), ct);
+        var tokenBody = await tokenResponse.Content.ReadAsStringAsync(ct);
+        if (!tokenResponse.IsSuccessStatusCode) throw new InvalidOperationException($"Token request failed: HTTP {(int)tokenResponse.StatusCode}.");
+        using var token = JsonDocument.Parse(tokenBody);
+        var access = Required(token, "access_token");
+        var patient = Required(token, "patient");
+
+        // --== Fetch, read-only ==-- //
+        var resources = new List<JsonElement>();
+        var notes = new List<string>();
+        foreach (var search in Searches)
+        {
+            var next = $"{fhirBase}/{search.Replace("{p}", Uri.EscapeDataString(patient))}";
+            for (var page2 = 0; next is not null && page2 < 20; page2++)
+            {
+                string body;
+                try { body = await GetStringAsync(http, next, access, ct); }
+                catch (HttpRequestException ex) { notes.Add($"{search.Split('?')[0]}: {ex.Message}"); break; }
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("entry", out var entries))
+                    foreach (var entry in entries.EnumerateArray())
+                        if (entry.TryGetProperty("resource", out var r) && r.TryGetProperty("resourceType", out var t) && t.GetString() != "OperationOutcome")
+                            resources.Add(r.Clone());
+                next = null;
+                if (doc.RootElement.TryGetProperty("link", out var links))
+                    foreach (var l in links.EnumerateArray())
+                        if (l.TryGetProperty("relation", out var rel) && rel.GetString() == "next" && l.TryGetProperty("url", out var u) && u.GetString() is { } nu
+                            && Uri.TryCreate(nu, UriKind.Absolute, out var nuri) && nuri.Host == origin.Host && nuri.Scheme == Uri.UriSchemeHttps)
+                            next = nu;
+            }
+        }
+        // Dedupe identical resources returned by overlapping searches (for example both Condition categories).
+        var seen = new HashSet<string>();
+        var unique = resources.Where(r => seen.Add(r.GetRawText())).ToList();
+        return new EpicFetch(unique, notes);
+    }
+
+    /// <summary>A FHIR collection Bundle of the fetched resources, in the form the file importer already reads.</summary>
+    public static string ToBundle(IEnumerable<JsonElement> resources)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject(); w.WriteString("resourceType", "Bundle"); w.WriteString("type", "collection"); w.WriteStartArray("entry");
+            foreach (var r in resources) { w.WriteStartObject(); w.WritePropertyName("resource"); r.WriteTo(w); w.WriteEndObject(); }
+            w.WriteEndArray(); w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static string Required(JsonDocument d, string name) =>
+        d.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : throw new InvalidOperationException($"The response had no '{name}'.");
+
+    private static async Task<string> GetStringAsync(HttpClient http, string url, string? bearer, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Accept.ParseAdd("application/fhir+json");
+        req.Headers.Accept.ParseAdd("application/json");
+        if (bearer is not null) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+        using var res = await http.SendAsync(req, ct);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)res.StatusCode}");
+        return await res.Content.ReadAsStringAsync(ct);
+    }
+}

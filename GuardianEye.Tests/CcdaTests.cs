@@ -132,3 +132,19 @@ public class SnapshotTests
         Assert.Equal("MedicationStatement/" + med, list.GetProperty("entry")[0].GetProperty("item").GetProperty("reference").GetString());
     }
 }
+
+public class PkceTests
+{
+    [Fact]
+    public void Challenge_matches_the_RFC_7636_example() =>
+        Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", GuardianEye.Lens.Health.Services.Pkce.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
+
+    [Fact]
+    public void Verifiers_are_long_unique_and_url_safe()
+    {
+        var a = GuardianEye.Lens.Health.Services.Pkce.NewVerifier(); var b = GuardianEye.Lens.Health.Services.Pkce.NewVerifier();
+        Assert.NotEqual(a, b);
+        Assert.InRange(a.Length, 43, 128);
+        Assert.Matches("^[A-Za-z0-9_-]+$", a);
+    }
+}
