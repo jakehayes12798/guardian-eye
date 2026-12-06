@@ -31,6 +31,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
     [
         "Observation", "DiagnosticReport", "Condition", "AllergyIntolerance", "MedicationRequest", "MedicationStatement",
         "MedicationAdministration", "Encounter", "Procedure", "Immunization", "DocumentReference",
+        "Appointment", "Coverage", "ExplanationOfBenefit", "List",
     ];
 
     /// <summary>
@@ -258,7 +259,8 @@ public static class FhirFields
         {
             "MedicationRequest" or "MedicationStatement" or "MedicationAdministration" => "medicationCodeableConcept",
             "Immunization" => "vaccineCode",
-            "Encounter" => "type",
+            "Encounter" or "Coverage" or "ExplanationOfBenefit" => "type",
+            "Appointment" => "serviceType",
             _ => "code",
         };
         if (!r.TryGetProperty(path, out var concept)) return (null, null, null);
@@ -289,6 +291,9 @@ public static class FhirFields
             "Procedure" => ["performedDateTime", "performedPeriod"],
             "DiagnosticReport" => ["effectiveDateTime", "effectivePeriod", "issued"],
             "DocumentReference" or "List" => ["date"],
+            "Appointment" => ["start", "created"],
+            "Coverage" => ["period"],
+            "ExplanationOfBenefit" => ["billablePeriod", "created"],
             _ => [],
         };
         foreach (var n in names)

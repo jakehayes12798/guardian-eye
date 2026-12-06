@@ -26,6 +26,8 @@ public static class EpicSync
     [
         "openid", "fhirUser", "patient/Patient.read", "patient/Condition.read", "patient/MedicationRequest.read",
         "patient/AllergyIntolerance.read", "patient/Observation.read", "patient/Immunization.read",
+        "patient/Coverage.read", "patient/ExplanationOfBenefit.read", "patient/Appointment.read", "patient/DiagnosticReport.read",
+        "patient/Encounter.read", "patient/Procedure.read", "patient/DocumentReference.read", "patient/List.read",
     ];
 
     // Epic requires a category on Condition and Observation searches.
@@ -35,6 +37,9 @@ public static class EpicSync
         "AllergyIntolerance?patient={p}", "MedicationRequest?patient={p}",
         "Observation?patient={p}&category=laboratory", "Observation?patient={p}&category=vital-signs",
         "Observation?patient={p}&category=social-history", "Immunization?patient={p}",
+        "Coverage?patient={p}", "ExplanationOfBenefit?patient={p}", "Appointment?patient={p}", "Encounter?patient={p}",
+        "Procedure?patient={p}", "DiagnosticReport?patient={p}&category=LAB", "DocumentReference?patient={p}&category=clinical-note",
+        "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
     ];
 
     public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct)
