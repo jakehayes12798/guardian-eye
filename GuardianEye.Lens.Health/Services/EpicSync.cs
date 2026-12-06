@@ -136,6 +136,24 @@ public static class EpicSync
     private static string Required(JsonDocument d, string name) =>
         d.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : throw new InvalidOperationException($"The response had no '{name}'.");
 
+    /// <summary>The server's own reason from an OperationOutcome (diagnostics or text), shortened; empty if there is none.</summary>
+    private static string Reason(string body)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(body);
+            if (d.RootElement.TryGetProperty("issue", out var issues) && issues.GetArrayLength() > 0)
+            {
+                var i = issues[0];
+                string? text = i.TryGetProperty("diagnostics", out var dg) ? dg.GetString()
+                    : i.TryGetProperty("details", out var de) && de.TryGetProperty("text", out var t) ? t.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(text)) return " (" + (text.Length > 200 ? text[..200] : text) + ")";
+            }
+        }
+        catch (JsonException) { }
+        return "";
+    }
+
     private static async Task<string> GetStringAsync(HttpClient http, string url, string? bearer, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
@@ -143,7 +161,8 @@ public static class EpicSync
         req.Headers.Accept.ParseAdd("application/json");
         if (bearer is not null) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
         using var res = await http.SendAsync(req, ct);
-        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)res.StatusCode}");
-        return await res.Content.ReadAsStringAsync(ct);
+        var body = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)res.StatusCode}{Reason(body)}");
+        return body;
     }
 }
