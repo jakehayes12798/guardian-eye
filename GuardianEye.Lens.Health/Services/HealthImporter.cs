@@ -33,6 +33,30 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         "MedicationAdministration", "Encounter", "Procedure", "Immunization", "DocumentReference",
     ];
 
+    /// <summary>
+    /// Raises existing medication records to the sensitive tier when their name matches the list. Only ever raises,
+    /// never lowers; each change is written to the append-only health change log.
+    /// </summary>
+    public async Task<int> ReflagMedicationsAsync()
+    {
+        var actor = AuditContext.Current;
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var rows = await db.Resources.Where(r => FhirFields.MedicationTypes.Contains(r.ResourceType) && r.Sensitivity == Sensitivity.Standard).ToListAsync();
+        var changed = 0;
+        foreach (var r in rows.Where(r => FhirFields.LooksSensitiveMedication(r.ResourceType, r.Display)))
+        {
+            r.Sensitivity = Sensitivity.Sensitive;
+            db.ChangeLog.Add(new HealthChangeLogEntry
+            {
+                Action = "reflag", Kind = "resource", RecordId = r.Id, SubjectId = r.SubjectId,
+                Before = JsonSerializer.Serialize(new { sensitivity = Sensitivity.Standard }), After = JsonSerializer.Serialize(new { sensitivity = Sensitivity.Sensitive }), Actor = actor.Actor, Origin = actor.Origin, RequestId = actor.RequestId,
+            });
+            changed++;
+        }
+        await db.SaveChangesAsync();
+        return changed;
+    }
+
     public async Task<ImportResult> ImportAsync(Guid householdId, Guid subjectId, Provider provider, string requestedSensitivity, string fileName, string? notes)
     {
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
@@ -81,7 +105,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 
             var fhirId = resource.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String && idEl.GetString() is { Length: > 0 } s ? s : "h-" + hash[..16];
             var (system, code, display) = FhirFields.Coding(resource, type);
-            var sensitivity = sensitiveHint || FhirFields.LooksSensitive(system, code) ? Sensitivity.Sensitive : Sensitivity.Standard;
+            var sensitivity = sensitiveHint || FhirFields.LooksSensitive(system, code) || FhirFields.LooksSensitiveMedication(type, display) ? Sensitivity.Sensitive : Sensitivity.Standard;
             var current = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subjectId && r.ProviderId == provider.Id && r.FhirId == fhirId && r.IsCurrent && r.ResourceType == type);
             var version = 1;
             if (current is not null)
@@ -201,7 +225,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 }
 
 /// <summary>Field extraction from FHIR R4 JSON for the indexed columns. The full resource is always kept unchanged.</summary>
-internal static class FhirFields
+public static class FhirFields
 {
     public static (string? System, string? Code, string? Display) Coding(JsonElement r, string type)
     {
@@ -258,6 +282,27 @@ internal static class FhirFields
         else if (s.Length == 7) s += "-01";
         return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d.ToUniversalTime() : null;
     }
+
+    internal static readonly string[] MedicationTypes = ["MedicationStatement", "MedicationRequest", "MedicationAdministration"];
+
+    // Generic and brand names of drugs used mainly for mental health, ADHD, sleep and addiction. A starting point to
+    // review, not a clinical classification: the match is on the medication's display text, so a drug missing here
+    // stays standard. Hydroxyzine is included because it is commonly prescribed for anxiety.
+    private static readonly string[] SensitiveMedications =
+    [
+        "citalopram", "escitalopram", "lexapro", "celexa", "sertraline", "zoloft", "fluoxetine", "prozac", "paroxetine", "paxil",
+        "fluvoxamine", "venlafaxine", "effexor", "desvenlafaxine", "pristiq", "duloxetine", "cymbalta", "bupropion", "wellbutrin",
+        "mirtazapine", "remeron", "trazodone", "vilazodone", "vortioxetine", "amitriptyline", "nortriptyline", "buspirone", "hydroxyzine",
+        "atarax", "vistaril", "amphetamine", "adderall", "dextroamphetamine", "lisdexamfetamine", "vyvanse", "methylphenidate",
+        "ritalin", "concerta", "atomoxetine", "strattera", "guanfacine", "lithium", "lamotrigine", "lamictal", "quetiapine", "seroquel",
+        "aripiprazole", "abilify", "olanzapine", "zyprexa", "risperidone", "risperdal", "ziprasidone", "lurasidone", "latuda",
+        "clozapine", "haloperidol", "alprazolam", "xanax", "lorazepam", "ativan", "clonazepam", "klonopin", "diazepam", "valium",
+        "zolpidem", "ambien", "eszopiclone", "lunesta", "naltrexone", "buprenorphine", "suboxone", "disulfiram", "acamprosate",
+    ];
+
+    public static bool LooksSensitiveMedication(string type, string? display) =>
+        MedicationTypes.Contains(type) && display is { Length: > 0 } &&
+        SensitiveMedications.Any(m => display.Contains(m, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A conservative automatic flag: ICD-10 chapter F (mental and behavioural disorders). Providers can carry a broader default.</summary>
     public static bool LooksSensitive(string? system, string? code) =>

@@ -13,13 +13,15 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 
 // Administrative commands (run on the PC; they are not MCP tools):
 //   --migrate                                   apply core and health migrations, create the import folders
+//   --reflag-medications                        raise existing psychiatric/ADHD/sleep medication records to sensitive
 //   --add-person "Name"                         add a person
 //   --link-account "<login>" --person "Name"    link a login (issuer|sub, or "local") to a person
 //   --add-guardian "Guardian" --child "Name"    record an active guardianship starting today
 static string? Arg(string[] a, string name) { var i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
 var migrate = args.Contains("--migrate");
-var admin = migrate || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
+var reflag = args.Contains("--reflag-medications");
+var admin = migrate || reflag || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
 
 // stdout is the MCP transport in server mode, so the console sink is only safe for administrative commands.
 SerilogSetup.Configure(includeConsoleSink: admin, path: LogPath);
@@ -50,6 +52,13 @@ try
             Directory.CreateDirectory(Path.Combine(documentRoot, "Pending"));
             Directory.CreateDirectory(Path.Combine(documentRoot, "Processed"));
             Console.WriteLine("Database is up to date.");
+            return;
+        }
+
+        if (reflag)
+        {
+            var n = await host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>().ReflagMedicationsAsync();
+            Console.WriteLine($"{n} medication records moved to the sensitive tier.");
             return;
         }
 

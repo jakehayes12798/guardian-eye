@@ -103,3 +103,15 @@ public class CcdaTests(DbFixture fx)
         Assert.Equal(Sensitivity.Standard, rows.Single(r => r.Code == "I10").Sensitivity);
     }
 }
+
+public class MedicationFlagTests
+{
+    [Theory]
+    [InlineData("MedicationStatement", "escitalopram (Lexapro) 5 MG tablet", true)]
+    [InlineData("MedicationRequest", "AMPHETAMINE-DEXTROAMPHETAMINE 15 MG", true)]
+    [InlineData("MedicationStatement", "melatonin 10 MG tablet", false)]
+    [InlineData("Condition", "escitalopram", false)]
+    [InlineData("MedicationStatement", null, false)]
+    public void Psychiatric_medications_are_recognised_by_name(string type, string? display, bool expected) =>
+        Assert.Equal(expected, GuardianEye.Lens.Health.Services.FhirFields.LooksSensitiveMedication(type, display));
+}
