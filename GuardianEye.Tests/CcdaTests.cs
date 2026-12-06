@@ -121,13 +121,13 @@ public class SnapshotTests
     [Fact]
     public void A_dated_document_produces_a_snapshot_list_of_what_it_called_current()
     {
-        var xml = "<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><id root=\"9.9\" extension=\"d1\"/><effectiveTime value=\"20240601120000-0400\"/><component><structuredBody>" +
+        var xml = "<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><id root=\"9.9\" extension=\"d1\"/><effectiveTime value=\"20240601120000-0400\"/><componentOf><encompassingEncounter><effectiveTime><low value=\"20240301090000-0500\"/></effectiveTime></encompassingEncounter></componentOf><component><structuredBody>" +
             "<component><section><code code=\"10160-0\"/><entry><substanceAdministration moodCode=\"EVN\"><id root=\"1.2.3\" extension=\"m1\"/><statusCode code=\"active\"/><effectiveTime xsi:type=\"IVL_TS\"><low value=\"20240101\"/></effectiveTime>" +
             "<consumable><manufacturedProduct><manufacturedMaterial><code code=\"197361\" codeSystem=\"2.16.840.1.113883.6.88\" displayName=\"Amlodipine 5 MG\"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry></section></component>" +
             "</structuredBody></component></ClinicalDocument>";
         var result = GuardianEye.Lens.Health.Services.CcdaConverter.Convert(System.Text.Encoding.UTF8.GetBytes(xml));
         var list = System.Text.Json.JsonDocument.Parse(result.Resources.Single(r => r.Type == "List").Json).RootElement;
-        Assert.Equal("2024-06-01T12:00:00-04:00", list.GetProperty("date").GetString());
+        Assert.Equal("2024-03-01T09:00:00-05:00", list.GetProperty("date").GetString());
         var med = System.Text.Json.JsonDocument.Parse(result.Resources.Single(r => r.Type == "MedicationStatement").Json).RootElement.GetProperty("id").GetString();
         Assert.Equal("MedicationStatement/" + med, list.GetProperty("entry")[0].GetProperty("item").GetProperty("reference").GetString());
     }

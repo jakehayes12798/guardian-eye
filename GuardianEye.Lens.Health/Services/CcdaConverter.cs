@@ -343,7 +343,11 @@ public static class CcdaConverter
         {
             var root = doc.Root!;
             var docId = root.Element(H + "id");
-            var date = Time((string?)root.Element(H + "effectiveTime")?.Attribute("value"));
+            // Portals stamp every export with the moment it was generated, so a per-visit document is dated by its visit
+            // (a list from that visit), while a whole-record summary has no visit and keeps the export time (a list as of now).
+            var visit = root.Element(H + "componentOf")?.Element(H + "encompassingEncounter")?.Element(H + "effectiveTime");
+            var date = Time((string?)visit?.Attribute("value") ?? (string?)visit?.Element(H + "low")?.Attribute("value")
+                ?? (string?)root.Element(H + "effectiveTime")?.Attribute("value"));
             if (date is null) return; // without a date it cannot be ranked against other snapshots
             var title = section switch { "10160-0" => "Medications", "11450-4" => "Problems", _ => "Allergies" };
             var basis = $"snapshot|{(string?)docId?.Attribute("root")}|{(string?)docId?.Attribute("extension")}|{section}";
