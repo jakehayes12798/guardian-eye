@@ -23,20 +23,28 @@ Suggested product line: **Your household. In clear view.**
 
 ## 2. Visual concept
 
-The visual system is called **Quiet Guardian**: midnight-blue foundations, confident teal, and a restrained warm amber highlight. The mark combines a protective shield silhouette with a simple eye/aperture. It represents attentive stewardship and clarity—not watching people.
+The visual system is called **Quiet Guardian**: midnight-blue foundations, confident teal, and a restrained warm amber highlight. The mark is an eye with a two-tone rim on a rounded tile. It represents attentive stewardship and clarity—not watching people.
 
 The interface should feel like a premium personal technology product: calm surfaces, crisp typography, meaningful whitespace, restrained color, and highly legible data.
 
 ## 3. Logo system
 
 ### Primary mark
-Use guardian-eye-mark.svg. The shield communicates protection; the aperture communicates awareness and clarity. The small amber glint is an optional recognition detail.
+Use guardian-eye-mark.svg: a Midnight 900 rounded tile holding an eye with a two-tone rim (Teal 300 upper lid, Teal 600 lower lid) and an Amber 500 pupil. For dark or colored surfaces where the primary tile would disappear, use guardian-eye-mark-light.svg (Cloud 100 tile, Teal 600 and Teal 500 rim, Amber 500 pupil).
+
+### Mark construction and rules
+- The upper and lower lid points are filled into the rim. They lean in opposite directions (the upper notch left, the lower notch right, a 180° rotation) so the mark suggests steady turning without pointing forward or backward, and never reads as a side glance. The inner points, which face the pupil, stay straight and symmetrical.
+- Flat solid fills only: no gradients, glow, bevels, metallic effects, outlines around the rim, or sparkle details.
+- The two-tone rim comes from a hard horizontal split at the eye's midline; do not blend it.
+- Do not add a shield or lock to the mark. Protection comes from the product's behavior and copy, not from a crest.
+- The pupil is Amber 500 in the primary mark. A Cloud 100 pupil is a reviewed alternate; it is reserved in case pupil color is later used to signal state, and is not currently used.
+- At 16 px the pupil and rim stay legible; do not shrink the pupil below its current proportion.
 
 ### Approved lockups
 - **Primary horizontal:** mark left, GuardianEye wordmark right. Use on app headers, documentation covers, and desktop splash screens.
 - **Stacked:** mark above wordmark. Use on centered onboarding and promotional layouts.
 - **Symbol only:** use for app icons, favicons, compact navigation, and avatars.
-- **Monochrome:** use guardian-eye-mark-mono.svg where color reproduction is limited or on busy backgrounds.
+- **Monochrome:** use guardian-eye-mark-mono.svg (the eye alone, in currentColor, without the tile) where color reproduction is limited or on busy backgrounds.
 
 ### Clear space and sizing
 - Maintain clear space equal to at least one-half the mark height on every side.
@@ -105,7 +113,7 @@ Use these as small identifiers (icons, chips, chart series, navigation markers),
 
 ### Color usage
 - Primary action: Teal 600 on light surfaces; Teal 300 on dark surfaces when the background supports it.
-- Amber is a highlight, not a second primary action color. Reserve it for selected states, important reminders, and brand glint.
+- Amber is a highlight, not a second primary action color. Reserve it for selected states, important reminders, and the mark's pupil.
 - Midnight is the anchor for dark mode and brand surfaces. Cloud 100 is the default light app canvas.
 - Avoid pure black, neon green, saturated red as a brand color, and large blocks of domain accent colors.
 - Validate text and controls against WCAG 2.2 AA: 4.5:1 for normal text, 3:1 for large text and meaningful UI graphics. Verify actual foreground/background pairings before shipping.
@@ -178,7 +186,7 @@ Use sentence case. Prefer medium/semibold weights for headings and 400 for body 
 
 ## 8. Iconography and imagery
 
-Use a consistent rounded-line icon family (Lucide-style) with 1.75–2 px strokes. Icons should be simple, recognizable, and paired with labels when meaning is not universal. Avoid eye icons everywhere; reserve the eye/shield motif for the product identity.
+Use a consistent rounded-line icon family (Lucide-style) with 1.75–2 px strokes. Icons should be simple, recognizable, and paired with labels when meaning is not universal. Avoid eye icons everywhere; reserve the eye motif for the product identity.
 
 Photography should feel candid, warm, and domestic—not stock-photo-perfect. Use real household contexts and consent-aware imagery. Avoid CCTV cameras, facial-recognition overlays, tactical shields, locks covering every screen, and hacker-green code.
 
@@ -258,22 +266,3 @@ This proposal includes SVG source artwork for the primary symbol, monochrome sym
 ---
 
 **Design principle:** GuardianEye should feel like a steady hand on the household's shoulder—not an eye watching over its shoulder.
-
-## 11. Refined mark exploration — inward lock
-
-The refined concept is captured in **guardian-eye-mark-refined.svg**. It retains the shield but makes the eye the central signature.
-
-### Design rationale
-- The upper eye contour resolves into a subtle downward point.
-- The lower contour answers with an upward point.
-- These opposing gestures suggest focus gathering inward around the pupil: a visual expression of “locking in” on what matters.
-- The eye contour uses muted bronze rather than bright white or saturated teal. Bronze is a fine-line garnish, not a dominant metallic effect.
-- The pupil remains quiet and restrained, with a small patina-teal center.
-- The shield uses layered midnight tones and a fine bronze perimeter.
-
-### Refinement rules
-- Keep the inward arrow geometry integrated into the eye contour; do not add detached arrow icons.
-- Avoid gradients, glow, bevels, metallic 3D effects, or tiny decorative lines in production variants.
-- At 16 px, simplify or omit the glint before sacrificing the eye silhouette.
-- The mark should read as attentive stewardship and focused protection, never as a camera lens or surveillance target.
-- Treat this as the preferred exploration pending visual review; the original mark remains available for comparison.
