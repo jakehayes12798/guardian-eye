@@ -102,7 +102,7 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
 
 var mcpServer = builder.Services
-    .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text + (mediaEnabled ? " " + MediaInstructions.Text : ""))
+    .AddMcpServer(o => { o.ServerInfo = BrandAssets.ServerInfo(options.PublicUrl); o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text + (mediaEnabled ? " " + MediaInstructions.Text : ""); })
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
     .WithTools<HealthTools>()
@@ -152,6 +152,16 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
+// Brand assets: public and static, so browsers and connector lists can show the mark.
+var brandCache = "public, max-age=86400";
+IResult Asset(string file, string mime) => Results.Bytes(BrandAssets.Bytes(file), mime, null, false, null, null);
+app.MapGet("/", () => Results.Content(BrandAssets.LandingPage, "text/html; charset=utf-8")).AllowAnonymous();
+foreach (var (route, file, mime) in new[]
+{
+    ("/favicon.svg", "icon.svg", "image/svg+xml"), ("/favicon.ico", "favicon.ico", "image/x-icon"),
+    ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png"), ("/icon-512.png", "icon-512.png", "image/png"),
+})
+    app.MapGet(route, (HttpContext c) => { c.Response.Headers.CacheControl = brandCache; return Asset(file, mime); }).AllowAnonymous();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
 
