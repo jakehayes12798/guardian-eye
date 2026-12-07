@@ -99,6 +99,19 @@ See the [ADR index](docs/adr/README.md) for each decision and whether it is acce
 6. Persist Bills and Finance data; add Pets and other domain Lenses.
 7. Automate backup/restore, health checks, and eventual mini-PC migration.
 
+## Vendor integration notes
+
+### Aisle Planner (wedding planning) — blocked
+
+No public or private API, and no OAuth path for couple/client accounts. Zapier is their
+only supported integration, and it exposes exactly three coarse, event-level triggers
+("New Lead," "Project," "Payment Paid") — nothing for budget, vendor, invoice, timeline,
+or checklist/task data, confirmed against their current [Zapier
+listing](https://zapier.com/apps/aisle-planner/integrations). Their support team
+confirmed richer API access is on their long-term roadmap but gave no timeline. No
+Wedding/Events Lens work is planned until they expose something queryable; revisit
+periodically.
+
 ## Security and availability boundaries
 
 Only the authenticated MCP HTTPS endpoint should be remotely reachable. PostgreSQL,

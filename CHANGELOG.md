@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- Documented Aisle Planner's integration limits in the README's new "Vendor integration
+  notes" section, after an email exchange with their support team: no public/private API
+  and no OAuth for couple/client accounts; their only supported integration (Zapier)
+  exposes exactly three coarse triggers (new lead, new project, payment paid) and nothing
+  for budget, vendor, invoice, timeline, or checklist/task data. A Wedding/Events Lens is
+  blocked on their API roadmap, which they gave no timeline for.
+
 ### Changed
 - Renamed the product and repo from Guardian Gaze to **GuardianEye**, and restructured the
   single-project Bills scraper into a multi-project layout that matches the architecture
