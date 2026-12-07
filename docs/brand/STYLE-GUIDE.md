@@ -258,3 +258,22 @@ This proposal includes SVG source artwork for the primary symbol, monochrome sym
 ---
 
 **Design principle:** GuardianEye should feel like a steady hand on the household's shoulder—not an eye watching over its shoulder.
+
+## 11. Refined mark exploration — inward lock
+
+The refined concept is captured in **guardian-eye-mark-refined.svg**. It retains the shield but makes the eye the central signature.
+
+### Design rationale
+- The upper eye contour resolves into a subtle downward point.
+- The lower contour answers with an upward point.
+- These opposing gestures suggest focus gathering inward around the pupil: a visual expression of “locking in” on what matters.
+- The eye contour uses muted bronze rather than bright white or saturated teal. Bronze is a fine-line garnish, not a dominant metallic effect.
+- The pupil remains quiet and restrained, with a small patina-teal center.
+- The shield uses layered midnight tones and a fine bronze perimeter.
+
+### Refinement rules
+- Keep the inward arrow geometry integrated into the eye contour; do not add detached arrow icons.
+- Avoid gradients, glow, bevels, metallic 3D effects, or tiny decorative lines in production variants.
+- At 16 px, simplify or omit the glint before sacrificing the eye silhouette.
+- The mark should read as attentive stewardship and focused protection, never as a camera lens or surveillance target.
+- Treat this as the preferred exploration pending visual review; the original mark remains available for comparison.
