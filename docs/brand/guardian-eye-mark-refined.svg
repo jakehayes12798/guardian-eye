@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">GuardianEye refined mark</title>
+  <desc id="desc">A quiet, premium shield containing an eye whose upper and lower contours form opposing inward arrows.</desc>
+  <defs>
+    <linearGradient id="shield" x1="22" y1="12" x2="106" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#263B50"/><stop offset="1" stop-color="#101C2C"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="26" y1="22" x2="99" y2="106" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B79A72"/><stop offset=".52" stop-color="#806747"/><stop offset="1" stop-color="#C1A47A"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 7 108 23v35c0 28-17 48-44 63C37 106 20 86 20 58V23L64 7Z" fill="url(#shield)"/>
+  <path d="M64 13 102 27v31c0 24-14 42-38 55C40 100 26 82 26 58V27l38-14Z" fill="none" stroke="url(#metal)" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M34 64C43 54 52 49 61 49L64 55 67 49C76 49 85 54 94 64" fill="none" stroke="#B79A72" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34 64C43 74 52 79 61 79L64 73 67 79C76 79 85 74 94 64" fill="none" stroke="#B79A72" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="64" cy="64" r="9.5" fill="#0D1927" stroke="#2C8E91" stroke-width="2.6"/>
+  <circle cx="64" cy="64" r="4.1" fill="#68C5BC"/>
+  <path d="M91 35l2.2 4.8L98 42l-4.8 2.2L91 49l-2.2-4.8L84 42l4.8-2.2L91 35Z" fill="#C5A477"/>
+</svg>
