@@ -121,11 +121,12 @@ public class HealthTools(
     [McpServerTool(Name = "get_current_health_list", ReadOnly = true), Description("Use this for what a person has NOW, as opposed to ever: kind is 'medications', 'problems' (conditions) or 'allergies'. It returns the list from each provider's most recent document, with the date that list was current. search_health_records returns everything ever recorded, including stopped medications and resolved conditions, so use this tool, not search, to answer 'what am I on?' or 'what are my current conditions?'. Report the as-of date, because a list is only as current as the last import. Only records the signed-in person may see are returned.")]
     public async Task<string> GetCurrentHealthList(string kind, string? person = null)
     {
-        var (type, loinc) = kind.Trim().ToLowerInvariant() switch
+        // Medication lists from documents point at MedicationStatement records; lists built from a live feed point at MedicationRequest.
+        var (types, loinc) = kind.Trim().ToLowerInvariant() switch
         {
-            "medications" or "medication" => ("MedicationStatement", "10160-0"),
-            "problems" or "conditions" => ("Condition", "11450-4"),
-            "allergies" => ("AllergyIntolerance", "48765-2"),
+            "medications" or "medication" => (new[] { "MedicationStatement", "MedicationRequest" }, "10160-0"),
+            "problems" or "conditions" => (new[] { "Condition" }, "11450-4"),
+            "allergies" => (new[] { "AllergyIntolerance" }, "48765-2"),
             _ => throw new ArgumentException("kind must be medications, problems or allergies."),
         };
         var (subject, caller) = await access.ResolveAsync(person, "get_current_health_list");
@@ -142,11 +143,12 @@ public class HealthTools(
                 using var doc = JsonDocument.Parse(l.Resource);
                 if (!doc.RootElement.TryGetProperty("entry", out var entries)) continue;
                 foreach (var e in entries.EnumerateArray())
-                    if (e.TryGetProperty("item", out var item) && item.TryGetProperty("reference", out var rf) && rf.GetString() is { } s && s.StartsWith(type + "/"))
-                        ids.Add(s[(type.Length + 1)..]);
+                    if (e.TryGetProperty("item", out var item) && item.TryGetProperty("reference", out var rf) && rf.GetString() is { } s
+                        && types.FirstOrDefault(t => s.StartsWith(t + "/")) is { } t)
+                        ids.Add(s[(t.Length + 1)..]);
             }
             var rows = await db.Resources.AsNoTracking()
-                .Where(r => r.SubjectId == subject.Id && r.ProviderId == byProvider.Key && r.IsCurrent && r.ResourceType == type && ids.Contains(r.FhirId))
+                .Where(r => r.SubjectId == subject.Id && r.ProviderId == byProvider.Key && r.IsCurrent && types.Contains(r.ResourceType) && ids.Contains(r.FhirId))
                 .ToListAsync();
             var visible = rows.Where(r => Allowed(subject.Reach, r.Sensitivity)).OrderBy(r => r.Display).ToList();
             results.Add(new
@@ -159,7 +161,7 @@ public class HealthTools(
             });
         }
         await access.LogReadAsync(caller, subject.Id, "get_current_health_list", results.Count);
-        return Ser(new { person = subject.Name, kind = type, note = results.Count == 0 ? "No current list has been imported for this person." : "Each provider's list is from its most recent imported document; items not on it were stopped, resolved or never listed.", sources = results });
+        return Ser(new { person = subject.Name, kind = types[0], note = results.Count == 0 ? "No current list has been imported for this person." : "Each provider's list is from its most recent imported document; items not on it were stopped, resolved or never listed.", sources = results });
     }
 
     [McpServerTool(Name = "list_health_shares", ReadOnly = true), Description("Shows who the signed-in person shares their health records with, who shares with them, and any guardian relationships, with each share's id so it can be revoked.")]

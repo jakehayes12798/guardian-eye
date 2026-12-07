@@ -75,7 +75,14 @@ try
             foreach (var note in fetched.Notes) Console.WriteLine("Note: " + note);
             var byType = fetched.Resources.GroupBy(r => r.GetProperty("resourceType").GetString()).OrderByDescending(g => g.Count()).Select(g => $"{g.Key}: {g.Count()}");
             Console.WriteLine($"Fetched {fetched.Resources.Count} resources ({string.Join(", ", byType)}).");
-            if (dryRun) { Console.WriteLine("Dry run: nothing was stored."); return; }
+            if (dryRun)
+            {
+                // Sandbox samples are made-up patients, so saving one to a local file for inspection is safe; a real endpoint never is.
+                if (isSandbox && Arg(args, "--save-sample") is { } samplePath)
+                { await File.WriteAllTextAsync(samplePath, GuardianEye.Lens.Health.Services.EpicSync.ToBundle(fetched.Resources)); Console.WriteLine("Saved the sandbox sample to " + samplePath); }
+                Console.WriteLine("Dry run: nothing was stored.");
+                return;
+            }
 
             await using var core = await coreFactory.CreateDbContextAsync();
             var personName = Arg(args, "--person") ?? throw new ArgumentException("--person \"Name\" is required.");

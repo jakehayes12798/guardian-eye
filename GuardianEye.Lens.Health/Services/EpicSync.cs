@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace GuardianEye.Lens.Health.Services;
 
@@ -122,7 +124,49 @@ public static class EpicSync
         // Dedupe identical resources returned by overlapping searches (for example both Condition categories).
         var seen = new HashSet<string>();
         var unique = resources.Where(r => seen.Add(r.GetRawText())).ToList();
-        return new EpicFetch(unique, notes);
+        return new EpicFetch(WithCurrentLists(unique, notes, DateTimeOffset.UtcNow), notes);
+    }
+
+    /// <summary>
+    /// Turns Epic's lists into the dated snapshots the current-list tool reads. Epic's problem and allergy lists are already
+    /// current; they only lack a date, so they get the time of this fetch and the standard section code. Epic has no current
+    /// medication list (only retired per-encounter ones), so one is built from the active MedicationRequests, but only when
+    /// that search succeeded, since an empty list built from a failed search would claim the person takes nothing.
+    /// </summary>
+    public static List<JsonElement> WithCurrentLists(IReadOnlyList<JsonElement> resources, IReadOnlyList<string> notes, DateTimeOffset now)
+    {
+        var date = now.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        var result = new List<JsonElement>();
+        foreach (var r in resources)
+        {
+            if (r.GetProperty("resourceType").GetString() != "List") { result.Add(r); continue; }
+            var epicCode = r.TryGetProperty("code", out var c) && c.TryGetProperty("coding", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0
+                && cs[0].TryGetProperty("code", out var cc) ? cc.GetString() : null;
+            var current = r.TryGetProperty("status", out var st) && st.GetString() == "current";
+            var loinc = epicCode switch { "problems" => ("11450-4", "Problem list"), "allergies" => ("48765-2", "Allergy list"), _ => default };
+            if (!current || loinc.Item1 is null) continue; // retired per-encounter and other lists are dropped
+            var node = JsonNode.Parse(r.GetRawText())!.AsObject();
+            node["code"] = new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://loinc.org", ["code"] = loinc.Item1, ["display"] = loinc.Item2 }) };
+            node["date"] = date;
+            result.Add(JsonDocument.Parse(node.ToJsonString()).RootElement.Clone());
+        }
+
+        if (!notes.Any(n => n.StartsWith("MedicationRequest")))
+        {
+            var entries = new JsonArray();
+            foreach (var r in resources.Where(r => r.GetProperty("resourceType").GetString() == "MedicationRequest"
+                && r.TryGetProperty("status", out var s) && s.GetString() == "active" && r.TryGetProperty("id", out _)))
+                entries.Add(new JsonObject { ["item"] = new JsonObject { ["reference"] = "MedicationRequest/" + r.GetProperty("id").GetString() } });
+            var list = new JsonObject
+            {
+                ["resourceType"] = "List", ["id"] = "epic-current-medications", ["status"] = "current", ["mode"] = "snapshot", ["title"] = "Current medications",
+                ["code"] = new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://loinc.org", ["code"] = "10160-0", ["display"] = "Medications" }) },
+                ["date"] = date,
+            };
+            if (entries.Count > 0) list["entry"] = entries; else list["emptyReason"] = new JsonObject { ["text"] = "No active medication orders" };
+            result.Add(JsonDocument.Parse(list.ToJsonString()).RootElement.Clone());
+        }
+        return result;
     }
 
     /// <summary>A FHIR collection Bundle of the fetched resources, in the form the file importer already reads.</summary>
