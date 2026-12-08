@@ -152,21 +152,53 @@ public static class EpicSync
         }
 
         if (!notes.Any(n => n.StartsWith("MedicationRequest")))
-        {
-            var entries = new JsonArray();
-            foreach (var r in resources.Where(r => r.GetProperty("resourceType").GetString() == "MedicationRequest"
-                && r.TryGetProperty("status", out var s) && s.GetString() == "active" && r.TryGetProperty("id", out _)))
-                entries.Add(new JsonObject { ["item"] = new JsonObject { ["reference"] = "MedicationRequest/" + r.GetProperty("id").GetString() } });
-            var list = new JsonObject
-            {
-                ["resourceType"] = "List", ["id"] = "epic-current-medications", ["status"] = "current", ["mode"] = "snapshot", ["title"] = "Current medications",
-                ["code"] = new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://loinc.org", ["code"] = "10160-0", ["display"] = "Medications" }) },
-                ["date"] = date,
-            };
-            if (entries.Count > 0) list["entry"] = entries; else list["emptyReason"] = new JsonObject { ["text"] = "No active medication orders" };
-            result.Add(JsonDocument.Parse(list.ToJsonString()).RootElement.Clone());
-        }
+            result.Add(SnapshotList("epic-current-medications", "Current medications", "10160-0", "Medications", "MedicationRequest",
+                resources.Where(r => Is(r, "MedicationRequest") && StatusIs(r, "status", "active")), "No active medication orders", date));
+
+        // Apps limited to the USCDI set cannot read Epic's List resource. When a list is missing, build it from the resources
+        // behind it, but only if that search succeeded (an empty list from a failed search would claim the person has none).
+        bool Have(string loinc) => result.Any(r => Is(r, "List") && r.TryGetProperty("code", out var c) && c.GetRawText().Contains(loinc));
+        if (!Have("11450-4") && !notes.Any(n => n.StartsWith("Condition?category=problem-list-item")))
+            result.Add(SnapshotList("epic-current-problems", "Problem list", "11450-4", "Problem list", "Condition",
+                resources.Where(r => Is(r, "Condition") && HasCategory(r, "problem-list-item") && !IsInactive(r)), "No active problems", date));
+        if (!Have("48765-2") && !notes.Any(n => n.StartsWith("AllergyIntolerance")))
+            result.Add(SnapshotList("epic-current-allergies", "Allergy list", "48765-2", "Allergy list", "AllergyIntolerance",
+                resources.Where(r => Is(r, "AllergyIntolerance") && !IsInactive(r)), "No known active allergies recorded", date));
         return result;
+    }
+
+    private static bool Is(JsonElement r, string type) => r.TryGetProperty("resourceType", out var t) && t.GetString() == type;
+
+    private static bool StatusIs(JsonElement r, string property, string value) => r.TryGetProperty(property, out var s) && s.GetString() == value;
+
+    private static bool HasCategory(JsonElement r, string code) =>
+        r.TryGetProperty("category", out var cats) && cats.ValueKind == JsonValueKind.Array
+        && cats.EnumerateArray().Any(c => c.TryGetProperty("coding", out var cs) && cs.ValueKind == JsonValueKind.Array
+            && cs.EnumerateArray().Any(x => x.TryGetProperty("code", out var v) && v.GetString() == code));
+
+    /// <summary>True for a Condition or allergy that is resolved, inactive, remission or entered in error; a missing status counts as active.</summary>
+    private static bool IsInactive(JsonElement r)
+    {
+        if (r.TryGetProperty("verificationStatus", out var v) && v.TryGetProperty("coding", out var vc) && vc.ValueKind == JsonValueKind.Array
+            && vc.EnumerateArray().Any(x => x.TryGetProperty("code", out var c) && c.GetString() is "entered-in-error" or "refuted")) return true;
+        if (r.TryGetProperty("clinicalStatus", out var s) && s.TryGetProperty("coding", out var sc) && sc.ValueKind == JsonValueKind.Array)
+            return sc.EnumerateArray().Any(x => x.TryGetProperty("code", out var c) && c.GetString() is "inactive" or "resolved" or "remission");
+        return false;
+    }
+
+    private static JsonElement SnapshotList(string id, string title, string loinc, string display, string refType, IEnumerable<JsonElement> items, string emptyText, string date)
+    {
+        var entries = new JsonArray();
+        foreach (var r in items.Where(r => r.TryGetProperty("id", out _)))
+            entries.Add(new JsonObject { ["item"] = new JsonObject { ["reference"] = refType + "/" + r.GetProperty("id").GetString() } });
+        var list = new JsonObject
+        {
+            ["resourceType"] = "List", ["id"] = id, ["status"] = "current", ["mode"] = "snapshot", ["title"] = title,
+            ["code"] = new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://loinc.org", ["code"] = loinc, ["display"] = display }) },
+            ["date"] = date,
+        };
+        if (entries.Count > 0) list["entry"] = entries; else list["emptyReason"] = new JsonObject { ["text"] = emptyText };
+        return JsonDocument.Parse(list.ToJsonString()).RootElement.Clone();
     }
 
     /// <summary>A FHIR collection Bundle of the fetched resources, in the form the file importer already reads.</summary>
