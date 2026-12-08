@@ -92,8 +92,8 @@ try
         if (epicConnect || epicSyncAll)
         {
             // Two runs at once would race on the rotating refresh token, so only one may run.
-            using var gate = new Mutex(false, "Global\\GuardianEye.EpicSync");
-            if (!gate.WaitOne(0)) throw new InvalidOperationException("Another Epic sync is already running.");
+            using var gate = await new GuardianEye.Lens.Health.Services.EpicSyncGate().TryEnterAsync(TimeSpan.Zero)
+                ?? throw new InvalidOperationException("Another Epic sync is already running.");
             var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:ClientId' in user secrets.");
             var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
             var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens).");

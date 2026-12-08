@@ -138,7 +138,7 @@ public class EpicWebSignInTests(DbFixture fx)
 
     private sealed record Setup(EpicWebSignIn Web, EpicSignInStore Store, MemoryStore Tokens, Epic Server, List<string?> SecretReads);
 
-    private Setup Make(Func<Dictionary<string, string>, HttpResponseMessage>? token = null, string? systemSecretId = "system-secret-id", bool configured = true)
+    private Setup Make(Func<Dictionary<string, string>, HttpResponseMessage>? token = null, string? systemSecretId = "system-secret-id", bool configured = true, EpicSyncGate? gate = null)
     {
         var options = new EpicWebOptions
         {
@@ -152,7 +152,7 @@ public class EpicWebSignInTests(DbFixture fx)
         var reads = new List<string?>();
         var connector = new EpicConnector(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<HealthImporter>(), fx.DocumentRoot, tokens);
         var web = new EpicWebSignIn(options, store, fx.Get<AccessService>(), fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), connector, http,
-            (id, _) => { reads.Add(id); return Task.FromResult<string?>("the-client-secret"); }, new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N")));
+            (id, _) => { reads.Add(id); return Task.FromResult<string?>("the-client-secret"); }, gate ?? new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N")));
         return new Setup(web, store, tokens, server, reads);
     }
 
@@ -468,5 +468,27 @@ public class EpicWebSignInTests(DbFixture fx)
         await Task.Delay(100);
         using var again = await gate.TryEnterAsync(TimeSpan.FromSeconds(2));
         Assert.NotNull(again);
+    }
+
+    private sealed class DeniedGate : EpicSyncGate
+    {
+        public override Task<IDisposable?> TryEnterAsync(TimeSpan wait) => throw new UnauthorizedAccessException("access to the mutex is denied");
+    }
+
+    [DbFact]
+    public async Task A_sync_lock_that_cannot_be_opened_is_a_failed_page_not_an_error()
+    {
+        var (me, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make(gate: new DeniedGate());
+        string state;
+        using (DbFixture.As(login)) state = Query((await s.Web.StartAsync("me", provider.Name, Base)).Url)["state"];
+
+        var result = await s.Web.CompleteAsync(state, "c", null);
+
+        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.DoesNotContain("denied", result.Message);
+        await using var db = fx.Health();
+        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == me));
     }
 }

@@ -110,9 +110,9 @@ public sealed class EpicSignInStore(TimeProvider? clock = null, int capacity = 5
 /// The same machine-wide lock <c>--epic-connect</c> and <c>--epic-sync-all</c> take, because two runs at once would race on a
 /// rotating refresh token. A Windows mutex belongs to one thread, so a dedicated thread holds it until released.
 /// </summary>
-public sealed class EpicSyncGate(string name = "Global\\GuardianEye.EpicSync")
+public class EpicSyncGate(string name = "Global\\GuardianEye.EpicSync")
 {
-    public async Task<IDisposable?> TryEnterAsync(TimeSpan wait)
+    public virtual async Task<IDisposable?> TryEnterAsync(TimeSpan wait)
     {
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new ManualResetEventSlim(false);
@@ -122,7 +122,7 @@ public sealed class EpicSyncGate(string name = "Global\\GuardianEye.EpicSync")
             var held = false;
             try
             {
-                mutex = new Mutex(false, name);
+                mutex = Open(name);
                 try { held = mutex.WaitOne(wait); } catch (AbandonedMutexException) { held = true; }
                 entered.TrySetResult(held);
                 if (held) release.Wait();
@@ -136,6 +136,20 @@ public sealed class EpicSyncGate(string name = "Global\\GuardianEye.EpicSync")
         }) { IsBackground = true };
         thread.Start();
         return await entered.Task ? new Releaser(release) : null;
+    }
+
+    /// <summary>
+    /// The gateway (a virtual service account) and the scheduled refresh (the signed-in user) must open the same mutex, and a mutex's default
+    /// security lets only its creator's identity in, so it is created with full control for authenticated local users (opening an existing mutex asks for it) (a home PC; the lock holds no data).
+    /// </summary>
+    private static Mutex Open(string name)
+    {
+        if (!OperatingSystem.IsWindows()) return new Mutex(false, name);
+        var security = new System.Security.AccessControl.MutexSecurity();
+        security.AddAccessRule(new System.Security.AccessControl.MutexAccessRule(
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.AuthenticatedUserSid, null),
+            System.Security.AccessControl.MutexRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+        return System.Threading.MutexAcl.Create(false, name, out _, security);
     }
 
     private sealed class Releaser(ManualResetEventSlim release) : IDisposable
@@ -245,7 +259,14 @@ public sealed class EpicWebSignIn(EpicWebOptions options, EpicSignInStore store,
         }
 
         // Two runs at once would race on a rotating refresh token.
-        using var held = await gate.TryEnterAsync(TimeSpan.FromSeconds(30));
+        IDisposable? held;
+        try { held = await gate.TryEnterAsync(TimeSpan.FromSeconds(30)); }
+        catch (Exception ex)
+        {
+            Log.Warning("Epic web sign-in could not take the sync lock: {Reason}", ex.Message);
+            held = null;
+        }
+        using var _ = held;
         if (held is null)
         {
             Log.Warning("Epic web sign-in found another Epic sync running");
