@@ -1,14 +1,12 @@
 # Changelog
 
-Entries are grouped by the date a change reached `main`, newest first. Anything not yet released sits under **Unreleased**.
+Newest first. Changes merged since the last release sit under **Unreleased**; each dated section below is a past release. Sections before the first tagged release are grouped by the date their changes reached `main`.
 
 **Releases:** the project uses calendar versions (`vYYYY.MM.DD`). A release is cut weekly (Monday) when `main` has changes, or sooner after a roadmap milestone closes: rename **Unreleased** to the version and date, add a fresh empty **Unreleased**, tag the commit, and publish a GitHub Release with that section as its notes. Add each entry in the pull request that makes the change.
 
 Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lenses, the gateway, backups) lives in the git history and the ADRs rather than here.
 
 ## Unreleased
-
-## 2026-12-08
 
 ### Added
 - Tests (#26): `MemberIsolationTests` prove through the health tools that a member with no grant is refused by every tool that names another person, never sees them in their own views, cannot import for or share another person's records, cannot revoke a grant that is not theirs, and that an unlinked login sees nobody.
