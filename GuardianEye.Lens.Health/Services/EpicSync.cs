@@ -18,7 +18,13 @@ public static class Pkce
 /// <summary>A clinical document (C-CDA XML) downloaded from a DocumentReference's Binary link.</summary>
 public sealed record EpicDocument(string Id, byte[] Bytes);
 
-public sealed record EpicFetch(IReadOnlyList<JsonElement> Resources, IReadOnlyList<string> Notes, IReadOnlyList<EpicDocument>? Documents = null);
+/// <param name="SearchesRun">How many record searches were made (document downloads are not counted).</param>
+/// <param name="SearchesFailed">How many of those searches failed. A search that succeeded with nothing in it is not a failure.</param>
+public sealed record EpicFetch(IReadOnlyList<JsonElement> Resources, IReadOnlyList<string> Notes, IReadOnlyList<EpicDocument>? Documents = null, int SearchesRun = 0, int SearchesFailed = 0)
+{
+    /// <summary>True when every search failed, so nothing is known about the record (an empty record that was read fine is not this).</summary>
+    public bool WhollyFailed => SearchesRun > 0 && SearchesFailed == SearchesRun;
+}
 
 /// <summary>
 /// Reads a patient's own record from an Epic FHIR R4 endpoint using the SMART standalone launch with PKCE (a public
@@ -158,6 +164,7 @@ public static class EpicSync
         // --== Fetch, read-only ==-- //
         var resources = new List<JsonElement>();
         var notes = new List<string>();
+        var failedSearches = 0;
         foreach (var search in Searches)
         {
             var next = $"{fhirBase}/{search.Replace("{p}", Uri.EscapeDataString(patient))}";
@@ -165,7 +172,7 @@ public static class EpicSync
             {
                 string body;
                 try { body = await GetStringAsync(http, next, access, ct); }
-                catch (HttpRequestException ex) { notes.Add($"{search.Replace("patient={p}&", "").Replace("?patient={p}", "")}: {ex.Message}"); break; }
+                catch (HttpRequestException ex) { notes.Add($"{search.Replace("patient={p}&", "").Replace("?patient={p}", "")}: {ex.Message}"); failedSearches++; break; }
                 using var doc = JsonDocument.Parse(body);
                 if (doc.RootElement.TryGetProperty("entry", out var entries))
                     foreach (var entry in entries.EnumerateArray())
@@ -183,7 +190,7 @@ public static class EpicSync
         var seen = new HashSet<string>();
         var unique = resources.Where(r => seen.Add(r.GetRawText())).ToList();
         var documents = await DownloadDocumentsAsync(http, fhirBase, origin, access, unique, notes, ct);
-        return new EpicFetch(WithCurrentLists(unique, notes, DateTimeOffset.UtcNow), notes, documents);
+        return new EpicFetch(WithCurrentLists(unique, notes, DateTimeOffset.UtcNow), notes, documents, Searches.Length, failedSearches);
     }
 
     /// <summary>

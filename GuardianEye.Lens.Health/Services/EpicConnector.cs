@@ -44,13 +44,20 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
     public async Task<EpicImportSummary> ConnectAsync(HttpClient http, string fhirBase, string clientId, string? clientSecret, int port, Action<string> say,
         Guid householdId, Guid subjectId, Provider provider, CancellationToken ct)
     {
+        var tokens = await EpicSync.SignInAsync(http, fhirBase.TrimEnd('/'), clientId, port, say, ct, offlineAccess: true, clientSecret);
+        return await CompleteConnectionAsync(http, fhirBase, tokens, householdId, subjectId, provider, ct);
+    }
+
+    /// <summary>Everything after the sign-in: save the token and connection first (so a failed fetch never loses a sign-in), then fetch and import.</summary>
+    public async Task<EpicImportSummary> CompleteConnectionAsync(HttpClient http, string fhirBase, EpicSync.EpicTokens tokens,
+        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct)
+    {
         fhirBase = fhirBase.TrimEnd('/');
-        var tokens = await EpicSync.SignInAsync(http, fhirBase, clientId, port, say, ct, offlineAccess: true, clientSecret);
         var patient = tokens.Patient ?? throw new InvalidOperationException("The response had no 'patient'.");
         var refresh = tokens.Refresh ?? throw new InvalidOperationException(
             "Epic issued no refresh token, so this record cannot be refreshed without signing in. The health system may not allow persistent access to personal apps.");
 
-        // Save the token and the connection before fetching, so a failed fetch never loses a sign-in.
+        Guid connectionId;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
         {
             var existing = await db.EpicConnections.FirstOrDefaultAsync(c => c.SubjectId == subjectId && c.ProviderId == provider.Id, ct);
@@ -59,24 +66,36 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
                 var id = Guid.NewGuid();
                 var secretId = await store.CreateAsync($"Epic:RefreshToken:{id:N}", refresh, ct);
                 db.EpicConnections.Add(new EpicConnection { Id = id, HouseholdId = householdId, SubjectId = subjectId, ProviderId = provider.Id, FhirBase = fhirBase, PatientFhirId = patient, RefreshTokenSecretId = secretId });
+                connectionId = id;
             }
             else
             {
                 await store.WriteAsync(existing.RefreshTokenSecretId, refresh, ct);
                 existing.FhirBase = fhirBase; existing.PatientFhirId = patient; existing.Status = EpicConnection.Active; existing.LastError = null;
+                connectionId = existing.Id;
             }
             await db.SaveChangesAsync(ct);
         }
 
-        var fetched = await EpicSync.FetchAsync(http, fhirBase, tokens.Access, patient, ct);
-        var summary = await ImportAsync(householdId, subjectId, provider, fetched);
-        await using (var db = await healthFactory.CreateDbContextAsync(ct))
+        async Task Record(string? error, bool synced)
         {
-            var conn = await db.EpicConnections.FirstAsync(c => c.SubjectId == subjectId && c.ProviderId == provider.Id, ct);
-            conn.LastSyncedAt = DateTimeOffset.UtcNow;
+            await using var db = await healthFactory.CreateDbContextAsync(ct);
+            var row = await db.EpicConnections.FirstAsync(c => c.Id == connectionId, ct);
+            row.LastError = Clip(error);
+            if (synced) row.LastSyncedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
         }
-        return summary;
+
+        var fetched = await EpicSync.FetchAsync(http, fhirBase, tokens.Access, patient, ct);
+        if (fetched.WhollyFailed)
+        {
+            var why = "Nothing could be read from Epic: " + Summarize(fetched.Notes);
+            await Record(why, synced: false);
+            throw new InvalidOperationException(why + " The connection is saved; run --epic-sync-all to try again.");
+        }
+        var summary = await ImportAsync(householdId, subjectId, provider, fetched);
+        await Record(fetched.Notes.Count > 0 ? "Partial sync: " + Summarize(fetched.Notes) : null, synced: true);
+        return summary with { Warnings = [.. summary.Warnings, .. fetched.Notes.Select(n => "Epic: " + n)] };
     }
 
     /// <summary>Refreshes every connection that is still active. A failure on one never stops the others; each is recorded on its own row.</summary>
@@ -91,6 +110,8 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
             results.Add(await SyncOneAsync(http, id, clientId, clientSecret, ct));
         return results;
     }
+
+    private static string? Clip(string? error) => error is null ? null : error.Length > MaxErrorLength ? error[..MaxErrorLength] : error;
 
     private static string Summarize(IReadOnlyList<string> notes) =>
         string.Join("; ", notes.Take(3)) + (notes.Count > 3 ? $" (+{notes.Count - 3} more)" : "");
@@ -113,7 +134,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
             await using var db = await healthFactory.CreateDbContextAsync(ct);
             var row = await db.EpicConnections.FirstAsync(c => c.Id == id, ct);
             row.Status = status;
-            row.LastError = error is null ? null : error.Length > MaxErrorLength ? error[..MaxErrorLength] : error;
+            row.LastError = Clip(error);
             if (synced) row.LastSyncedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
         }
@@ -136,8 +157,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
             var fetched = await EpicSync.FetchAsync(http, conn.FhirBase, tokens.Access, tokens.Patient ?? conn.PatientFhirId, ct);
             // Failed searches are noted, not thrown. If nothing at all could be read, this was not a refresh (and importing would
             // only add empty current lists), so report it as a failure; if only some searches failed, import and keep the notes.
-            var readNothing = !fetched.Resources.Any(r => r.GetProperty("resourceType").GetString() != "List");
-            if (fetched.Notes.Count > 0 && readNothing) throw new InvalidOperationException("Nothing could be read from Epic: " + Summarize(fetched.Notes));
+            if (fetched.WhollyFailed) throw new InvalidOperationException("Nothing could be read from Epic: " + Summarize(fetched.Notes));
             var summary = await ImportAsync(conn.HouseholdId, conn.SubjectId, provider, fetched);
             var partial = fetched.Notes.Count > 0 ? "Partial sync: " + Summarize(fetched.Notes) : null;
             await Record(EpicConnection.Active, partial, synced: true);

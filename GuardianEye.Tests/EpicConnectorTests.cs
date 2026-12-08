@@ -261,4 +261,78 @@ public class EpicConnectorTests(DbFixture fx)
         await using var db = fx.Health();
         Assert.True(await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "MedicationRequest"));
     }
+
+    private static bool IsFhirSearch(Uri u) => u.AbsolutePath.Contains("/api/FHIR/R4/") && !u.AbsolutePath.EndsWith("smart-configuration");
+
+    [DbFact]
+    public async Task Forbidden_list_searches_do_not_make_a_fetch_that_read_everything_else_a_failure()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (conn, person) = await Connection(store, "l");
+        // Every permitted search succeeds with nothing in it; only the optional List search is forbidden.
+        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "l2"),
+            u => u.AbsolutePath.EndsWith("/List") ? Json("{}", HttpStatusCode.Forbidden)
+               : IsFhirSearch(u) ? Json("{\"resourceType\":\"Bundle\",\"entry\":[]}") : null);
+
+        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+
+        Assert.True(r.Succeeded, r.Message);
+        Assert.NotNull((await Reload(conn.Id)).LastSyncedAt);
+        await using var db = fx.Health();
+        Assert.True(await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "List"), "the empty current lists are imported");
+    }
+
+    private static EpicSync.EpicTokens Tokens(string access, string? refresh) =>
+        new(access, refresh, "pat1", JsonDocument.Parse("{}").RootElement.Clone());
+
+    private async Task<(Guid Person, Provider Provider)> PersonAndProvider()
+    {
+        var person = fx.NewPerson();
+        await using var db = fx.Health();
+        var provider = new Provider { HouseholdId = fx.HouseholdId, Name = "Epic-" + Guid.NewGuid().ToString("N")[..8], DefaultSensitivity = Sensitivity.Standard };
+        db.Providers.Add(provider);
+        await db.SaveChangesAsync();
+        return (person.Id, provider);
+    }
+
+    [DbFact]
+    public async Task Connecting_saves_the_connection_and_token_even_when_the_first_fetch_wholly_fails_and_does_not_mark_it_synced()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (person, provider) = await PersonAndProvider();
+        var epic = new Epic(_ => Granted("x", "y"), u => IsFhirSearch(u) ? Json("{}", HttpStatusCode.ServiceUnavailable) : null);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Connector(store).CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("a", "first-refresh"), fx.HouseholdId, person, provider, default));
+
+        Assert.Contains("Nothing could be read", ex.Message);
+        await using var check = fx.Health();
+        var row = await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person);
+        Assert.Equal(EpicConnection.Active, row.Status);
+        Assert.Null(row.LastSyncedAt);
+        Assert.Contains("Nothing could be read", row.LastError);
+        Assert.Equal("first-refresh", store.Values[row.RefreshTokenSecretId]);
+    }
+
+    [DbFact]
+    public async Task Connecting_with_a_good_fetch_marks_it_synced_and_a_response_with_no_refresh_token_is_refused()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (person, provider) = await PersonAndProvider();
+        var epic = new Epic(_ => Granted("x", "y"));
+        var connector = Connector(store);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            connector.CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("a", null), fx.HouseholdId, person, provider, default));
+
+        var summary = await connector.CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("tok-" + Guid.NewGuid().ToString("N"), "r1"), fx.HouseholdId, person, provider, default);
+        Assert.True(summary.Added > 0);
+        await using var check = fx.Health();
+        var row = await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person);
+        Assert.NotNull(row.LastSyncedAt);
+        Assert.Null(row.LastError);
+    }
 }
