@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Health Lens: connect an Epic record from chat. The `start_epic_connection` tool (the person, or a guardian
+  for a child) returns a one-time sign-in link; the gateway's `/epic/callback` finishes the sign-in with the client
+  secret from Secrets Manager and runs the same connection path as `--epic-connect`, so no password, code or token
+  passes through the assistant. See [ADR-0019](docs/adr/0019-connect-epic-records-from-chat.md) and the operations guide
+  for the gateway settings it needs.
 - Documented Aisle Planner's integration limits in the README's new "Vendor integration
   notes" section, after an email exchange with their support team: no public/private API
   and no OAuth for couple/client accounts; their only supported integration (Zapier)

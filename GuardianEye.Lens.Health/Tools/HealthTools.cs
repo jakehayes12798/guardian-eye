@@ -20,7 +20,8 @@ public class HealthTools(
     IDbContextFactory<CoreDbContext> coreFactory,
     AccessService access,
     HealthImporter importer,
-    ProviderDirectory directory)
+    ProviderDirectory directory,
+    EpicWebSignIn? epicSignIn = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
@@ -42,7 +43,7 @@ public class HealthTools(
         });
     }
 
-    [McpServerTool(Name = "list_health_providers", ReadOnly = true), Description("Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, and whether it needs a new sign-in. A sign-in cannot be done from chat: it is run on the host PC (see docs/operations.md, 'Connecting a health record for passive refresh'), so tell the user which system needs it. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected.")]
+    [McpServerTool(Name = "list_health_providers", ReadOnly = true), Description("Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, and whether it needs a new sign-in. When a system needs a new sign-in, or a person has none yet, offer start_epic_connection: it returns a link the person opens on any device to sign in with their own MyChart login. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected.")]
     public async Task<string> ListHealthProviders() => Ser(await directory.ListAsync());
 
     [McpServerTool(Name = "search_health_records", ReadOnly = true), Description("Use this for any question about a person's health: conditions, medications, allergies, immunizations, lab results and vitals, visits, procedures. person is a name or 'me' (default). Filters: resourceType (Observation, Condition, MedicationRequest, MedicationStatement, Immunization, AllergyIntolerance, Encounter, Procedure, DiagnosticReport, DocumentReference), text matches the name or code, from and to are yyyy-MM-dd. This returns everything ever recorded, including stopped medications and resolved conditions: for what a person has now, use get_current_health_list instead. Returns compact rows; call get_health_record for full detail. Only records the signed-in person is allowed to see are returned. Never guess values that are not in the results, and never read someone's records unless they asked about that person.")]
@@ -218,6 +219,18 @@ public class HealthTools(
             at = l.At, records = l.SubjectId is { } s ? names.GetValueOrDefault(s) : null,
             viewedBy = l.CallerPersonId is { } c ? names.GetValueOrDefault(c) : l.Actor, tool = l.Tool, outcome = l.Outcome, count = l.Count, origin = l.Origin,
         }));
+    }
+
+    [McpServerTool(Name = "start_epic_connection"), Description("Use this to connect a person's Epic (MyChart) record so it refreshes on its own. person is a name or 'me'; provider is a health system already added with add_health_provider; fhirBase is that system's Epic FHIR R4 address (it must be one the server is set up for). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in with their own MyChart login, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection.")]
+    public async Task<string> StartEpicConnection(string provider, string fhirBase, string? person = null)
+    {
+        var web = epicSignIn is { IsConfigured: true } ? epicSignIn : throw new InvalidOperationException("Connecting a health record from chat is not set up on this server.");
+        var started = await web.StartAsync(person, provider, fhirBase);
+        return Ser(new
+        {
+            person = started.Person, provider = started.Provider, signInLink = started.Url, expires = started.ExpiresAt,
+            next = "Give the person this link. They open it, sign in with their own MyChart login and approve access; a page then says they can close the tab. The link works once.",
+        });
     }
 
     // --== Local-only tools: not on the gateway allow-list ==-- //

@@ -4,6 +4,7 @@ using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
 using GuardianEye.Lens.Health;
+using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
 using GuardianEye.Lens.Media;
 using GuardianEye.Lens.Media.Tools;
@@ -19,6 +20,7 @@ using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Serilog;
+using System.Threading.RateLimiting;
 using System.Text;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -53,9 +55,16 @@ var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
 var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);
+builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
 var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
 
 builder.Services.AddSingleton(options);
+// /epic/callback is anonymous (Epic's redirect carries no login), so it is capped for the whole gateway: a flood of guesses cannot use up the host.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("epic-callback", _ => RateLimitPartition.GetFixedWindowLimiter("all", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IClaimsTransformation, HouseholdAccessClaims>();
 
@@ -150,6 +159,7 @@ app.Use(async (context, next) =>
     }
     await next();
 });
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 // Brand assets: public and static, so browsers and connector lists can show the mark.
@@ -162,9 +172,19 @@ foreach (var (route, file, mime) in new[]
     ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png"), ("/icon-512.png", "icon-512.png", "image/png"),
 })
     app.MapGet(route, (HttpContext c) => { c.Response.Headers.CacheControl = brandCache; return Asset(file, mime); }).AllowAnonymous();
-// Epic's production apps need an https redirect, but the sign-in listens on localhost. This hands the browser (on the same PC) on to it.
-// The target is fixed, so it cannot be used to redirect anywhere else; the code in the query is useless without the sign-in's PKCE verifier.
-app.MapGet("/epic/callback", (HttpContext c) => Results.Redirect("http://localhost:8765/callback" + c.Request.QueryString.Value)).AllowAnonymous();
+// Epic's production apps need an https redirect. A sign-in started from chat (start_epic_connection) is finished here, and only when the
+// state is one the server issued, once, before it expires. Anything else is the local --epic-connect sign-in: the browser (on the same PC) is
+// handed on to its listener. The target is fixed, so it cannot be used to redirect anywhere else; the code in the query is useless without the
+// sign-in's PKCE verifier. Pages carry no token, code or secret, and an unknown state gets the same answer as before.
+app.MapGet("/epic/callback", async (HttpContext c, EpicWebSignIn epic) =>
+{
+    var result = await epic.CompleteAsync(c.Request.Query["state"], c.Request.Query["code"], c.Request.Query["error"].FirstOrDefault());
+    if (result.Kind == EpicCallbackKind.NotOurs) return Results.Redirect("http://localhost:8765/callback" + c.Request.QueryString.Value);
+    c.Response.Headers.CacheControl = "no-store";
+    c.Response.Headers["Referrer-Policy"] = "no-referrer";
+    return Results.Content($"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
+        "text/html; charset=utf-8", statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400);
+}).AllowAnonymous().RequireRateLimiting("epic-callback");
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
 

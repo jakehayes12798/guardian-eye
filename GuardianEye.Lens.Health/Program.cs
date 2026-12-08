@@ -19,7 +19,8 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //                                               sign in to an Epic health system (SMART, PKCE) and import your own record;
 //                                               the default endpoint is Epic's sandbox, which only allows --dry-run
 //   --epic-connect --epic-base <url> --person "Name" --provider "Name" [--epic-secret-id <Secrets Manager id of this health system's client secret>]
-//                                               sign in once and save a refresh token (Secrets Manager) so the record can be refreshed
+//                                               sign in once on this PC and save a refresh token (Secrets Manager) so the record can be refreshed
+//                                               (a person can also connect from chat with the start_epic_connection tool, served by the gateway)
 //   --epic-sync-all                             refresh every connected record with no sign-in (run this on a schedule; exits 1 if any fails)
 //   --epic-status                               list connections: last synced, and which need a new sign-in
 //   --add-person "Name"                         add a person
@@ -29,12 +30,7 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 static string? Arg(string[] a, string name) { var i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
 // A secret's value comes from Bitwarden Secrets Manager (BWS_ACCESS_TOKEN and the bws CLI); configuration holds only its id.
-static string? ReadVaultSecret(string? secretId, string what)
-{
-    if (secretId is not { Length: > 0 }) return null;
-    var fromVault = GuardianEye.Core.Configuration.SecretsManagerConfigurationExtensions.AddSecretsManager(new ConfigurationBuilder(), [new GuardianEye.Core.Configuration.SecretMapping(secretId, "Secret")]).Build();
-    return fromVault["Secret"]?.Trim() ?? throw new InvalidOperationException($"Could not read the {what} from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?).");
-}
+static string? ReadVaultSecret(string? secretId, string what) => GuardianEye.Lens.Health.Services.VaultSecrets.Read(secretId, what);
 
 var migrate = args.Contains("--migrate");
 var reflag = args.Contains("--reflag-medications");
@@ -96,8 +92,8 @@ try
         if (epicConnect || epicSyncAll)
         {
             // Two runs at once would race on the rotating refresh token, so only one may run.
-            using var gate = new Mutex(false, "Global\\GuardianEye.EpicSync");
-            if (!gate.WaitOne(0)) throw new InvalidOperationException("Another Epic sync is already running.");
+            using var gate = await new GuardianEye.Lens.Health.Services.EpicSyncGate().TryEnterAsync(TimeSpan.Zero)
+                ?? throw new InvalidOperationException("Another Epic sync is already running.");
             var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:ClientId' in user secrets.");
             var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
             var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens).");

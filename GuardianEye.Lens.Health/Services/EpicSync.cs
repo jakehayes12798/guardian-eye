@@ -92,12 +92,8 @@ public static class EpicSync
         // A registered https address (the gateway's /epic/callback) can stand in for the local one: it forwards the browser to localhost.
         var redirect = redirectUri ?? $"http://localhost:{port}/callback";
         var verifier = Pkce.NewVerifier();
-        var state = Pkce.Base64Url(RandomNumberGenerator.GetBytes(24));
-        var url = authorize + "?" + string.Join("&", new Dictionary<string, string>
-        {
-            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["scope"] = string.Join(' ', offlineAccess ? Scopes.Append("offline_access") : Scopes),
-            ["state"] = state, ["aud"] = fhirBase, ["code_challenge"] = Pkce.Challenge(verifier), ["code_challenge_method"] = "S256",
-        }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
+        var state = NewState();
+        var url = BuildAuthorizeUrl(authorize, fhirBase, clientId, redirect, state, verifier, offlineAccess);
 
         using var listener = new HttpListener();
         listener.Prefixes.Add($"http://localhost:{port}/");
@@ -117,10 +113,26 @@ public static class EpicSync
         context.Response.Close();
         if (!ok) throw new InvalidOperationException("Sign-in failed or the state did not match" + (query["error"] is { } e ? $" ({e})." : "."));
 
-        // --== Exchange the code for a short-lived token ==-- //
+        return await ExchangeCodeAsync(http, tokenUrl, clientId, clientSecret, query["code"]!, redirect, verifier, ct);
+    }
+
+    /// <summary>A fresh unguessable one-time value that ties a sign-in's return to the request that started it.</summary>
+    public static string NewState() => Pkce.Base64Url(RandomNumberGenerator.GetBytes(24));
+
+    /// <summary>The address the person opens to sign in on the health system's own page. It carries no secret: the PKCE verifier stays with the caller.</summary>
+    public static string BuildAuthorizeUrl(string authorizeEndpoint, string fhirBase, string clientId, string redirectUri, string state, string verifier, bool offlineAccess) =>
+        authorizeEndpoint + "?" + string.Join("&", new Dictionary<string, string>
+        {
+            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirectUri, ["scope"] = string.Join(' ', offlineAccess ? Scopes.Append("offline_access") : Scopes),
+            ["state"] = state, ["aud"] = fhirBase.TrimEnd('/'), ["code_challenge"] = Pkce.Challenge(verifier), ["code_challenge_method"] = "S256",
+        }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
+
+    /// <summary>Exchanges the authorization code from a sign-in for tokens, proving it with the PKCE verifier (and the client secret, for a confidential client).</summary>
+    public static async Task<EpicTokens> ExchangeCodeAsync(HttpClient http, string tokenUrl, string clientId, string? clientSecret, string code, string redirectUri, string verifier, CancellationToken ct)
+    {
         using var tokenResponse = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "authorization_code", ["code"] = query["code"]!, ["redirect_uri"] = redirect,
+            ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = redirectUri,
             ["client_id"] = clientId, ["code_verifier"] = verifier,
         }.WithSecret(clientSecret)), ct);
         var tokenBody = await tokenResponse.Content.ReadAsStringAsync(ct);
