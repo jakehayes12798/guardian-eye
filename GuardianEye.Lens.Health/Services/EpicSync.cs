@@ -15,7 +15,10 @@ public static class Pkce
     public static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
 
-public sealed record EpicFetch(IReadOnlyList<JsonElement> Resources, IReadOnlyList<string> Notes);
+/// <summary>A clinical document (C-CDA XML) downloaded from a DocumentReference's Binary link.</summary>
+public sealed record EpicDocument(string Id, byte[] Bytes);
+
+public sealed record EpicFetch(IReadOnlyList<JsonElement> Resources, IReadOnlyList<string> Notes, IReadOnlyList<EpicDocument>? Documents = null);
 
 /// <summary>
 /// Reads a patient's own record from an Epic FHIR R4 endpoint using the SMART standalone launch with PKCE (a public
@@ -41,7 +44,7 @@ public static class EpicSync
         "Observation?patient={p}&category=social-history", "Immunization?patient={p}",
         "Coverage?patient={p}", "ExplanationOfBenefit?patient={p}", "Appointment?patient={p}", "Encounter?patient={p}",
         "Procedure?patient={p}", "DiagnosticReport?patient={p}&category=LAB", "DocumentReference?patient={p}&category=clinical-note",
-        "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
+        "DocumentReference?patient={p}&type=http://loinc.org|34133-9", "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
     ];
 
     public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct)
@@ -124,7 +127,8 @@ public static class EpicSync
         // Dedupe identical resources returned by overlapping searches (for example both Condition categories).
         var seen = new HashSet<string>();
         var unique = resources.Where(r => seen.Add(r.GetRawText())).ToList();
-        return new EpicFetch(WithCurrentLists(unique, notes, DateTimeOffset.UtcNow), notes);
+        var documents = await DownloadDocumentsAsync(http, fhirBase, origin, access, unique, notes, ct);
+        return new EpicFetch(WithCurrentLists(unique, notes, DateTimeOffset.UtcNow), notes, documents);
     }
 
     /// <summary>
@@ -233,6 +237,77 @@ public static class EpicSync
         }
         catch (JsonException) { }
         return "";
+    }
+
+    private const int MaxDocuments = 20;
+    private const int MaxDocumentBytes = 10 * 1024 * 1024;
+
+    /// <summary>
+    /// Downloads the XML attachments of the fetched DocumentReferences (Epic's generated C-CDA documents) so the file importer's
+    /// converter can read them. HTML and PDF notes are left as DocumentReference records. Only Binary links on the health
+    /// system's own host are followed, and anything that is not a C-CDA ClinicalDocument is dropped with a note.
+    /// </summary>
+    public static async Task<List<EpicDocument>> DownloadDocumentsAsync(HttpClient http, string fhirBase, Uri origin, string access, IReadOnlyList<JsonElement> resources, List<string> notes, CancellationToken ct, TimeSpan? perDocumentTimeout = null)
+    {
+        // Relative and root-relative links resolve against the endpoint the way a browser would.
+        var baseUri = new Uri(fhirBase.TrimEnd('/') + "/");
+        var candidates = new List<(DateTimeOffset Date, Uri Target)>();
+        var seen = new HashSet<string>();
+        foreach (var r in resources.Where(r => Is(r, "DocumentReference") && r.TryGetProperty("content", out _)))
+        {
+            var date = r.TryGetProperty("date", out var d) && DateTimeOffset.TryParse(d.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dt) ? dt : DateTimeOffset.MinValue;
+            foreach (var c in r.GetProperty("content").EnumerateArray())
+            {
+                if (!c.TryGetProperty("attachment", out var att) || !att.TryGetProperty("url", out var u) || u.GetString() is not { Length: > 0 } link) continue;
+                if (!(att.TryGetProperty("contentType", out var ct0) && ct0.GetString() is { } type && type.Contains("xml", StringComparison.OrdinalIgnoreCase))) continue;
+                if (!Uri.TryCreate(baseUri, link, out var target)) continue;
+                if (target.Host != origin.Host || target.Scheme != Uri.UriSchemeHttps || !seen.Add(target.AbsoluteUri)) continue;
+                candidates.Add((date, target));
+            }
+        }
+
+        // Keep the newest documents when there are more than the limit.
+        if (candidates.Count > MaxDocuments) notes.Add($"Documents: kept the newest {MaxDocuments} of {candidates.Count}.");
+        var docs = new List<(DateTimeOffset Date, EpicDocument Doc)>();
+        foreach (var (date, target) in candidates.OrderByDescending(x => x.Date).Take(MaxDocuments))
+        {
+            // HttpClient.Timeout stops covering the body once the headers arrive, so each document gets its own deadline.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(perDocumentTimeout ?? TimeSpan.FromSeconds(60));
+            try
+            {
+                var bytes = await GetBytesAsync(http, target.AbsoluteUri, access, "application/xml", deadline.Token);
+                if (CcdaConverter.IsClinicalDocument(bytes)) docs.Add((date, new EpicDocument(Pkce.Base64Url(SHA256.HashData(bytes))[..16], bytes)));
+                else notes.Add("Document " + target.AbsolutePath + ": not a C-CDA clinical document, skipped.");
+            }
+            catch (HttpRequestException ex) { notes.Add("Document " + target.AbsolutePath + ": " + ex.Message); }
+            catch (IOException ex) { notes.Add("Document " + target.AbsolutePath + ": connection failed while reading (" + ex.Message + "), skipped."); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { notes.Add("Document " + target.AbsolutePath + ": timed out, skipped."); }
+        }
+        // Oldest first: the same clinical entry repeats across documents with the same id, and the importer lets the last one
+        // imported replace the earlier state, so a newer document must be imported after an older one.
+        return docs.OrderBy(x => x.Date).Select(x => x.Doc).ToList();
+    }
+
+    private static async Task<byte[]> GetBytesAsync(HttpClient http, string url, string bearer, string accept, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Accept.ParseAdd(accept);
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+        using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)res.StatusCode}");
+        if (res.Content.Headers.ContentLength > MaxDocumentBytes) throw new HttpRequestException("document too large");
+        // Read in pieces and stop at the limit, since a chunked response carries no length to check up front.
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int n;
+        while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            if (ms.Length + n > MaxDocumentBytes) throw new HttpRequestException("document too large");
+            ms.Write(buffer, 0, n);
+        }
+        return ms.ToArray();
     }
 
     private static async Task<string> GetStringAsync(HttpClient http, string url, string? bearer, CancellationToken ct)
