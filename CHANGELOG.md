@@ -9,6 +9,7 @@ Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lense
 ## Unreleased
 
 ### Added
+- `SECURITY.md` (how to report a vulnerability privately, scope) and `CONTRIBUTING.md` (conventions, build and test, keeping private data out of the public repo).
 - Tests (#26): `MemberIsolationTests` prove through the health tools that a member with no grant is refused by every tool that names another person, never sees them in their own views, cannot import for or share another person's records, cannot revoke a grant that is not theirs, and that an unlinked login sees nobody.
 - `scripts/auth0-claude-clients.ps1`: checks whether the Auth0 tenant advertises CIMD, counts application slots and lists Claude connector registrations, and deletes only named, confirmed-Claude ones (dry run by default for the list; per-delete confirmation).
 - Health Lens: connect an Epic record from chat. The `start_epic_connection` tool (the person, or a guardian
