@@ -1,0 +1,51 @@
+using GuardianEye.Lens.Health.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace GuardianEye.Lens.Health.Services;
+
+public sealed record ProviderEntry(string Name, string? Kind, string Sensitivity);
+
+/// <summary>Where one person's record from one health system stands. Holds no tokens or secrets, only the connection's state.</summary>
+public sealed record ConnectionEntry(string Person, string Provider, string Status, bool NeedsSignIn, DateTimeOffset ConnectedAt, DateTimeOffset? LastSyncedAt, string? LastError);
+
+public sealed record ProviderOverview(IReadOnlyList<ProviderEntry> Providers, IReadOnlyList<ConnectionEntry> Connections);
+
+/// <summary>
+/// The health systems the household has records from and which of them refresh on their own. What the caller may see follows
+/// ADR-0017: a connection is shown only for a person the caller may see, and a sensitive provider only to someone with full
+/// reach on that person.
+/// </summary>
+public sealed class ProviderDirectory(IDbContextFactory<HealthDbContext> healthFactory, AccessService access)
+{
+    public async Task<ProviderOverview> ListAsync()
+    {
+        var caller = await access.GetCallerAsync();
+        var people = await access.SubjectsAsync(caller);
+        if (people.Count == 0) return new ProviderOverview([], []);
+
+        var householdId = await access.HouseholdIdAsync();
+        await using var db = await healthFactory.CreateDbContextAsync();
+        var providers = await db.Providers.AsNoTracking().Where(p => p.HouseholdId == householdId).OrderBy(p => p.Name).ToListAsync();
+        var byId = providers.ToDictionary(p => p.Id);
+        var personIds = people.Select(p => p.Id).ToList();
+        var connections = await db.EpicConnections.AsNoTracking().Where(c => personIds.Contains(c.SubjectId)).OrderBy(c => c.ConnectedAt).ToListAsync();
+
+        // A sensitive provider is known only to someone with full reach on a person it has records for or a connection with.
+        var fullReachIds = people.Where(p => p.Reach == Reach.All).Select(p => p.Id).ToList();
+        var sensitiveKnown = (await db.IngestRuns.AsNoTracking().Where(r => r.ProviderId != null && fullReachIds.Contains(r.SubjectId)).Select(r => r.ProviderId!.Value).Distinct().ToListAsync())
+            .Concat(connections.Where(c => fullReachIds.Contains(c.SubjectId)).Select(c => c.ProviderId)).ToHashSet();
+
+        var entries = new List<ConnectionEntry>();
+        foreach (var c in connections)
+        {
+            var person = people.First(p => p.Id == c.SubjectId);
+            var provider = byId[c.ProviderId];
+            if (person.Reach != Reach.All && provider.DefaultSensitivity != Sensitivity.Standard) continue;
+            entries.Add(new ConnectionEntry(person.Name, provider.Name, c.Status, c.Status == EpicConnection.NeedsReconnect, c.ConnectedAt, c.LastSyncedAt, c.LastError));
+        }
+
+        var visible = providers.Where(p => p.DefaultSensitivity == Sensitivity.Standard || sensitiveKnown.Contains(p.Id))
+            .Select(p => new ProviderEntry(p.Name, p.Kind, p.DefaultSensitivity)).ToList();
+        return new ProviderOverview(visible, entries);
+    }
+}

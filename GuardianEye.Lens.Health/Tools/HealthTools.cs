@@ -19,7 +19,8 @@ public class HealthTools(
     IDbContextFactory<HealthDbContext> dbFactory,
     IDbContextFactory<CoreDbContext> coreFactory,
     AccessService access,
-    HealthImporter importer)
+    HealthImporter importer,
+    ProviderDirectory directory)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
@@ -40,6 +41,9 @@ public class HealthTools(
             people = people.Select(p => new { name = p.Name, relationship = p.Relationship, includesSensitive = p.Reach == Reach.All }),
         });
     }
+
+    [McpServerTool(Name = "list_health_providers", ReadOnly = true), Description("Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, and whether it needs a new sign-in. A sign-in cannot be done from chat: it is run on the host PC (see docs/operations.md, 'Connecting a health record for passive refresh'), so tell the user which system needs it. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected.")]
+    public async Task<string> ListHealthProviders() => Ser(await directory.ListAsync());
 
     [McpServerTool(Name = "search_health_records", ReadOnly = true), Description("Use this for any question about a person's health: conditions, medications, allergies, immunizations, lab results and vitals, visits, procedures. person is a name or 'me' (default). Filters: resourceType (Observation, Condition, MedicationRequest, MedicationStatement, Immunization, AllergyIntolerance, Encounter, Procedure, DiagnosticReport, DocumentReference), text matches the name or code, from and to are yyyy-MM-dd. This returns everything ever recorded, including stopped medications and resolved conditions: for what a person has now, use get_current_health_list instead. Returns compact rows; call get_health_record for full detail. Only records the signed-in person is allowed to see are returned. Never guess values that are not in the results, and never read someone's records unless they asked about that person.")]
     public async Task<string> SearchHealthRecords(string? person = null, string? resourceType = null, string? text = null,
