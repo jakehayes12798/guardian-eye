@@ -123,7 +123,8 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 | Symptom | Check |
 |---|---|
 | Phone AI says the connection is not responding | `Get-Service GuardianEyeGateway`, then `/healthz` locally (`http://127.0.0.1:5180/healthz`) and publicly. Local good and public bad means Funnel: `tailscale funnel status` |
-| Funnel not serving | `tailscale funnel --bg 5180` (confirm the exact command with `tailscale funnel status` first). Funnel must be enabled for the tailnet |
+| Tailscale CLI says `unexpected state: NoState` | First confirm the local gateway is healthy at `http://127.0.0.1:5180/healthz`. Then check `Get-Service Tailscale` and `Get-Process tailscale-ipn -ErrorAction SilentlyContinue`. If the Tailscale service is running but the process check returns nothing, launch the Windows UI client with `Start-Process "$env:ProgramFiles\Tailscale\tailscale-ipn.exe"`, wait about 20 seconds, then run `tailscale status` and `tailscale funnel status` again. On this PC (2026-12-08), launching the missing `tailscale-ipn.exe` changed the state from `NoState` to `Running` and restored the existing Funnel configuration. No Funnel reset or reauthentication was needed. |
+| Funnel not serving | After Tailscale is in the `Running` state, check `tailscale funnel status`. If Funnel is actually disabled, run `tailscale funnel --bg 5180`; Funnel must be enabled for the tailnet. |
 | Signed in but the tools fail with 403 | The person is missing from `Gateway:Users` in User Secrets, or the installer was not re-run |
 | "access_denied" at the sign-in page | Their ID is not in the Action's `ALLOWED_USERS` (or the Action is broken) |
 | Gateway will not start | `C:\Dev\logs\guardianeye-gateway.log`. Usual causes: bad settings file, Postgres not running, port in use |

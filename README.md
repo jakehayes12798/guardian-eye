@@ -10,7 +10,7 @@ MCP Gateway. Remote AI clients connect through one authenticated HTTPS endpoint.
 No dedicated server purchase is required; a future mini-PC migration is an
 infrastructure move, not an architectural rewrite.
 
-See [CONTEXT.md](CONTEXT.md), [architecture decisions](docs/adr/), and the
+See [CONTEXT.md](CONTEXT.md), the [household intelligence roadmap](docs/roadmap/household-intelligence.md), [architecture decisions](docs/adr/), and the
 [home-node deployment guide](docs/architecture/home-node-deployment.md). For what runs where, the scripts, backups
 and what to do when something breaks, read the [operations guide](docs/operations.md).
 
@@ -111,6 +111,12 @@ listing](https://zapier.com/apps/aisle-planner/integrations). Their support team
 confirmed richer API access is on their long-term roadmap but gave no timeline. No
 Wedding/Events Lens work is planned until they expose something queryable; revisit
 periodically.
+
+The one practical path today is client-generated exports (budget spreadsheet, timeline PDF,
+optional guest-list workbook, layout PDF), which could support a read-only, import-based
+MVP for budget and timeline data without any live connection. Guest-list import would stay
+off by default because it holds sensitive personal data. See the
+[Aisle Planner integration investigation](docs/architecture/aisle-planner-integration.md).
 
 ## Security and availability boundaries
 

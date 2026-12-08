@@ -9,6 +9,13 @@
   exposes exactly three coarse triggers (new lead, new project, payment paid) and nothing
   for budget, vendor, invoice, timeline, or checklist/task data. A Wedding/Events Lens is
   blocked on their API roadmap, which they gave no timeline for.
+- Added the Aisle Planner integration investigation
+  ([docs/architecture/aisle-planner-integration.md](docs/architecture/aisle-planner-integration.md)):
+  an export-first, read-only import MVP (budget spreadsheet, timeline PDF) as the only
+  practical path while no client-account API exists.
+- Added a household intelligence roadmap proposal
+  ([docs/roadmap/household-intelligence.md](docs/roadmap/household-intelligence.md)).
+- Documented recovering from Tailscale's `NoState` in the operations guide.
 
 ### Changed
 - Renamed the product and repo from Guardian Gaze to **GuardianEye**, and restructured the
