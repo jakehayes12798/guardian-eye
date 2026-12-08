@@ -67,6 +67,12 @@ if (-not $dbExists) { Invoke-Psql "postgres" "CREATE DATABASE guardianeye OWNER 
 
 dotnet user-secrets set "GuardianEye:HouseholdName" $HouseholdName --project $project | Out-Null
 
+function Get-VaultConnectionString([string]$id) {
+  $out = & bws secret get $id 2>$null | Out-String
+  if ($LASTEXITCODE -ne 0) { return $null }
+  try { return [string](($out | ConvertFrom-Json).value) } catch { return $null }
+}
+
 if (-not $connectionStringSecretId) {
   Set-Clipboard -Value $cs
   try {
@@ -74,13 +80,22 @@ if (-not $connectionStringSecretId) {
     Write-Host "Copy the new secret's ID, then enter it here."
     $connectionStringSecretId = Read-Host "Bitwarden secret ID"
     if ($connectionStringSecretId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { throw "Invalid Bitwarden secret ID." }
+    # Read the secret back before saving the id, so a wrong id (for example the project id) can never replace a working connection string.
+    $vaultValue = Get-VaultConnectionString $connectionStringSecretId
+    if (-not $vaultValue) { throw "Could not read secret '$connectionStringSecretId' from Bitwarden Secrets Manager. Nothing was changed." }
+    if ($vaultValue -ne $cs) { throw "The Bitwarden secret '$connectionStringSecretId' does not hold this database's connection string. Nothing was changed." }
     dotnet user-secrets set "GuardianEye:Database:ConnectionStringSecretId" $connectionStringSecretId --project $project | Out-Null
   } finally {
     Set-Clipboard -Value ""
   }
 }
 
-dotnet user-secrets remove "GuardianEye:Database:ConnectionString" --project $project | Out-Null
+# Remove the legacy plaintext copy only after the vault copy has been read back and found usable.
+if ($legacyLine) {
+  $check = Get-VaultConnectionString $connectionStringSecretId
+  if (-not $check) { throw "Could not read the Bitwarden secret '$connectionStringSecretId'. The User Secrets connection string was kept." }
+  dotnet user-secrets remove "GuardianEye:Database:ConnectionString" --project $project | Out-Null
+}
 
 Write-Host "Applying migrations..."
 dotnet run --project $project -- --migrate
