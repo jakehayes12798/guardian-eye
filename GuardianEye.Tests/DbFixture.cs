@@ -58,6 +58,7 @@ public sealed class DbFixture : IDisposable
     public T Get<T>() where T : notnull => Services!.GetRequiredService<T>();
     public CoreDbContext Core() => Get<IDbContextFactory<CoreDbContext>>().CreateDbContext();
     public HealthDbContext Health() => Get<IDbContextFactory<HealthDbContext>>().CreateDbContext();
+    public PetsDbContext Pets() => Get<IDbContextFactory<PetsDbContext>>().CreateDbContext();
 
     /// <summary>Creates a person and a login for them; returns both.</summary>
     public (Guid Id, string Login, string Name) NewPerson(string prefix = "P")
