@@ -29,7 +29,7 @@ public class EpicConnectorTests(DbFixture fx)
     }
 
     /// <summary>A stand-in Epic: discovery, a token endpoint driven by <paramref name="token"/> (given the form), and a FHIR API that returns one active medication.</summary>
-    private sealed class Epic(Func<Dictionary<string, string>, HttpResponseMessage> token) : HttpMessageHandler
+    private sealed class Epic(Func<Dictionary<string, string>, HttpResponseMessage> token, Func<Uri, HttpResponseMessage?>? fhir = null) : HttpMessageHandler
     {
         public List<Dictionary<string, string>> TokenRequests { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -43,6 +43,7 @@ public class EpicConnectorTests(DbFixture fx)
                 TokenRequests.Add(form);
                 return token(form);
             }
+            if (fhir?.Invoke(request.RequestUri!) is { } overridden) return overridden;
             // Each person's record differs, as real ones do (the importer refuses a byte-identical file for a second person).
             var who = request.Headers.Authorization?.Parameter;
             return Json(path.EndsWith("/MedicationRequest")
@@ -188,5 +189,76 @@ public class EpicConnectorTests(DbFixture fx)
 
         Assert.True(Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)).Succeeded);
         Assert.Equal("same", store.Values[conn.RefreshTokenSecretId]);
+    }
+
+    [DbFact]
+    public async Task A_timeout_fails_only_that_connection_and_the_others_still_sync()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (slow, _) = await Connection(store, "slow");
+        await Task.Delay(20);
+        var (fine, _) = await Connection(store, "fine");
+        var epic = new Epic(form => form["refresh_token"] == "slow" ? throw new TaskCanceledException("timed out") : Granted("t-" + Guid.NewGuid().ToString("N"), "fine-2"));
+
+        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default);
+
+        Assert.Equal([false, true], results.Select(r => r.Succeeded));
+        var row = await Reload(slow.Id);
+        Assert.Equal(EpicConnection.Active, row.Status);
+        Assert.False(string.IsNullOrEmpty(row.LastError));
+        Assert.Equal("fine-2", store.Values[fine.RefreshTokenSecretId]);
+    }
+
+    [DbFact]
+    public async Task A_caller_cancellation_still_stops_the_sync()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        await Connection(store, "any");
+        using var cts = new CancellationTokenSource();
+        var epic = new Epic(_ => { cts.Cancel(); throw new TaskCanceledException(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, cts.Token));
+    }
+
+    [DbFact]
+    public async Task A_refresh_where_every_search_fails_is_a_failure_that_imports_nothing()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (conn, person) = await Connection(store, "r");
+        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "r2"),
+            u => u.AbsolutePath.Contains("/api/FHIR/R4/") && !u.AbsolutePath.EndsWith("smart-configuration") ? Json("{}", HttpStatusCode.ServiceUnavailable) : null);
+
+        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+
+        Assert.False(r.Succeeded);
+        Assert.Contains("Nothing could be read", r.Message);
+        var row = await Reload(conn.Id);
+        Assert.Null(row.LastSyncedAt);
+        Assert.Contains("Nothing could be read", row.LastError);
+        Assert.Equal("r2", store.Values[conn.RefreshTokenSecretId]); // the rotated token is kept even so
+        await using var db = fx.Health();
+        Assert.False(await db.Resources.AnyAsync(x => x.SubjectId == person));
+    }
+
+    [DbFact]
+    public async Task A_refresh_where_some_searches_fail_imports_and_records_the_gaps()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (conn, person) = await Connection(store, "p");
+        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "p2"),
+            u => u.AbsolutePath.EndsWith("/Immunization") ? Json("{}", HttpStatusCode.Forbidden) : null);
+
+        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+
+        Assert.True(r.Succeeded, r.Message);
+        var row = await Reload(conn.Id);
+        Assert.NotNull(row.LastSyncedAt);
+        Assert.StartsWith("Partial sync:", row.LastError);
+        Assert.Contains("Immunization", row.LastError);
+        await using var db = fx.Health();
+        Assert.True(await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "MedicationRequest"));
     }
 }

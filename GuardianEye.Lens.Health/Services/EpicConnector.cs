@@ -92,6 +92,9 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
         return results;
     }
 
+    private static string Summarize(IReadOnlyList<string> notes) =>
+        string.Join("; ", notes.Take(3)) + (notes.Count > 3 ? $" (+{notes.Count - 3} more)" : "");
+
     private async Task<EpicSyncResult> SyncOneAsync(HttpClient http, Guid id, string clientId, string? clientSecret, CancellationToken ct)
     {
         EpicConnection conn;
@@ -131,16 +134,21 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
             }
 
             var fetched = await EpicSync.FetchAsync(http, conn.FhirBase, tokens.Access, tokens.Patient ?? conn.PatientFhirId, ct);
+            // Failed searches are noted, not thrown. If nothing at all could be read, this was not a refresh (and importing would
+            // only add empty current lists), so report it as a failure; if only some searches failed, import and keep the notes.
+            var readNothing = !fetched.Resources.Any(r => r.GetProperty("resourceType").GetString() != "List");
+            if (fetched.Notes.Count > 0 && readNothing) throw new InvalidOperationException("Nothing could be read from Epic: " + Summarize(fetched.Notes));
             var summary = await ImportAsync(conn.HouseholdId, conn.SubjectId, provider, fetched);
-            await Record(EpicConnection.Active, null, synced: true);
-            return new EpicSyncResult(id, person, providerName, true, $"{summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged");
+            var partial = fetched.Notes.Count > 0 ? "Partial sync: " + Summarize(fetched.Notes) : null;
+            await Record(EpicConnection.Active, partial, synced: true);
+            return new EpicSyncResult(id, person, providerName, true, $"{summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged" + (partial is null ? "" : $" ({fetched.Notes.Count} searches or downloads failed)"));
         }
         catch (EpicSync.EpicReconnectRequiredException ex)
         {
             await Record(EpicConnection.NeedsReconnect, ex.Message, synced: false);
             return new EpicSyncResult(id, person, providerName, false, ex.Message + " Run --epic-connect again.");
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; } // a timeout is an ordinary failure of this connection
         catch (Exception ex)
         {
             await Record(EpicConnection.Active, ex.Message, synced: false);
