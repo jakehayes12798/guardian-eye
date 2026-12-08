@@ -3,6 +3,8 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
+using GuardianEye.Lens.Pets;
+using GuardianEye.Lens.Pets.Tools;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,12 +38,16 @@ public sealed class DbFixture : IDisposable
         var services = new ServiceCollection();
         services.AddHealthLens(ConnectionString, DocumentRoot);
         services.AddSingleton<HealthTools>();
+        services.AddPetsLens(ConnectionString, DocumentRoot);
+        services.AddSingleton<PetsTools>();
         Services = services.BuildServiceProvider();
 
         using var core = Services.GetRequiredService<IDbContextFactory<CoreDbContext>>().CreateDbContext();
         core.Database.Migrate();
         using var health = Services.GetRequiredService<IDbContextFactory<HealthDbContext>>().CreateDbContext();
         health.Database.Migrate();
+        using var pets = Services.GetRequiredService<IDbContextFactory<PetsDbContext>>().CreateDbContext();
+        pets.Database.Migrate();
         var hh = core.Households.FirstOrDefault() ?? core.Households.Add(new Household { Name = "Test household" }).Entity;
         core.SaveChanges();
         HouseholdId = hh.Id;
