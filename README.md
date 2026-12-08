@@ -112,6 +112,12 @@ confirmed richer API access is on their long-term roadmap but gave no timeline. 
 Wedding/Events Lens work is planned until they expose something queryable; revisit
 periodically.
 
+The one practical path today is client-generated exports (budget spreadsheet, timeline PDF,
+optional guest-list workbook, layout PDF), which could support a read-only, import-based
+MVP for budget and timeline data without any live connection. Guest-list import would stay
+off by default because it holds sensitive personal data. See the
+[Aisle Planner integration investigation](docs/architecture/aisle-planner-integration.md).
+
 ## Security and availability boundaries
 
 Only the authenticated MCP HTTPS endpoint should be remotely reachable. PostgreSQL,
