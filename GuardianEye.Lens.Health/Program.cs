@@ -15,7 +15,7 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //   --migrate                                   apply core and health migrations, create the import folders
 //   --reflag-medications                        raise existing psychiatric/ADHD/sleep medication records to sensitive
 //   --reimport-documents                        re-run stored XML documents through the current mapper
-//   --epic-sync [--epic-base <url>] [--dry-run] [--person "Name" --provider "Name"]
+//   --epic-sync [--epic-base <url>] [--dry-run] [--probe-refresh] [--person "Name" --provider "Name"]
 //                                               sign in to an Epic health system (SMART, PKCE) and import your own record;
 //                                               the default endpoint is Epic's sandbox, which only allows --dry-run
 //   --add-person "Name"                         add a person
@@ -70,8 +70,17 @@ try
             if (isSandbox && !dryRun) throw new InvalidOperationException("The Epic sandbox holds made-up patients. Use --dry-run with it; nothing from it may be stored in a real person's record.");
             var clientId = builder.Configuration[isSandbox ? "GuardianEye:Epic:NonProdClientId" : "GuardianEye:Epic:ClientId"]
                 ?? throw new InvalidOperationException($"Missing 'GuardianEye:Epic:{(isSandbox ? "NonProdClientId" : "ClientId")}' in user secrets.");
+            // A confidential client's secret lives in Bitwarden Secrets Manager; the config holds only the secret's id.
+            string? clientSecret = null;
+            if (builder.Configuration[isSandbox ? "GuardianEye:Epic:SandboxClientSecretId" : "GuardianEye:Epic:ClientSecretId"] is { Length: > 0 } secretId)
+            {
+                var fromVault = GuardianEye.Core.Configuration.SecretsManagerConfigurationExtensions.AddSecretsManager(new ConfigurationBuilder(), [new GuardianEye.Core.Configuration.SecretMapping(secretId, "Secret")]).Build();
+                clientSecret = fromVault["Secret"]?.Trim() ?? throw new InvalidOperationException("Could not read the Epic client secret from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?).");
+            }
             using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
-            var fetched = await GuardianEye.Lens.Health.Services.EpicSync.RunAsync(http, fhirBase, clientId, 8765, Console.WriteLine, CancellationToken.None);
+            var probe = args.Contains("--probe-refresh");
+            if (probe && !(isSandbox && dryRun)) throw new InvalidOperationException("--probe-refresh is for the sandbox with --dry-run only.");
+            var fetched = await GuardianEye.Lens.Health.Services.EpicSync.RunAsync(http, fhirBase, clientId, 8765, Console.WriteLine, CancellationToken.None, probe, clientSecret);
             foreach (var note in fetched.Notes) Console.WriteLine("Note: " + note);
             var byType = fetched.Resources.GroupBy(r => r.GetProperty("resourceType").GetString()).OrderByDescending(g => g.Count()).Select(g => $"{g.Key}: {g.Count()}");
             Console.WriteLine($"Fetched {fetched.Resources.Count} resources ({string.Join(", ", byType)}).");
