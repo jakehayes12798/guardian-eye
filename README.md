@@ -10,7 +10,7 @@ MCP Gateway. Remote AI clients connect through one authenticated HTTPS endpoint.
 No dedicated server purchase is required; a future mini-PC migration is an
 infrastructure move, not an architectural rewrite.
 
-See [CONTEXT.md](CONTEXT.md), [architecture decisions](docs/adr/), and the
+See [CONTEXT.md](CONTEXT.md), the [household intelligence roadmap](docs/roadmap/household-intelligence.md), [architecture decisions](docs/adr/), and the
 [home-node deployment guide](docs/architecture/home-node-deployment.md). For what runs where, the scripts, backups
 and what to do when something breaks, read the [operations guide](docs/operations.md).
 
