@@ -47,7 +47,7 @@ public static class EpicSync
         "DocumentReference?patient={p}&type=http://loinc.org|34133-9", "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
     ];
 
-    public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool probeRefresh = false)
+    public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool probeRefresh = false, string? clientSecret = null)
     {
         fhirBase = fhirBase.TrimEnd('/');
         var origin = new Uri(fhirBase);
@@ -93,13 +93,13 @@ public static class EpicSync
         {
             ["grant_type"] = "authorization_code", ["code"] = query["code"]!, ["redirect_uri"] = redirect,
             ["client_id"] = clientId, ["code_verifier"] = verifier,
-        }), ct);
+        }.WithSecret(clientSecret)), ct);
         var tokenBody = await tokenResponse.Content.ReadAsStringAsync(ct);
-        if (!tokenResponse.IsSuccessStatusCode) throw new InvalidOperationException($"Token request failed: HTTP {(int)tokenResponse.StatusCode}.");
+        if (!tokenResponse.IsSuccessStatusCode) throw new InvalidOperationException($"Token request failed: HTTP {(int)tokenResponse.StatusCode}{OAuthError(tokenBody)}.");
         using var token = JsonDocument.Parse(tokenBody);
         var access = Required(token, "access_token");
         var patient = Required(token, "patient");
-        if (probeRefresh) await ProbeRefreshAsync(http, tokenUrl, clientId, token.RootElement, say, ct);
+        if (probeRefresh) await ProbeRefreshAsync(http, tokenUrl, clientId, clientSecret, token.RootElement, say, ct);
 
         // --== Fetch, read-only ==-- //
         var resources = new List<JsonElement>();
@@ -240,11 +240,31 @@ public static class EpicSync
         return "";
     }
 
+    /// <summary>The OAuth error code and description from a token error body (never anything that could hold a credential).</summary>
+    private static string OAuthError(string body)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(body);
+            string F(string n) => d.RootElement.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+            var e = F("error"); var desc = F("error_description");
+            return e.Length + desc.Length == 0 ? "" : $" ({e}{(desc.Length > 0 ? ": " + desc : "")})";
+        }
+        catch (JsonException) { return ""; }
+    }
+
+    /// <summary>Confidential clients send their client secret in the token request body (client_secret_post).</summary>
+    private static Dictionary<string, string> WithSecret(this Dictionary<string, string> form, string? clientSecret)
+    {
+        if (clientSecret is { Length: > 0 }) form["client_secret"] = clientSecret;
+        return form;
+    }
+
     /// <summary>
     /// Sandbox experiment: reports whether the token response carried a refresh token, how long things last, and whether the
     /// refresh token can be exchanged without signing in again. Token values are never printed.
     /// </summary>
-    private static async Task ProbeRefreshAsync(HttpClient http, string tokenUrl, string clientId, JsonElement token, Action<string> say, CancellationToken ct)
+    private static async Task ProbeRefreshAsync(HttpClient http, string tokenUrl, string clientId, string? clientSecret, JsonElement token, Action<string> say, CancellationToken ct)
     {
         string Field(string n) => token.TryGetProperty(n, out var v) ? v.ToString() : "(absent)";
         say($"Probe: token_type={Field("token_type")}, expires_in={Field("expires_in")}, scope granted={Field("scope")}");
@@ -253,7 +273,7 @@ public static class EpicSync
         using var res = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = clientId,
-        }), ct);
+        }.WithSecret(clientSecret)), ct);
         var body = await res.Content.ReadAsStringAsync(ct);
         say($"Probe: refresh exchange HTTP {(int)res.StatusCode}");
         if (!res.IsSuccessStatusCode) { say("Probe: refresh error: " + Reason(body)); return; }
