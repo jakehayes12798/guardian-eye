@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Tests (#26): `MemberIsolationTests` prove through the health tools that a member with no grant is refused by every tool that names another person, never sees them in their own views, cannot import for or share another person's records, cannot revoke a grant that is not theirs, and that an unlinked login sees nobody.
 - `scripts/auth0-claude-clients.ps1`: checks whether the Auth0 tenant advertises CIMD, counts application slots and lists Claude connector registrations, and deletes only named, confirmed-Claude ones (dry run by default for the list; per-delete confirmation).
 
 ### Changed
