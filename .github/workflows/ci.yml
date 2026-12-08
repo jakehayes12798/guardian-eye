@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: guardianeye
+          POSTGRES_PASSWORD: guardianeye
+          POSTGRES_DB: guardianeye_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U guardianeye -d guardianeye_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      GUARDIANEYE_TEST_DB: Host=localhost;Port=5432;Database=guardianeye_test;Username=guardianeye;Password=guardianeye
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'NuGet.config') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore GuardianEye.slnx
+
+      - name: Build
+        run: dotnet build GuardianEye.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test GuardianEye.slnx --configuration Release --no-build --logger "trx;LogFileName=test-results.trx"
