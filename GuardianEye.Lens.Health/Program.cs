@@ -198,46 +198,27 @@ try
             return;
         }
 
+        // The household's people are defined in core (GuardianEye.Data.HouseholdPeople); these flags are only a front for it.
         await using var db = await coreFactory.CreateDbContextAsync();
-        var household = await db.Households.FirstAsync();
-
-        async Task<DataSubject> Person(string name) =>
-            await db.DataSubjects.FirstOrDefaultAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == name)
-            ?? throw new InvalidOperationException($"No person named '{name}'. Add them first with --add-person.");
+        var people = new HouseholdPeople(db);
 
         if (Arg(args, "--add-person") is { } newName)
         {
-            if (await db.DataSubjects.AnyAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == newName))
-            { Console.WriteLine($"'{newName}' already exists."); return; }
-            db.DataSubjects.Add(new DataSubject { HouseholdId = household.Id, Kind = DataSubjectKind.Person, DisplayName = newName });
-            await db.SaveChangesAsync();
-            Console.WriteLine($"Added person '{newName}'.");
+            Console.WriteLine(await people.AddPersonAsync(newName) is null ? $"'{newName}' already exists." : $"Added person '{newName.Trim()}'.");
         }
         else if (Arg(args, "--rename-person") is { } oldName)
         {
-            var newName2 = Arg(args, "--to")?.Trim() is { Length: > 0 } n ? n : throw new ArgumentException("--to \"New name\" is required.");
-            var person = await Person(oldName);
-            if (await db.DataSubjects.AnyAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == newName2 && s.Id != person.Id))
-                throw new InvalidOperationException($"'{newName2}' is already another person in this household.");
-            person.DisplayName = newName2;
-            await db.SaveChangesAsync();
-            Console.WriteLine($"Renamed '{oldName}' to '{newName2}'. Records, sign-in links and Epic connections follow the person.");
+            var renamed = await people.RenamePersonAsync(oldName, Arg(args, "--to") ?? throw new ArgumentException("--to \"New name\" is required."));
+            Console.WriteLine($"Renamed '{oldName}' to '{renamed.DisplayName}'. Records, sign-in links and Epic connections follow the person.");
         }
         else if (Arg(args, "--link-account") is { } login)
         {
-            var person = await Person(Arg(args, "--person") ?? throw new ArgumentException("--person \"Name\" is required."));
-            var existing = await db.PersonAccounts.FirstOrDefaultAsync(a => a.HouseholdId == household.Id && a.Login == login);
-            if (existing is not null && existing.PersonId != person.Id) throw new InvalidOperationException("That login is already linked to a different person. Remove the link in the database first if that is intended.");
-            if (existing is null) db.PersonAccounts.Add(new PersonAccount { HouseholdId = household.Id, Login = login, PersonId = person.Id });
-            await db.SaveChangesAsync();
+            var person = await people.LinkAccountAsync(login, Arg(args, "--person") ?? throw new ArgumentException("--person \"Name\" is required."));
             Console.WriteLine($"Linked a login to '{person.DisplayName}'.");
         }
         else if (Arg(args, "--add-guardian") is { } guardianName)
         {
-            var guardian = await Person(guardianName);
-            var child = await Person(Arg(args, "--child") ?? throw new ArgumentException("--child \"Name\" is required."));
-            db.Guardianships.Add(new Guardianship { HouseholdId = household.Id, GuardianId = guardian.Id, ChildId = child.Id, StartsOn = DateOnly.FromDateTime(DateTime.UtcNow) });
-            await db.SaveChangesAsync();
+            var (guardian, child) = await people.AddGuardianAsync(guardianName, Arg(args, "--child") ?? throw new ArgumentException("--child \"Name\" is required."));
             Console.WriteLine($"'{guardian.DisplayName}' is now guardian of '{child.DisplayName}'.");
         }
         return;
