@@ -154,15 +154,15 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             var sensitivity = sensitiveHint || FhirFields.LooksSensitive(system, code) || FhirFields.LooksSensitiveMedication(type, display) ? Sensitivity.Sensitive : Sensitivity.Standard;
             var current = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subjectId && r.ProviderId == provider.Id && r.FhirId == fhirId && r.IsCurrent && r.ResourceType == type);
             var version = 1;
+            var isUpdate = false;
             if (current is not null)
             {
                 current.IsCurrent = false;
                 current.SupersededAt = DateTimeOffset.UtcNow;
                 version = current.Version + 1;
                 sensitivity = Sensitivity.Max(sensitivity, current.Sensitivity);
-                updated++;
+                isUpdate = true;
             }
-            else added++;
 
             db.Resources.Add(new HealthResource
             {
@@ -172,6 +172,8 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 IngestRunId = run.Id, SourceRecordId = fhirId, ContentHash = hash, MappingVersion = MapperVersion,
             });
             await db.SaveChangesAsync();
+            // Count only after the save succeeds, so a failed run reports what was actually kept.
+            if (isUpdate) updated++; else added++;
         }
 
         try
@@ -252,8 +254,8 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                     EffectiveAt = DateTimeOffset.UtcNow, Display = file.FileName, Sensitivity = baseSensitivity, ProviderId = provider.Id,
                     SourceDocumentId = doc.Id, IngestRunId = run.Id, SourceRecordId = doc.Id.ToString(), ContentHash = hash, MappingVersion = MapperVersion,
                 });
-                added++;
                 await db.SaveChangesAsync();
+                added++;
             }
         }
         catch (Exception ex)
