@@ -47,18 +47,40 @@ public static class EpicSync
         "DocumentReference?patient={p}&type=http://loinc.org|34133-9", "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
     ];
 
+    /// <summary>One sign-in or refresh result. The refresh token is null when the server issued none.</summary>
+    public sealed record EpicTokens(string Access, string? Refresh, string? Patient, JsonElement Raw);
+
+    /// <summary>The server rejected a refresh token (revoked, expired or already used): the person has to sign in again.</summary>
+    public sealed class EpicReconnectRequiredException(string message) : Exception(message);
+
     public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool probeRefresh = false, string? clientSecret = null)
+    {
+        fhirBase = fhirBase.TrimEnd('/');
+        var (_, tokenUrl) = await DiscoverAsync(http, fhirBase, ct);
+        var tokens = await SignInAsync(http, fhirBase, clientId, port, say, ct, probeRefresh, clientSecret);
+        if (probeRefresh) await ProbeRefreshAsync(http, tokenUrl, clientId, clientSecret, tokens.Raw, say, ct);
+        return await FetchAsync(http, fhirBase, tokens.Access, tokens.Patient ?? throw new InvalidOperationException("The response had no 'patient'."), ct);
+    }
+
+    /// <summary>Reads the authorization and token endpoints from the server, refusing any that sit on another host.</summary>
+    public static async Task<(string Authorize, string Token)> DiscoverAsync(HttpClient http, string fhirBase, CancellationToken ct)
     {
         fhirBase = fhirBase.TrimEnd('/');
         var origin = new Uri(fhirBase);
         if (origin.Scheme != Uri.UriSchemeHttps) throw new ArgumentException("The FHIR endpoint must be https.");
-
-        // --== Discover the authorization and token endpoints ==-- //
         using var cfg = JsonDocument.Parse(await GetStringAsync(http, fhirBase + "/.well-known/smart-configuration", null, ct));
         var authorize = Required(cfg, "authorization_endpoint");
         var tokenUrl = Required(cfg, "token_endpoint");
         if (new Uri(authorize).Host != origin.Host || new Uri(tokenUrl).Host != origin.Host)
             throw new InvalidOperationException("The sign-in endpoints are on a different host than the FHIR endpoint; refusing to continue.");
+        return (authorize, tokenUrl);
+    }
+
+    /// <summary>Signs in on the health system's own page and exchanges the code for tokens. <paramref name="offlineAccess"/> asks for a refresh token.</summary>
+    public static async Task<EpicTokens> SignInAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool offlineAccess = false, string? clientSecret = null)
+    {
+        fhirBase = fhirBase.TrimEnd('/');
+        var (authorize, tokenUrl) = await DiscoverAsync(http, fhirBase, ct);
 
         // --== Sign in on the health system's own page ==-- //
         var redirect = $"http://localhost:{port}/callback";
@@ -66,7 +88,7 @@ public static class EpicSync
         var state = Pkce.Base64Url(RandomNumberGenerator.GetBytes(24));
         var url = authorize + "?" + string.Join("&", new Dictionary<string, string>
         {
-            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["scope"] = string.Join(' ', probeRefresh ? Scopes.Append("offline_access") : Scopes),
+            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["scope"] = string.Join(' ', offlineAccess ? Scopes.Append("offline_access") : Scopes),
             ["state"] = state, ["aud"] = fhirBase, ["code_challenge"] = Pkce.Challenge(verifier), ["code_challenge_method"] = "S256",
         }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
 
@@ -96,10 +118,42 @@ public static class EpicSync
         }.WithSecret(clientSecret)), ct);
         var tokenBody = await tokenResponse.Content.ReadAsStringAsync(ct);
         if (!tokenResponse.IsSuccessStatusCode) throw new InvalidOperationException($"Token request failed: HTTP {(int)tokenResponse.StatusCode}{OAuthError(tokenBody)}.");
-        using var token = JsonDocument.Parse(tokenBody);
-        var access = Required(token, "access_token");
-        var patient = Required(token, "patient");
-        if (probeRefresh) await ProbeRefreshAsync(http, tokenUrl, clientId, clientSecret, token.RootElement, say, ct);
+        return ReadTokens(tokenBody);
+    }
+
+    /// <summary>
+    /// Trades a refresh token for a new access token with no sign-in. Epic rotates refresh tokens, so the caller must keep
+    /// <see cref="EpicTokens.Refresh"/> from the result and discard the one it sent. An invalid_grant answer means the token
+    /// is no longer good and raises <see cref="EpicReconnectRequiredException"/>; any other failure is transient.
+    /// </summary>
+    public static async Task<EpicTokens> RefreshAsync(HttpClient http, string tokenUrl, string clientId, string? clientSecret, string refreshToken, CancellationToken ct)
+    {
+        using var res = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken, ["client_id"] = clientId,
+        }.WithSecret(clientSecret)), ct);
+        var body = await res.Content.ReadAsStringAsync(ct);
+        if (res.IsSuccessStatusCode) return ReadTokens(body);
+        var detail = OAuthError(body);
+        if (detail.Contains("invalid_grant", StringComparison.Ordinal))
+            throw new EpicReconnectRequiredException($"Epic no longer accepts the saved sign-in{detail}.");
+        throw new InvalidOperationException($"Token refresh failed: HTTP {(int)res.StatusCode}{detail}.");
+    }
+
+    private static EpicTokens ReadTokens(string body)
+    {
+        using var token = JsonDocument.Parse(body);
+        var raw = token.RootElement.Clone();
+        string? Opt(string n) => raw.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
+        return new EpicTokens(Opt("access_token") ?? throw new InvalidOperationException("The response had no 'access_token'."), Opt("refresh_token"), Opt("patient"), raw);
+    }
+
+    /// <summary>Reads the patient's record with an access token, read-only, including downloadable C-CDA documents.</summary>
+    public static async Task<EpicFetch> FetchAsync(HttpClient http, string fhirBase, string access, string patient, CancellationToken ct)
+    {
+        fhirBase = fhirBase.TrimEnd('/');
+        var origin = new Uri(fhirBase);
+        if (origin.Scheme != Uri.UriSchemeHttps) throw new ArgumentException("The FHIR endpoint must be https.");
 
         // --== Fetch, read-only ==-- //
         var resources = new List<JsonElement>();

@@ -49,6 +49,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | rclone remotes `gdrive` and `gdrive-crypt` | `%APPDATA%\rclone\rclone.conf` | Re-run `rclone config`. You must enter the same crypt password and salt, which are saved in Bitwarden, or the backups cannot be read |
 | Google Cloud OAuth client for rclone | Google Cloud Console project (a Desktop app client, published "In production") | Create a new client and edit the `gdrive` remote. Files made by an older client id are invisible to a newer one (the `drive.file` scope), so re-upload and delete the old folder in Drive by hand |
 | Auth0 allow-list | Auth0 Action `GuardianEye allow-list`, secret `ALLOWED_USERS` | Re-add the IDs (section 5) |
+| Epic client secret (production) and refresh tokens | Bitwarden Secrets Manager. User Secrets for `GuardianEye.Lens.Health` hold only ids: `GuardianEye:Epic:ClientId`, `ClientSecretId`, `TokenProjectId`. One refresh-token secret per connection, named `Epic:RefreshToken:<id>`, is created and rewritten by the Health Lens | A lost client secret is regenerated in Epic's app registration. A lost or expired refresh token means signing in again with `--epic-connect` |
 
 Check User Secrets with `dotnet user-secrets list --project GuardianEye.Gateway`. Do not paste the output anywhere, because it includes the database password.
 
@@ -113,6 +114,8 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 **After changing gateway code:** run `install-gateway-service.ps1` (elevated). It publishes and restarts the service.
 
 **After changing Pets Lens code (Claude Code on this PC):** stop the Lens (`Stop-Process` on the `dotnet` process running `GuardianEye.Lens.Pets.dll`), run `publish-pets-lens.ps1`, then reconnect in Claude Code with `/mcp`. Publishing fails while a client holds the DLL.
+
+**Connecting a health record for passive refresh (Epic):** publish the Health Lens, then run `dotnet GuardianEye.Lens.Health.dll --epic-connect --epic-base <the system's FHIR R4 address> --person "Name" --provider "Name"` and sign in on the health system's page. This saves a refresh token and imports the record. `--epic-sync-all` then refreshes every connection with no sign-in; `scripts\sync-epic.ps1 -Register` schedules it daily at 06:00. `--epic-status` lists each connection's last sync and which need a new sign-in. Epic retires a refresh token each time it is used, and the health system sets how long an unused sign-in lasts, so a connection that cannot refresh is marked needs-reconnect and skipped until you run `--epic-connect` again. The sandbox cannot be connected: it holds made-up patients.
 
 **Phones and AI clients cache the tool list.** After a tool is added or renamed, start a new chat or toggle the connector.
 

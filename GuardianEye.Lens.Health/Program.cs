@@ -18,16 +18,31 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //   --epic-sync [--epic-base <url>] [--dry-run] [--probe-refresh] [--person "Name" --provider "Name"]
 //                                               sign in to an Epic health system (SMART, PKCE) and import your own record;
 //                                               the default endpoint is Epic's sandbox, which only allows --dry-run
+//   --epic-connect --epic-base <url> --person "Name" --provider "Name"
+//                                               sign in once and save a refresh token (Secrets Manager) so the record can be refreshed
+//   --epic-sync-all                             refresh every connected record with no sign-in (run this on a schedule; exits 1 if any fails)
+//   --epic-status                               list connections: last synced, and which need a new sign-in
 //   --add-person "Name"                         add a person
 //   --link-account "<login>" --person "Name"    link a login (issuer|sub, or "local") to a person
 //   --add-guardian "Guardian" --child "Name"    record an active guardianship starting today
 static string? Arg(string[] a, string name) { var i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
+// A secret's value comes from Bitwarden Secrets Manager (BWS_ACCESS_TOKEN and the bws CLI); configuration holds only its id.
+static string? ReadVaultSecret(string? secretId, string what)
+{
+    if (secretId is not { Length: > 0 }) return null;
+    var fromVault = GuardianEye.Core.Configuration.SecretsManagerConfigurationExtensions.AddSecretsManager(new ConfigurationBuilder(), [new GuardianEye.Core.Configuration.SecretMapping(secretId, "Secret")]).Build();
+    return fromVault["Secret"]?.Trim() ?? throw new InvalidOperationException($"Could not read the {what} from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?).");
+}
+
 var migrate = args.Contains("--migrate");
 var reflag = args.Contains("--reflag-medications");
 var reimport = args.Contains("--reimport-documents");
 var epic = args.Contains("--epic-sync");
-var admin = migrate || reflag || reimport || epic || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
+var epicConnect = args.Contains("--epic-connect");
+var epicSyncAll = args.Contains("--epic-sync-all");
+var epicStatus = args.Contains("--epic-status");
+var admin = migrate || reflag || reimport || epic || epicConnect || epicSyncAll || epicStatus || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
 
 // stdout is the MCP transport in server mode, so the console sink is only safe for administrative commands.
 SerilogSetup.Configure(includeConsoleSink: admin, path: LogPath);
@@ -61,6 +76,60 @@ try
             return;
         }
 
+        if (epicStatus)
+        {
+            await using var health = await host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>().CreateDbContextAsync();
+            var rows = await (from c in health.EpicConnections
+                              join p in health.Providers on c.ProviderId equals p.Id
+                              select new { c.Id, c.SubjectId, Provider = p.Name, c.Status, c.LastSyncedAt, c.LastError }).ToListAsync();
+            if (rows.Count == 0) { Console.WriteLine("No Epic connections. Add one with --epic-connect."); return; }
+            await using var core = await coreFactory.CreateDbContextAsync();
+            foreach (var r in rows)
+            {
+                var person = await core.DataSubjects.Where(s => s.Id == r.SubjectId).Select(s => s.DisplayName).FirstAsync();
+                Console.WriteLine($"{person} / {r.Provider}: {r.Status}, last synced {(r.LastSyncedAt is { } t ? t.ToString("u") : "never")}{(r.LastError is { Length: > 0 } e ? " (last error: " + e + ")" : "")}");
+            }
+            return;
+        }
+
+        if (epicConnect || epicSyncAll)
+        {
+            // Two runs at once would race on the rotating refresh token, so only one may run.
+            using var gate = new Mutex(false, "Global\\GuardianEye.EpicSync");
+            if (!gate.WaitOne(0)) throw new InvalidOperationException("Another Epic sync is already running.");
+            var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:ClientId' in user secrets.");
+            var clientSecret = ReadVaultSecret(builder.Configuration["GuardianEye:Epic:ClientSecretId"], "Epic client secret");
+            var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens).");
+            var connector = new GuardianEye.Lens.Health.Services.EpicConnector(host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>(),
+                host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>(), documentRoot, new GuardianEye.Lens.Health.Services.BwsRefreshTokenStore(projectId));
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
+
+            if (epicSyncAll)
+            {
+                var results = await connector.SyncAllAsync(http, clientId, clientSecret, CancellationToken.None);
+                foreach (var r in results) Console.WriteLine($"{r.Person} / {r.Provider}: {(r.Succeeded ? "ok" : "FAILED")} - {r.Message}");
+                Console.WriteLine(results.Count == 0 ? "No active Epic connections." : $"{results.Count(r => r.Succeeded)} of {results.Count} refreshed.");
+                if (results.Any(r => !r.Succeeded)) Environment.ExitCode = 1;
+                return;
+            }
+
+            var fhirBase = Arg(args, "--epic-base") ?? throw new ArgumentException("--epic-base <url> is required (the health system's Epic FHIR R4 address).");
+            if (fhirBase.TrimEnd('/').Contains("fhir.epic.com", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Epic's sandbox holds made-up patients and cannot be connected to a real person.");
+            await using var core = await coreFactory.CreateDbContextAsync();
+            var personName = Arg(args, "--person") ?? throw new ArgumentException("--person \"Name\" is required.");
+            var who = await core.DataSubjects.FirstOrDefaultAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == personName)
+                ?? throw new InvalidOperationException($"No person named '{personName}'.");
+            var providerName = Arg(args, "--provider") ?? throw new ArgumentException("--provider \"Name\" is required (add it first with add_health_provider).");
+            await using var health = await host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>().CreateDbContextAsync();
+            var provider = await health.Providers.FirstOrDefaultAsync(p => p.Name.ToLower() == providerName.ToLower())
+                ?? throw new InvalidOperationException($"Unknown provider '{providerName}'. Add it first with add_health_provider.");
+            var householdId = await core.Households.Select(h => h.Id).FirstAsync();
+            var summary = await connector.ConnectAsync(http, fhirBase, clientId, clientSecret, 8765, Console.WriteLine, householdId, who.Id, provider, CancellationToken.None);
+            foreach (var w in summary.Warnings) Console.WriteLine("Warning: " + w);
+            Console.WriteLine($"Connected {who.DisplayName} to {provider.Name}. Imported {summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged ({summary.Documents} C-CDA documents). Later refreshes need no sign-in: --epic-sync-all.");
+            return;
+        }
+
         if (epic)
         {
             var sandbox = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4";
@@ -71,12 +140,7 @@ try
             var clientId = builder.Configuration[isSandbox ? "GuardianEye:Epic:NonProdClientId" : "GuardianEye:Epic:ClientId"]
                 ?? throw new InvalidOperationException($"Missing 'GuardianEye:Epic:{(isSandbox ? "NonProdClientId" : "ClientId")}' in user secrets.");
             // A confidential client's secret lives in Bitwarden Secrets Manager; the config holds only the secret's id.
-            string? clientSecret = null;
-            if (builder.Configuration[isSandbox ? "GuardianEye:Epic:SandboxClientSecretId" : "GuardianEye:Epic:ClientSecretId"] is { Length: > 0 } secretId)
-            {
-                var fromVault = GuardianEye.Core.Configuration.SecretsManagerConfigurationExtensions.AddSecretsManager(new ConfigurationBuilder(), [new GuardianEye.Core.Configuration.SecretMapping(secretId, "Secret")]).Build();
-                clientSecret = fromVault["Secret"]?.Trim() ?? throw new InvalidOperationException("Could not read the Epic client secret from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?).");
-            }
+            var clientSecret = ReadVaultSecret(builder.Configuration[isSandbox ? "GuardianEye:Epic:SandboxClientSecretId" : "GuardianEye:Epic:ClientSecretId"], "Epic client secret");
             using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
             var probe = args.Contains("--probe-refresh");
             if (probe && !(isSandbox && dryRun)) throw new InvalidOperationException("--probe-refresh is for the sandbox with --dry-run only.");
@@ -107,22 +171,13 @@ try
             await using var health = await host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>().CreateDbContextAsync();
             var provider = await health.Providers.FirstOrDefaultAsync(p => p.Name.ToLower() == providerName.ToLower())
                 ?? throw new InvalidOperationException($"Unknown provider '{providerName}'. Add it first with add_health_provider.");
-            var name = $"epic-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json";
-            await File.WriteAllTextAsync(Path.Combine(documentRoot, "Pending", name), GuardianEye.Lens.Health.Services.EpicSync.ToBundle(fetched.Resources));
             var hh = await core.Households.Select(h => h.Id).FirstAsync();
-            var result = await host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>().ImportAsync(hh, who.Id, provider, "standard", name, "Epic FHIR sync");
-            var importer = host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>();
-            var added = result.Added; var updated = result.Updated; var skipped = result.Skipped;
-            foreach (var w in result.Warnings) Console.WriteLine("Warning: " + w);
-            foreach (var d in documents)
-            {
-                var docName = $"epic-doc-{d.Id}.xml";
-                await File.WriteAllBytesAsync(Path.Combine(documentRoot, "Pending", docName), d.Bytes);
-                var dr = await importer.ImportAsync(hh, who.Id, provider, "standard", docName, "Epic FHIR sync (C-CDA document)");
-                added += dr.Added; updated += dr.Updated; skipped += dr.Skipped;
-                foreach (var w in dr.Warnings) Console.WriteLine("Warning: " + w);
-            }
-            Console.WriteLine($"Imported for {who.DisplayName}: {added} added, {updated} updated, {skipped} unchanged ({documents.Count} C-CDA documents).");
+            var oneOff = new GuardianEye.Lens.Health.Services.EpicConnector(host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>(),
+                host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>(), documentRoot, new GuardianEye.Lens.Health.Services.BwsRefreshTokenStore(""));
+            var imported = await oneOff.ImportAsync(hh, who.Id, provider, fetched);
+            foreach (var w in imported.Warnings) Console.WriteLine("Warning: " + w);
+            var (added, updated, skipped) = (imported.Added, imported.Updated, imported.Skipped);
+            Console.WriteLine($"Imported for {who.DisplayName}: {added} added, {updated} updated, {skipped} unchanged ({imported.Documents} C-CDA documents).");
             return;
         }
 
