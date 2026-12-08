@@ -42,15 +42,15 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
 
     /// <summary>Signs the person in once, saves the refresh token, records the connection and imports their record.</summary>
     public async Task<EpicImportSummary> ConnectAsync(HttpClient http, string fhirBase, string clientId, string? clientSecret, int port, Action<string> say,
-        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct, string? redirectUri = null)
+        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct, string? redirectUri = null, string? clientSecretId = null)
     {
         var tokens = await EpicSync.SignInAsync(http, fhirBase.TrimEnd('/'), clientId, port, say, ct, offlineAccess: true, clientSecret, redirectUri);
-        return await CompleteConnectionAsync(http, fhirBase, tokens, householdId, subjectId, provider, ct);
+        return await CompleteConnectionAsync(http, fhirBase, tokens, householdId, subjectId, provider, ct, clientSecretId);
     }
 
     /// <summary>Everything after the sign-in: save the token and connection first (so a failed fetch never loses a sign-in), then fetch and import.</summary>
     public async Task<EpicImportSummary> CompleteConnectionAsync(HttpClient http, string fhirBase, EpicSync.EpicTokens tokens,
-        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct)
+        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct, string? clientSecretId = null)
     {
         fhirBase = fhirBase.TrimEnd('/');
         var patient = tokens.Patient ?? throw new InvalidOperationException("The response had no 'patient'.");
@@ -65,13 +65,14 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
             {
                 var id = Guid.NewGuid();
                 var secretId = await store.CreateAsync($"Epic:RefreshToken:{id:N}", refresh, ct);
-                db.EpicConnections.Add(new EpicConnection { Id = id, HouseholdId = householdId, SubjectId = subjectId, ProviderId = provider.Id, FhirBase = fhirBase, PatientFhirId = patient, RefreshTokenSecretId = secretId });
+                db.EpicConnections.Add(new EpicConnection { Id = id, HouseholdId = householdId, SubjectId = subjectId, ProviderId = provider.Id, FhirBase = fhirBase, PatientFhirId = patient, RefreshTokenSecretId = secretId, ClientSecretId = clientSecretId });
                 connectionId = id;
             }
             else
             {
                 await store.WriteAsync(existing.RefreshTokenSecretId, refresh, ct);
                 existing.FhirBase = fhirBase; existing.PatientFhirId = patient; existing.Status = EpicConnection.Active; existing.LastError = null;
+                if (clientSecretId is not null) existing.ClientSecretId = clientSecretId;
                 connectionId = existing.Id;
             }
             await db.SaveChangesAsync(ct);
@@ -98,8 +99,11 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
         return summary with { Warnings = [.. summary.Warnings, .. fetched.Notes.Select(n => "Epic: " + n)] };
     }
 
-    /// <summary>Refreshes every connection that is still active. A failure on one never stops the others; each is recorded on its own row.</summary>
-    public async Task<IReadOnlyList<EpicSyncResult>> SyncAllAsync(HttpClient http, string clientId, string? clientSecret, CancellationToken ct)
+    /// <summary>
+    /// Refreshes every connection that is still active. A failure on one never stops the others; each is recorded on its own row.
+    /// A connection with its own <see cref="EpicConnection.ClientSecretId"/> reads that secret through <paramref name="secretFor"/>; the rest use <paramref name="clientSecret"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<EpicSyncResult>> SyncAllAsync(HttpClient http, string clientId, string? clientSecret, CancellationToken ct, Func<string, CancellationToken, Task<string?>>? secretFor = null)
     {
         List<Guid> ids;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
@@ -107,7 +111,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
 
         var results = new List<EpicSyncResult>();
         foreach (var id in ids)
-            results.Add(await SyncOneAsync(http, id, clientId, clientSecret, ct));
+            results.Add(await SyncOneAsync(http, id, clientId, clientSecret, secretFor, ct));
         return results;
     }
 
@@ -116,7 +120,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
     private static string Summarize(IReadOnlyList<string> notes) =>
         string.Join("; ", notes.Take(3)) + (notes.Count > 3 ? $" (+{notes.Count - 3} more)" : "");
 
-    private async Task<EpicSyncResult> SyncOneAsync(HttpClient http, Guid id, string clientId, string? clientSecret, CancellationToken ct)
+    private async Task<EpicSyncResult> SyncOneAsync(HttpClient http, Guid id, string clientId, string? defaultSecret, Func<string, CancellationToken, Task<string?>>? secretFor, CancellationToken ct)
     {
         EpicConnection conn;
         string person, providerName;
@@ -142,6 +146,9 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
         try
         {
             var (_, tokenUrl) = await EpicSync.DiscoverAsync(http, conn.FhirBase, ct);
+            var clientSecret = defaultSecret;
+            if (conn.ClientSecretId is { Length: > 0 } secretId)
+                clientSecret = secretFor is null ? throw new InvalidOperationException("This connection has its own client secret but no way to read it.") : await secretFor(secretId, ct);
             var saved = await store.ReadAsync(conn.RefreshTokenSecretId, ct);
             var tokens = await EpicSync.RefreshAsync(http, tokenUrl, clientId, clientSecret, saved, ct);
             if (tokens.Refresh is { } next && next != saved)

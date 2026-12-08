@@ -57,14 +57,14 @@ public class EpicConnectorTests(DbFixture fx)
     private static HttpResponseMessage Granted(string access, string? refresh) =>
         Json("{\"access_token\":\"" + access + "\",\"expires_in\":3600,\"patient\":\"pat1\"" + (refresh is null ? "" : ",\"refresh_token\":\"" + refresh + "\"") + "}");
 
-    private async Task<(EpicConnection Conn, Guid Person)> Connection(MemoryStore store, string refresh)
+    private async Task<(EpicConnection Conn, Guid Person)> Connection(MemoryStore store, string refresh, string? clientSecretId = null)
     {
         var person = fx.NewPerson();
         await using var db = fx.Health();
         var provider = new Provider { HouseholdId = fx.HouseholdId, Name = "Epic-" + Guid.NewGuid().ToString("N")[..8], DefaultSensitivity = Sensitivity.Standard };
         db.Providers.Add(provider);
         var secret = await store.CreateAsync("t", refresh, default);
-        var conn = new EpicConnection { HouseholdId = fx.HouseholdId, SubjectId = person.Id, ProviderId = provider.Id, FhirBase = Base, PatientFhirId = "pat1", RefreshTokenSecretId = secret };
+        var conn = new EpicConnection { HouseholdId = fx.HouseholdId, SubjectId = person.Id, ProviderId = provider.Id, FhirBase = Base, PatientFhirId = "pat1", RefreshTokenSecretId = secret, ClientSecretId = clientSecretId };
         db.EpicConnections.Add(conn);
         await db.SaveChangesAsync();
         return (conn, person.Id);
@@ -334,5 +334,57 @@ public class EpicConnectorTests(DbFixture fx)
         var row = await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person);
         Assert.NotNull(row.LastSyncedAt);
         Assert.Null(row.LastError);
+    }
+
+    [DbFact]
+    public async Task Each_connection_uses_its_own_client_secret_and_the_rest_use_the_default()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        await Connection(store, "r-own", "secret-id-a");
+        await Connection(store, "r-default");
+        var epic = new Epic(form => Granted("a-" + Guid.NewGuid().ToString("N"), "n-" + form["refresh_token"]));
+        var read = new List<string>();
+
+        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", "default-secret", default,
+            (id, _) => { read.Add(id); return Task.FromResult<string?>("own-" + id); });
+
+        Assert.All(results, r => Assert.True(r.Succeeded, r.Message));
+        Assert.Equal(["secret-id-a"], read);
+        Assert.Equal("own-secret-id-a", epic.TokenRequests.Single(t => t["refresh_token"] == "r-own")["client_secret"]);
+        Assert.Equal("default-secret", epic.TokenRequests.Single(t => t["refresh_token"] == "r-default")["client_secret"]);
+    }
+
+    [DbFact]
+    public async Task A_client_secret_that_cannot_be_read_fails_only_that_connection_and_keeps_it_active()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (broken, _) = await Connection(store, "r-broken", "secret-id-x");
+        await Connection(store, "r-fine");
+        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
+
+        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
+            (_, _) => throw new InvalidOperationException("vault unavailable"));
+
+        Assert.Single(results, r => r.Succeeded);
+        Assert.Single(results, r => !r.Succeeded);
+        Assert.Equal(EpicConnection.Active, (await Reload(broken.Id)).Status);
+        Assert.Single(epic.TokenRequests); // the unreadable one never reached Epic, and its saved token was not spent
+        Assert.Equal("r-broken", store.Values[broken.RefreshTokenSecretId]);
+    }
+
+    [DbFact]
+    public async Task Connecting_records_the_client_secret_id_for_later_refreshes()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (person, provider) = await PersonAndProvider();
+        var epic = new Epic(_ => Granted("x", "y"));
+
+        await Connector(store).CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("tok-" + Guid.NewGuid().ToString("N"), "r1"), fx.HouseholdId, person, provider, default, "secret-id-z");
+
+        await using var check = fx.Health();
+        Assert.Equal("secret-id-z", (await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person)).ClientSecretId);
     }
 }
