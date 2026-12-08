@@ -75,6 +75,12 @@ try
             foreach (var note in fetched.Notes) Console.WriteLine("Note: " + note);
             var byType = fetched.Resources.GroupBy(r => r.GetProperty("resourceType").GetString()).OrderByDescending(g => g.Count()).Select(g => $"{g.Key}: {g.Count()}");
             Console.WriteLine($"Fetched {fetched.Resources.Count} resources ({string.Join(", ", byType)}).");
+            var documents = fetched.Documents ?? [];
+            if (documents.Count > 0)
+            {
+                var converted = documents.Select(d => GuardianEye.Lens.Health.Services.CcdaConverter.Convert(d.Bytes)).ToList();
+                Console.WriteLine($"Downloaded {documents.Count} C-CDA documents; the converter read {converted.Sum(c => c.Resources.Count)} resources from them ({string.Join(", ", converted.SelectMany(c => c.Resources).GroupBy(r => r.Type).OrderByDescending(g => g.Count()).Select(g => $"{g.Key}: {g.Count()}"))}).");
+            }
             if (dryRun)
             {
                 // Sandbox samples are made-up patients, so saving one to a local file for inspection is safe; a real endpoint never is.
@@ -96,8 +102,18 @@ try
             await File.WriteAllTextAsync(Path.Combine(documentRoot, "Pending", name), GuardianEye.Lens.Health.Services.EpicSync.ToBundle(fetched.Resources));
             var hh = await core.Households.Select(h => h.Id).FirstAsync();
             var result = await host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>().ImportAsync(hh, who.Id, provider, "standard", name, "Epic FHIR sync");
-            Console.WriteLine($"Imported for {who.DisplayName}: {result.Added} added, {result.Updated} updated, {result.Skipped} unchanged.");
+            var importer = host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>();
+            var added = result.Added; var updated = result.Updated; var skipped = result.Skipped;
             foreach (var w in result.Warnings) Console.WriteLine("Warning: " + w);
+            foreach (var d in documents)
+            {
+                var docName = $"epic-doc-{d.Id}.xml";
+                await File.WriteAllBytesAsync(Path.Combine(documentRoot, "Pending", docName), d.Bytes);
+                var dr = await importer.ImportAsync(hh, who.Id, provider, "standard", docName, "Epic FHIR sync (C-CDA document)");
+                added += dr.Added; updated += dr.Updated; skipped += dr.Skipped;
+                foreach (var w in dr.Warnings) Console.WriteLine("Warning: " + w);
+            }
+            Console.WriteLine($"Imported for {who.DisplayName}: {added} added, {updated} updated, {skipped} unchanged ({documents.Count} C-CDA documents).");
             return;
         }
 
