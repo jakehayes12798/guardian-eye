@@ -69,6 +69,27 @@ public class ImportAndToolTests(DbFixture fx)
     }
 
     [DbFact]
+    public async Task A_failed_import_is_recorded_as_failed_and_keeps_what_was_saved()
+    {
+        var owner = fx.NewPerson(); var prov = await NewProvider();
+        var good = Uid("obs");
+        // The second entry cannot be stored (its id is longer than the 200-character column), so the import fails after the first was saved.
+        var bad = "{\"resourceType\":\"Observation\",\"id\":\"" + new string('x', 300) + "\",\"status\":\"final\",\"code\":{\"text\":\"too long\"}}";
+        var first = "{\"resourceType\":\"Observation\",\"id\":\"" + good + "\",\"status\":\"final\",\"code\":{\"text\":\"ok\"}}";
+        var bundle = "{\"resourceType\":\"Bundle\",\"type\":\"collection\",\"entry\":[{\"resource\":" + first + "},{\"resource\":" + bad + "}]}";
+
+        await Assert.ThrowsAnyAsync<Exception>(async () => await Importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", Pending("fail.json", bundle), null));
+
+        await using var db = fx.Health();
+        var run = await db.IngestRuns.SingleAsync(r => r.ProviderId == prov.Id);
+        Assert.Equal("failed", run.Outcome);
+        Assert.NotNull(run.FinishedAt);
+        Assert.Equal(1, run.Added);
+        Assert.Contains("Import stopped", run.Warnings);
+        Assert.True(await db.Resources.AnyAsync(r => r.SubjectId == owner.Id && r.FhirId == good));
+    }
+
+    [DbFact]
     public async Task Mental_health_codes_and_sensitive_providers_are_marked_sensitive()
     {
         var owner = fx.NewPerson();

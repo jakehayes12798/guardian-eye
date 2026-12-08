@@ -26,6 +26,7 @@ Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lense
   kept in one user-level environment variable, `GuardianEye__Database__ConnectionStringSecretId`, so no project reads another's User Secrets. The setup, backup, restore and test-database scripts read it the same way.
 
 ### Fixed
+- Health Lens: an import that fails part-way now marks its ingest run `failed` (with the error type and the counts so far) instead of leaving it `running` forever. Records saved before the failure are kept (ADR-0009).
 - `restore-test.ps1` compared row counts only for the `core` and `pets` schemas, so the restore test never covered Health records. It now compares every non-system schema, including any added later.
 - Logging: the "Request starting" and "Request finished" lines for `/epic/callback` are no longer written. ASP.NET put the
   whole query string in them, which held Epic's one-time authorization code and the sign-in state.
