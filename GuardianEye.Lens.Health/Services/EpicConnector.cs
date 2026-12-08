@@ -72,7 +72,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
             {
                 await store.WriteAsync(existing.RefreshTokenSecretId, refresh, ct);
                 existing.FhirBase = fhirBase; existing.PatientFhirId = patient; existing.Status = EpicConnection.Active; existing.LastError = null;
-                if (clientSecretId is not null) existing.ClientSecretId = clientSecretId;
+                existing.ClientSecretId = clientSecretId; // what this sign-in used; null means the configured default
                 connectionId = existing.Id;
             }
             await db.SaveChangesAsync(ct);
@@ -101,9 +101,9 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
 
     /// <summary>
     /// Refreshes every connection that is still active. A failure on one never stops the others; each is recorded on its own row.
-    /// A connection with its own <see cref="EpicConnection.ClientSecretId"/> reads that secret through <paramref name="secretFor"/>; the rest use <paramref name="clientSecret"/>.
+    /// When <paramref name="secretFor"/> is given, each connection's secret is read through it (given the connection's own secret id, or null for the configured default), so nothing is read until a connection needs it; otherwise <paramref name="clientSecret"/> is used.
     /// </summary>
-    public async Task<IReadOnlyList<EpicSyncResult>> SyncAllAsync(HttpClient http, string clientId, string? clientSecret, CancellationToken ct, Func<string, CancellationToken, Task<string?>>? secretFor = null)
+    public async Task<IReadOnlyList<EpicSyncResult>> SyncAllAsync(HttpClient http, string clientId, string? clientSecret, CancellationToken ct, Func<string?, CancellationToken, Task<string?>>? secretFor = null)
     {
         List<Guid> ids;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
@@ -120,7 +120,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
     private static string Summarize(IReadOnlyList<string> notes) =>
         string.Join("; ", notes.Take(3)) + (notes.Count > 3 ? $" (+{notes.Count - 3} more)" : "");
 
-    private async Task<EpicSyncResult> SyncOneAsync(HttpClient http, Guid id, string clientId, string? defaultSecret, Func<string, CancellationToken, Task<string?>>? secretFor, CancellationToken ct)
+    private async Task<EpicSyncResult> SyncOneAsync(HttpClient http, Guid id, string clientId, string? defaultSecret, Func<string?, CancellationToken, Task<string?>>? secretFor, CancellationToken ct)
     {
         EpicConnection conn;
         string person, providerName;
@@ -146,9 +146,7 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
         try
         {
             var (_, tokenUrl) = await EpicSync.DiscoverAsync(http, conn.FhirBase, ct);
-            var clientSecret = defaultSecret;
-            if (conn.ClientSecretId is { Length: > 0 } secretId)
-                clientSecret = secretFor is null ? throw new InvalidOperationException("This connection has its own client secret but no way to read it.") : await secretFor(secretId, ct);
+            var clientSecret = secretFor is null ? defaultSecret : await secretFor(conn.ClientSecretId is { Length: > 0 } own ? own : null, ct);
             var saved = await store.ReadAsync(conn.RefreshTokenSecretId, ct);
             var tokens = await EpicSync.RefreshAsync(http, tokenUrl, clientId, clientSecret, saved, ct);
             if (tokens.Refresh is { } next && next != saved)

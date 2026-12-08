@@ -98,7 +98,7 @@ try
             using var gate = new Mutex(false, "Global\\GuardianEye.EpicSync");
             if (!gate.WaitOne(0)) throw new InvalidOperationException("Another Epic sync is already running.");
             var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:ClientId' in user secrets.");
-            var clientSecret = ReadVaultSecret(builder.Configuration["GuardianEye:Epic:ClientSecretId"], "Epic client secret");
+            var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
             var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens).");
             var connector = new GuardianEye.Lens.Health.Services.EpicConnector(host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>(),
                 host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>(), documentRoot, new GuardianEye.Lens.Health.Services.BwsRefreshTokenStore(projectId));
@@ -106,7 +106,7 @@ try
 
             if (epicSyncAll)
             {
-                var results = await connector.SyncAllAsync(http, clientId, clientSecret, CancellationToken.None, (id, _) => Task.FromResult(ReadVaultSecret(id, "Epic client secret")));
+                var results = await connector.SyncAllAsync(http, clientId, null, CancellationToken.None, (id, _) => Task.FromResult(ReadVaultSecret(id ?? defaultSecretId, "Epic client secret")));
                 foreach (var r in results) Console.WriteLine($"{r.Person} / {r.Provider}: {(r.Succeeded ? "ok" : "FAILED")} - {r.Message}");
                 Console.WriteLine(results.Count == 0 ? "No active Epic connections." : $"{results.Count(r => r.Succeeded)} of {results.Count} refreshed.");
                 if (results.Any(r => !r.Succeeded)) Environment.ExitCode = 1;
@@ -125,7 +125,7 @@ try
                 ?? throw new InvalidOperationException($"Unknown provider '{providerName}'. Add it first with add_health_provider.");
             var householdId = await core.Households.Select(h => h.Id).FirstAsync();
             var secretId = Arg(args, "--epic-secret-id");
-            if (secretId is not null) clientSecret = ReadVaultSecret(secretId, "Epic client secret");
+            var clientSecret = ReadVaultSecret(secretId ?? defaultSecretId, "Epic client secret");
             var summary = await connector.ConnectAsync(http, fhirBase, clientId, clientSecret, 8765, Console.WriteLine, householdId, who.Id, provider, CancellationToken.None, builder.Configuration["GuardianEye:Epic:RedirectUri"], secretId);
             foreach (var w in summary.Warnings) Console.WriteLine("Warning: " + w);
             Console.WriteLine($"Connected {who.DisplayName} to {provider.Name}. Imported {summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged ({summary.Documents} C-CDA documents). Later refreshes need no sign-in: --epic-sync-all.");

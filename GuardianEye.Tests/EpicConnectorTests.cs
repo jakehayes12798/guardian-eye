@@ -344,13 +344,11 @@ public class EpicConnectorTests(DbFixture fx)
         await Connection(store, "r-own", "secret-id-a");
         await Connection(store, "r-default");
         var epic = new Epic(form => Granted("a-" + Guid.NewGuid().ToString("N"), "n-" + form["refresh_token"]));
-        var read = new List<string>();
 
-        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", "default-secret", default,
-            (id, _) => { read.Add(id); return Task.FromResult<string?>("own-" + id); });
+        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
+            (id, _) => Task.FromResult<string?>(id is null ? "default-secret" : "own-" + id));
 
         Assert.All(results, r => Assert.True(r.Succeeded, r.Message));
-        Assert.Equal(["secret-id-a"], read);
         Assert.Equal("own-secret-id-a", epic.TokenRequests.Single(t => t["refresh_token"] == "r-own")["client_secret"]);
         Assert.Equal("default-secret", epic.TokenRequests.Single(t => t["refresh_token"] == "r-default")["client_secret"]);
     }
@@ -365,7 +363,7 @@ public class EpicConnectorTests(DbFixture fx)
         var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
 
         var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
-            (_, _) => throw new InvalidOperationException("vault unavailable"));
+            (id, _) => id is null ? Task.FromResult<string?>("default") : throw new InvalidOperationException("vault unavailable"));
 
         Assert.Single(results, r => r.Succeeded);
         Assert.Single(results, r => !r.Succeeded);
@@ -386,5 +384,36 @@ public class EpicConnectorTests(DbFixture fx)
 
         await using var check = fx.Health();
         Assert.Equal("secret-id-z", (await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person)).ClientSecretId);
+    }
+
+    [DbFact]
+    public async Task Reconnecting_without_a_secret_id_goes_back_to_the_default_secret()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (conn, person) = await Connection(store, "r-old", "secret-id-own");
+        Provider provider;
+        await using (var db = fx.Health()) provider = await db.Providers.AsNoTracking().FirstAsync(p => p.Id == conn.ProviderId);
+        var epic = new Epic(_ => Granted("x", "y"));
+
+        await Connector(store).CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("tok-" + Guid.NewGuid().ToString("N"), "r-new"), fx.HouseholdId, person, provider, default);
+
+        Assert.Null((await Reload(conn.Id)).ClientSecretId);
+    }
+
+    [DbFact]
+    public async Task An_unreadable_default_secret_does_not_stop_connections_that_have_their_own()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        await Connection(store, "r-own", "secret-id-own");
+        await Connection(store, "r-default");
+        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
+
+        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
+            (id, _) => id is null ? throw new InvalidOperationException("default secret missing") : Task.FromResult<string?>("own"));
+
+        Assert.Single(results, r => r.Succeeded);
+        Assert.Single(results, r => !r.Succeeded && r.Message.Contains("default secret missing"));
     }
 }
