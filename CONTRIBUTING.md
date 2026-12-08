@@ -31,7 +31,7 @@ tests are skipped. CI runs the same tests against a PostgreSQL service on every 
 
 - Branch from `main`; keep a PR to one logical change.
 - Add or update tests with the change. Database behavior needs a test against real PostgreSQL.
-- Add an entry under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for anything a user or operator would notice.
+- Do not edit [CHANGELOG.md](CHANGELOG.md). Releases are automated and the notes are generated from PR titles, so write the title as the line you want in the release notes.
 - Update the docs that describe what you changed (`docs/operations.md`, the ADR index, the README).
 - Line endings are LF everywhere (`.editorconfig` and `.gitattributes` enforce it).
 - PRs are squash merged, so write the title as the commit message you want to keep.
