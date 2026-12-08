@@ -17,7 +17,7 @@ a real system. Test fixtures must be synthetic. Secrets belong in Bitwarden Secr
 
 ## Build and test
 
-Requires the .NET 10 SDK and, for the database tests, a PostgreSQL 17 server.
+Requires the .NET 11 SDK and, for the database tests, a PostgreSQL 17 server.
 
 ```powershell
 dotnet build GuardianEye.slnx

@@ -26,7 +26,7 @@ already exists.
 
 ### Bills Lens (`GuardianEye.Lens.Bills`)
 
-A .NET 10 app with two run modes:
+A .NET 11 app with two run modes:
 
 - **MCP server mode (default)** — starts an MCP server over stdio and exposes
   `get_all_bills`, which runs configured bill sources and returns consolidated
