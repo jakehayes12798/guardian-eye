@@ -68,7 +68,7 @@ Check it worked: open `C:\Dev\logs\guardianeye-backup.log`. A good night ends wi
 
 One-time rclone setup (already done on this PC): `winget install Rclone.Rclone`, then `rclone config` to make a `drive` remote named `gdrive` (scope `drive.file`, your own client id) and a `crypt` remote named `gdrive-crypt` pointing at `gdrive:guardianeye-backups`. Save the crypt password and salt in Bitwarden.
 
-Restore test (done once, 2026-12-05: all 13 tables matched): run `.\scripts\restore-test.ps1`, enter the `postgres` password, and look for `RESTORE TEST PASSED`. It uses a scratch database and drops it afterwards.
+Restore test (done once, 2026-12-05: all 13 tables matched, but the script then compared only the `core` and `pets` schemas, so Health data had not been proven restorable; it now compares every schema, and the next run should be done by hand): run `.\scripts\restore-test.ps1`, enter the `postgres` password, and look for `RESTORE TEST PASSED`. It uses a scratch database and drops it afterwards.
 
 Not yet covered: the second copy is Google Drive only, and the free space is shared with your other Google files (100 GB plan). Photos and videos would not fit; see the media proposal.
 
