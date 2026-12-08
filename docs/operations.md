@@ -90,6 +90,7 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 
 **Health access rules** (ADR-0017, the short version): a person sees their own records, a child's records if they are the child's guardian, and records another person has shared with them. A child never sees a parent's records unless the parent shares them. Sharing is revocable at any time by the person it protects, their guardian, or the person it was shared with. Sensitive records (mental health and similar) are excluded from a share unless it says so. Every look at someone else's records is logged, and each person can ask for the log.
 
+- Rename a person: `dotnet run --project GuardianEye.Lens.Health -- --rename-person "Old name" --to "New name"`. Everything is keyed by the person's id, so records, sign-in links, shares and Epic connections follow. Restart the lens (reconnect with /mcp) so running copies pick up the name.
 - Add a child: `dotnet run --project GuardianEye.Lens.Health -- --add-person "Child"`, then `--add-guardian "Parent" --child "Child"` for each guardian.
 - Share records: ask the local Claude Code (Health Lens connected) to share, for example "share my health records with Bunny, standard only". Sharing is local only on purpose, so a phone assistant cannot widen access.
 - See and revoke shares: `list_health_shares` and `revoke_health_share`, which also work from the phone.
