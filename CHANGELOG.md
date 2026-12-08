@@ -7,6 +7,10 @@
 
 ### Changed
 - Documented using Claude's stable published CIMD identity with Auth0 to avoid repeated DCR application creation, including tenant prerequisites, safe cleanup of known duplicates, rollback, and sign-in verification. Auth0 dynamic CIMD is currently Early Access.
+- The shared database connection string is resolved in one place (`DatabaseConnection.Resolve` in GuardianEye.Core) for the Pets Lens,
+  the Health Lens and the gateway: an explicit `GuardianEye:Database:ConnectionString` wins (the installed gateway service's own role),
+  otherwise the string is read from Bitwarden Secrets Manager using `GuardianEye:Database:ConnectionStringSecretId`. The id (not a secret) is
+  kept in one user-level environment variable, `GuardianEye__Database__ConnectionStringSecretId`, so no project reads another's User Secrets. The setup, backup, restore and test-database scripts read it the same way.
 
 ### Fixed
 - Logging: the "Request starting" and "Request finished" lines for `/epic/callback` are no longer written. ASP.NET put the
