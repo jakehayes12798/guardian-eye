@@ -33,6 +33,7 @@ tests are skipped. CI runs the same tests against a PostgreSQL service on every 
 - Add or update tests with the change. Database behavior needs a test against real PostgreSQL.
 - Do not edit [CHANGELOG.md](CHANGELOG.md). Releases are automated and the notes are generated from PR titles, so write the title as the line you want in the release notes.
 - Update the docs that describe what you changed (`docs/operations.md`, the ADR index, the README).
+- Pin every GitHub Action in `.github/workflows` to a full commit SHA with the version in a trailing comment (`uses: actions/checkout@<sha> # v7.0.1`). The repository requires it, and Dependabot keeps the SHAs current.
 - Line endings are LF everywhere (`.editorconfig` and `.gitattributes` enforce it).
 - PRs are squash merged, so write the title as the commit message you want to keep.
 
