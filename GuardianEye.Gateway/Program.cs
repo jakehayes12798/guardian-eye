@@ -162,6 +162,9 @@ foreach (var (route, file, mime) in new[]
     ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png"), ("/icon-512.png", "icon-512.png", "image/png"),
 })
     app.MapGet(route, (HttpContext c) => { c.Response.Headers.CacheControl = brandCache; return Asset(file, mime); }).AllowAnonymous();
+// Epic's production apps need an https redirect, but the sign-in listens on localhost. This hands the browser (on the same PC) on to it.
+// The target is fixed, so it cannot be used to redirect anywhere else; the code in the query is useless without the sign-in's PKCE verifier.
+app.MapGet("/epic/callback", (HttpContext c) => Results.Redirect("http://localhost:8765/callback" + c.Request.QueryString.Value)).AllowAnonymous();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
 

@@ -83,13 +83,14 @@ public static class EpicSync
     }
 
     /// <summary>Signs in on the health system's own page and exchanges the code for tokens. <paramref name="offlineAccess"/> asks for a refresh token.</summary>
-    public static async Task<EpicTokens> SignInAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool offlineAccess = false, string? clientSecret = null)
+    public static async Task<EpicTokens> SignInAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool offlineAccess = false, string? clientSecret = null, string? redirectUri = null)
     {
         fhirBase = fhirBase.TrimEnd('/');
         var (authorize, tokenUrl) = await DiscoverAsync(http, fhirBase, ct);
 
         // --== Sign in on the health system's own page ==-- //
-        var redirect = $"http://localhost:{port}/callback";
+        // A registered https address (the gateway's /epic/callback) can stand in for the local one: it forwards the browser to localhost.
+        var redirect = redirectUri ?? $"http://localhost:{port}/callback";
         var verifier = Pkce.NewVerifier();
         var state = Pkce.Base64Url(RandomNumberGenerator.GetBytes(24));
         var url = authorize + "?" + string.Join("&", new Dictionary<string, string>
