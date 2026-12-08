@@ -30,7 +30,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 
 | Script | When to use it | Needs |
 |---|---|---|
-| `setup-pets-database.ps1` | Once, on a new machine: creates the database and the `guardianeye` role, applies migrations | The `postgres` password (asked once) |
+| `setup-pets-database.ps1` | Once, on a new machine: creates the database and the `guardianeye` role, saves its connection string in Bitwarden Secrets Manager, applies migrations | The `postgres` password, a configured BWS machine account and CLI, and browser access to the GuardianEye Bitwarden project |
 | `install-gateway-service.ps1` | After changing gateway code, after changing User Secrets, or after any new migration. Add `-SkipPublish` if only secrets or grants changed. `-DryRun` previews. `-Uninstall` removes the service only | An elevated (administrator) terminal; the `postgres` password |
 | `publish-pets-lens.ps1` | After changing Pets Lens code, so Claude Code gets the new tools | Stop the running Lens first (see section 6) |
 | `publish-health-lens.ps1` | After changing Health Lens code; then `claude mcp add guardianeye-health -- dotnet C:/Dev/guardianeye/health-lens/GuardianEye.Lens.Health.dll` once | Stop the running Lens first |
@@ -43,7 +43,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 
 | Secret | Where | If lost |
 |---|---|---|
-| Database password for the `guardianeye` role | .NET User Secrets for `GuardianEye.Gateway` and `GuardianEye.Lens.Pets` | Reset it in Postgres and update both User Secrets, then re-run `install-gateway-service.ps1 -SkipPublish` |
+| Database password for the `guardianeye` role | Bitwarden Secrets Manager secret `Pets:Database:ConnectionString`; the local Pets Lens keeps only `GuardianEye:Database:ConnectionStringSecretId` in User Secrets | Reset it in Postgres, update the Bitwarden secret, and refresh the installed gateway settings if the Gateway uses the same role |
 | Gateway settings (authority, audience, users) | User Secrets are the source of truth. The installer copies them into `C:\ProgramData\GuardianEye\gateway.settings.json` | Edit User Secrets, then re-run the installer |
 | `postgres` superuser password | Your memory or Bitwarden. Never stored by these tools | Reset through PostgreSQL's documented procedure |
 | rclone remotes `gdrive` and `gdrive-crypt` | `%APPDATA%\rclone\rclone.conf` | Re-run `rclone config`. You must enter the same crypt password and salt, which are saved in Bitwarden, or the backups cannot be read |
@@ -51,7 +51,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | Auth0 allow-list | Auth0 Action `GuardianEye allow-list`, secret `ALLOWED_USERS` | Re-add the IDs (section 5) |
 | Epic client secret (production) and refresh tokens | Bitwarden Secrets Manager. User Secrets for `GuardianEye.Lens.Health` hold only ids: `GuardianEye:Epic:ClientId`, `ClientSecretId`, `TokenProjectId`. The gateway's User Secrets and settings file hold the same ids (and the settings file also holds the machine-account token) so it can finish sign-ins started from chat. One refresh-token secret per connection, named `Epic:RefreshToken:<id>`, is created and rewritten by the Health Lens | A lost client secret is regenerated in Epic's app registration. A lost or expired refresh token means signing in again (from chat, or with `--epic-connect`) |
 
-Check User Secrets with `dotnet user-secrets list --project GuardianEye.Gateway`. Do not paste the output anywhere, because it includes the database password.
+Check local Pets Lens User Secrets with `dotnet user-secrets list --project GuardianEye.Lens.Pets`. They contain the Bitwarden secret ID, not the database password. Gateway settings may contain the database password; do not paste their contents anywhere.
 
 ## 4. Backups
 
