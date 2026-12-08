@@ -98,7 +98,7 @@ public class EpicImportTests(DbFixture fx)
         resources.Add(J("{\"resourceType\":\"Observation\",\"id\":\"run-" + Guid.NewGuid().ToString("N") + "\",\"status\":\"final\",\"code\":{\"text\":\"Run marker\"},\"effectiveDateTime\":\"2024-01-01T00:00:00Z\",\"valueString\":\"x\"}"));
         var first = await ImportBundle(owner.Id, prov, "epic-sample-1.json", resources);
         Assert.True(first.Added > 0);
-        Assert.Empty(first.Warnings.Where(w => w.Contains("fail", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(first.Warnings, w => w.Contains("fail", StringComparison.OrdinalIgnoreCase));
         var second = await ImportBundle(owner.Id, prov, "epic-sample-2.json", resources);
         Assert.Equal(0, second.Added);
         Assert.Equal(0, second.Updated);

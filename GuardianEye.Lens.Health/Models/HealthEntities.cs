@@ -21,6 +21,28 @@ public class Provider
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>
+/// A person's standing sign-in to one health system's patient portal, so their record can be refreshed without signing in
+/// again. The refresh token itself is not stored here: it lives in Secrets Manager and this row holds only that secret's id.
+/// </summary>
+public class EpicConnection
+{
+    public const string Active = "active";
+    public const string NeedsReconnect = "needs-reconnect";
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid HouseholdId { get; set; }
+    public Guid SubjectId { get; set; }
+    public Guid ProviderId { get; set; }
+    public string FhirBase { get; set; } = "";
+    public string PatientFhirId { get; set; } = "";
+    public string RefreshTokenSecretId { get; set; } = "";
+    public string Status { get; set; } = Active;
+    public DateTimeOffset ConnectedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? LastSyncedAt { get; set; }
+    public string? LastError { get; set; }
+}
+
 /// <summary>One FHIR R4 resource version with its provenance (ADR-0018).</summary>
 public class HealthResource
 {
