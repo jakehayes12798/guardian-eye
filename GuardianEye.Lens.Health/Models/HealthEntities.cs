@@ -37,6 +37,8 @@ public class EpicConnection
     public string FhirBase { get; set; } = "";
     public string PatientFhirId { get; set; } = "";
     public string RefreshTokenSecretId { get; set; } = "";
+    /// <summary>The Secrets Manager id of this health system's client secret (Epic issues one per organization and environment). Null means the default one in configuration.</summary>
+    public string? ClientSecretId { get; set; }
     public string Status { get; set; } = Active;
     public DateTimeOffset ConnectedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastSyncedAt { get; set; }

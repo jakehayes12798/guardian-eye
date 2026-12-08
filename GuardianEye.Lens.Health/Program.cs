@@ -18,7 +18,7 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //   --epic-sync [--epic-base <url>] [--dry-run] [--probe-refresh] [--person "Name" --provider "Name"]
 //                                               sign in to an Epic health system (SMART, PKCE) and import your own record;
 //                                               the default endpoint is Epic's sandbox, which only allows --dry-run
-//   --epic-connect --epic-base <url> --person "Name" --provider "Name"
+//   --epic-connect --epic-base <url> --person "Name" --provider "Name" [--epic-secret-id <Secrets Manager id of this health system's client secret>]
 //                                               sign in once and save a refresh token (Secrets Manager) so the record can be refreshed
 //   --epic-sync-all                             refresh every connected record with no sign-in (run this on a schedule; exits 1 if any fails)
 //   --epic-status                               list connections: last synced, and which need a new sign-in
@@ -98,7 +98,7 @@ try
             using var gate = new Mutex(false, "Global\\GuardianEye.EpicSync");
             if (!gate.WaitOne(0)) throw new InvalidOperationException("Another Epic sync is already running.");
             var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:ClientId' in user secrets.");
-            var clientSecret = ReadVaultSecret(builder.Configuration["GuardianEye:Epic:ClientSecretId"], "Epic client secret");
+            var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
             var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"] ?? throw new InvalidOperationException("Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens).");
             var connector = new GuardianEye.Lens.Health.Services.EpicConnector(host.Services.GetRequiredService<IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>>(),
                 host.Services.GetRequiredService<GuardianEye.Lens.Health.Services.HealthImporter>(), documentRoot, new GuardianEye.Lens.Health.Services.BwsRefreshTokenStore(projectId));
@@ -106,7 +106,7 @@ try
 
             if (epicSyncAll)
             {
-                var results = await connector.SyncAllAsync(http, clientId, clientSecret, CancellationToken.None);
+                var results = await connector.SyncAllAsync(http, clientId, null, CancellationToken.None, (id, _) => Task.FromResult(ReadVaultSecret(id ?? defaultSecretId, "Epic client secret")));
                 foreach (var r in results) Console.WriteLine($"{r.Person} / {r.Provider}: {(r.Succeeded ? "ok" : "FAILED")} - {r.Message}");
                 Console.WriteLine(results.Count == 0 ? "No active Epic connections." : $"{results.Count(r => r.Succeeded)} of {results.Count} refreshed.");
                 if (results.Any(r => !r.Succeeded)) Environment.ExitCode = 1;
@@ -124,7 +124,9 @@ try
             var provider = await health.Providers.FirstOrDefaultAsync(p => p.Name.ToLower() == providerName.ToLower())
                 ?? throw new InvalidOperationException($"Unknown provider '{providerName}'. Add it first with add_health_provider.");
             var householdId = await core.Households.Select(h => h.Id).FirstAsync();
-            var summary = await connector.ConnectAsync(http, fhirBase, clientId, clientSecret, 8765, Console.WriteLine, householdId, who.Id, provider, CancellationToken.None, builder.Configuration["GuardianEye:Epic:RedirectUri"]);
+            var secretId = Arg(args, "--epic-secret-id");
+            var clientSecret = ReadVaultSecret(secretId ?? defaultSecretId, "Epic client secret");
+            var summary = await connector.ConnectAsync(http, fhirBase, clientId, clientSecret, 8765, Console.WriteLine, householdId, who.Id, provider, CancellationToken.None, builder.Configuration["GuardianEye:Epic:RedirectUri"], secretId);
             foreach (var w in summary.Warnings) Console.WriteLine("Warning: " + w);
             Console.WriteLine($"Connected {who.DisplayName} to {provider.Name}. Imported {summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged ({summary.Documents} C-CDA documents). Later refreshes need no sign-in: --epic-sync-all.");
             return;
