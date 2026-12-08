@@ -1,3 +1,4 @@
+using GuardianEye.Core;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Configuration;
 using System.Security.Claims;
@@ -60,6 +61,16 @@ builder.Services.AddHealthLens(connectionString, documentRoot);
 builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
 var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
 
+// Which build each part is (git version stamped at build time), reported by the get_guardianeye_version tool and logged at startup.
+var componentVersions = new List<ComponentVersion>
+{
+    new("gateway", BuildInfo.VersionOf<VersionTools>()),
+    new("pets", BuildInfo.VersionOf<PetsTools>()),
+    new("health", BuildInfo.VersionOf<HealthTools>()),
+};
+if (mediaEnabled) componentVersions.Add(new("media", BuildInfo.VersionOf<MediaTools>()));
+builder.Services.AddSingleton<IReadOnlyList<ComponentVersion>>(componentVersions);
+
 builder.Services.AddSingleton(options);
 // /epic/callback is anonymous (Epic's redirect carries no login), so it is capped for the whole gateway: a flood of guesses cannot use up the host.
 builder.Services.AddRateLimiter(o =>
@@ -117,6 +128,7 @@ var mcpServer = builder.Services
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
     .WithTools<HealthTools>()
+    .WithTools<VersionTools>()
     .WithRequestFilters(f =>
     {
         f.AddListToolsFilter(next => async (ctx, ct) =>
@@ -151,6 +163,7 @@ if (mediaEnabled)
     mcpServer.WithTools<MediaTools>();
 
 var app = builder.Build();
+Log.Information("GuardianEye starting: {Components} on {Runtime}", string.Join(", ", componentVersions.Select(c => $"{c.Component} {c.Version}")), System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
 var boundAddressesValidated = false;
 app.Use(async (context, next) =>
 {

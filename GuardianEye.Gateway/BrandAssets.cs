@@ -32,7 +32,7 @@ public static class BrandAssets
     public static Implementation ServerInfo(string publicUrl) => new()
     {
         Name = ServerName,
-        Version = typeof(BrandAssets).Assembly.GetName().Version?.ToString(3) ?? "1.0.0",
+        Version = GuardianEye.Core.BuildInfo.VersionOf(typeof(BrandAssets).Assembly),
         Title = ServerName,
         WebsiteUrl = publicUrl,
         Icons = McpIcons(),
