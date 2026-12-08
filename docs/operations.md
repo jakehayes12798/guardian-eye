@@ -51,6 +51,8 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | Auth0 allow-list | Auth0 Action `GuardianEye allow-list`, secret `ALLOWED_USERS` | Re-add the IDs (section 5) |
 | Epic client secret (production) and refresh tokens | Bitwarden Secrets Manager. User Secrets for `GuardianEye.Lens.Health` hold only ids: `GuardianEye:Epic:ClientId`, `ClientSecretId`, `TokenProjectId`. The gateway's User Secrets and settings file hold the same ids (and the settings file also holds the machine-account token) so it can finish sign-ins started from chat. One refresh-token secret per connection, named `Epic:RefreshToken:<id>`, is created and rewritten by the Health Lens | A lost client secret is regenerated in Epic's app registration. A lost or expired refresh token means signing in again (from chat, or with `--epic-connect`) |
 
+The Health Lens and the gateway resolve the connection the same way: set `GuardianEye:Database:ConnectionStringSecretId` (the same id, which is not a secret) in their User Secrets, then remove any old plaintext `GuardianEye:Database:ConnectionString` with `dotnet user-secrets remove`. If both are present, the explicit connection string wins, which is how the installed gateway service uses its own least-privilege role.
+
 Check local Pets Lens User Secrets with `dotnet user-secrets list --project GuardianEye.Lens.Pets`. They contain the Bitwarden secret ID, not the shared connection string. The Gateway settings file contains the generated password for its restricted database role; do not paste its contents anywhere.
 
 ## 4. Backups

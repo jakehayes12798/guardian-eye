@@ -13,8 +13,6 @@ using Serilog;
 const string LogPath = "C:/Dev/logs/guardianeye-pets.log";
 const string DocumentRootKey = "GuardianEye:Documents:Root";
 const string HouseholdNameKey = "GuardianEye:HouseholdName";
-const string ConnectionStringSecretIdKey = "GuardianEye:Database:ConnectionStringSecretId";
-const string ResolvedConnectionStringKey = "GuardianEye:Database:ResolvedConnectionString";
 
 var migrate = args.Contains("--migrate");
 
@@ -31,13 +29,7 @@ try
     builder.Logging.ClearProviders();
     builder.Logging.AddSerilog();
 
-    var connectionStringSecretId = builder.Configuration[ConnectionStringSecretIdKey]
-        ?? throw new InvalidOperationException(
-            $"Missing '{ConnectionStringSecretIdKey}'. Store the Bitwarden Secrets Manager secret ID with: dotnet user-secrets set \"{ConnectionStringSecretIdKey}\" <secret-id> --project GuardianEye.Lens.Pets");
-    builder.Configuration.AddSecretsManager([new SecretMapping(connectionStringSecretId, ResolvedConnectionStringKey)]);
-    var connectionString = builder.Configuration[ResolvedConnectionStringKey]
-        ?? throw new InvalidOperationException(
-            $"Could not read the database connection string from Bitwarden Secrets Manager. Confirm BWS_ACCESS_TOKEN, the bws CLI, and secret ID '{connectionStringSecretId}'.");
+    var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Lens.Pets");
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
 
     builder.Services.AddPetsLens(connectionString, documentRoot);

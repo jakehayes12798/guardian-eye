@@ -52,23 +52,9 @@ var options = GatewayOptions.From(builder.Configuration);
 options.Validate(builder.Environment.IsDevelopment());
 builder.WebHost.UseUrls(options.ListenUrl);
 
-string connectionString;
-if (Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is { Length: > 0 })
-{
-    // The installed service uses its dedicated least-privilege role from the protected settings file.
-    connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
-        ?? throw new InvalidOperationException($"Missing '{DatabaseConfig.ConnectionStringKey}' in the Gateway service settings.");
-}
-else
-{
-    var connectionStringSecretId = builder.Configuration["GuardianEye:Database:ConnectionStringSecretId"]
-        ?? throw new InvalidOperationException("Missing 'GuardianEye:Database:ConnectionStringSecretId'. Set the BWS secret ID in Pets Lens User Secrets.");
-    var resolved = new ConfigurationBuilder()
-        .AddSecretsManager([new SecretMapping(connectionStringSecretId, "Database:ResolvedConnectionString")])
-        .Build();
-    connectionString = resolved["Database:ResolvedConnectionString"]
-        ?? throw new InvalidOperationException($"Could not read the database connection string from Bitwarden Secrets Manager. Confirm BWS_ACCESS_TOKEN, bws, and secret ID '{connectionStringSecretId}'.");
-}
+// The installed service carries its own least-privilege role as an explicit connection string in its protected settings file; a local run
+// reads the shared connection string from Secrets Manager using the id in User Secrets.
+var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Lens.Pets");
 var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);
