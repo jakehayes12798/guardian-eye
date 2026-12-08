@@ -92,4 +92,32 @@ public class EpicDocumentTests
         Assert.Empty(docs);
         Assert.Contains(notes, n => n.Contains("too large"));
     }
+
+    private sealed class StalledStream : Stream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { await Task.Delay(Timeout.Infinite, ct); return 0; }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { } public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException();
+        public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task A_stalled_body_times_out_and_is_skipped_while_the_next_document_still_downloads()
+    {
+        var stub = new Stub(u => u.AbsolutePath.EndsWith("/slow") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StalledStream()) } : Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>"));
+        var notes = new List<string>();
+        var docs = await EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok", [DocRef("application/xml", "Binary/slow"), DocRef("application/xml", "Binary/ok")], notes, CancellationToken.None, TimeSpan.FromMilliseconds(200));
+        Assert.Single(docs);
+        Assert.Contains(notes, n => n.Contains("timed out"));
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_is_not_swallowed()
+    {
+        var stub = new Stub(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StalledStream()) });
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok", [DocRef("application/xml", "Binary/slow")], [], cts.Token));
+    }
 }

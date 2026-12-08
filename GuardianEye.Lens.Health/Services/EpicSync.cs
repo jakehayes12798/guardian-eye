@@ -247,7 +247,7 @@ public static class EpicSync
     /// converter can read them. HTML and PDF notes are left as DocumentReference records. Only Binary links on the health
     /// system's own host are followed, and anything that is not a C-CDA ClinicalDocument is dropped with a note.
     /// </summary>
-    public static async Task<List<EpicDocument>> DownloadDocumentsAsync(HttpClient http, string fhirBase, Uri origin, string access, IReadOnlyList<JsonElement> resources, List<string> notes, CancellationToken ct)
+    public static async Task<List<EpicDocument>> DownloadDocumentsAsync(HttpClient http, string fhirBase, Uri origin, string access, IReadOnlyList<JsonElement> resources, List<string> notes, CancellationToken ct, TimeSpan? perDocumentTimeout = null)
     {
         // Relative and root-relative links resolve against the endpoint the way a browser would.
         var baseUri = new Uri(fhirBase.TrimEnd('/') + "/");
@@ -271,13 +271,17 @@ public static class EpicSync
         var docs = new List<(DateTimeOffset Date, EpicDocument Doc)>();
         foreach (var (date, target) in candidates.OrderByDescending(x => x.Date).Take(MaxDocuments))
         {
+            // HttpClient.Timeout stops covering the body once the headers arrive, so each document gets its own deadline.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(perDocumentTimeout ?? TimeSpan.FromSeconds(60));
             try
             {
-                var bytes = await GetBytesAsync(http, target.AbsoluteUri, access, "application/xml", ct);
+                var bytes = await GetBytesAsync(http, target.AbsoluteUri, access, "application/xml", deadline.Token);
                 if (CcdaConverter.IsClinicalDocument(bytes)) docs.Add((date, new EpicDocument(Pkce.Base64Url(SHA256.HashData(bytes))[..16], bytes)));
                 else notes.Add("Document " + target.AbsolutePath + ": not a C-CDA clinical document, skipped.");
             }
             catch (HttpRequestException ex) { notes.Add("Document " + target.AbsolutePath + ": " + ex.Message); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { notes.Add("Document " + target.AbsolutePath + ": timed out, skipped."); }
         }
         // Oldest first: the same clinical entry repeats across documents with the same id, and the importer lets the last one
         // imported replace the earlier state, so a newer document must be imported after an older one.
