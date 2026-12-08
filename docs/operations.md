@@ -43,7 +43,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 
 | Secret | Where | If lost |
 |---|---|---|
-| Database password for the `guardianeye` role | Bitwarden Secrets Manager secret `Pets:Database:ConnectionString`; the local Pets Lens keeps only `GuardianEye:Database:ConnectionStringSecretId` in User Secrets | Reset it in Postgres, update the Bitwarden secret, and refresh the installed gateway settings if the Gateway uses the same role |
+| Database password for the `guardianeye` role | Bitwarden Secrets Manager secret `GuardianEye:Database:ConnectionString`; the local Pets Lens keeps only `GuardianEye:Database:ConnectionStringSecretId` in User Secrets | Reset it in Postgres, update the Bitwarden secret, and refresh the installed gateway settings if the Gateway uses the same role |
 | Gateway settings (authority, audience, users) | User Secrets are the source of truth. The installer copies them into `C:\ProgramData\GuardianEye\gateway.settings.json` | Edit User Secrets, then re-run the installer |
 | `postgres` superuser password | Your memory or Bitwarden. Never stored by these tools | Reset through PostgreSQL's documented procedure |
 | rclone remotes `gdrive` and `gdrive-crypt` | `%APPDATA%\rclone\rclone.conf` | Re-run `rclone config`. You must enter the same crypt password and salt, which are saved in Bitwarden, or the backups cannot be read |

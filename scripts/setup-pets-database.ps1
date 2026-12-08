@@ -70,7 +70,7 @@ dotnet user-secrets set "GuardianEye:HouseholdName" $HouseholdName --project $pr
 if (-not $connectionStringSecretId) {
   Set-Clipboard -Value $cs
   try {
-    Write-Host "The database connection string is on the clipboard. Create a secret named Pets:Database:ConnectionString in the GuardianEye Bitwarden project and paste it as the value."
+    Write-Host "The database connection string is on the clipboard. Create a secret named GuardianEye:Database:ConnectionString in the GuardianEye Bitwarden project and paste it as the value."
     Write-Host "Copy the new secret's ID, then enter it here."
     $connectionStringSecretId = Read-Host "Bitwarden secret ID"
     if ($connectionStringSecretId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { throw "Invalid Bitwarden secret ID." }
