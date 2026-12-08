@@ -1,0 +1,39 @@
+# Contributing
+
+GuardianEye is a personal project made public. Issues and pull requests are welcome, but it is built for one household
+and the maintainer decides what fits.
+
+## Before you start
+
+- Read [CONTEXT.md](CONTEXT.md) (terms) and the [ADRs](docs/adr/README.md) (decisions and their status). A change that
+  contradicts an accepted ADR needs a new ADR that supersedes it, not a quiet rewrite.
+- For anything beyond a small fix, open an issue first so the approach can be agreed.
+- Report security problems privately; see [SECURITY.md](SECURITY.md).
+
+## Keep private data out
+
+This repository is public. Never commit secrets, connection strings, tokens, real health or financial records, or logs from
+a real system. Test fixtures must be synthetic. Secrets belong in Bitwarden Secrets Manager or .NET User Secrets.
+
+## Build and test
+
+Requires the .NET 10 SDK and, for the database tests, a PostgreSQL 17 server.
+
+```powershell
+dotnet build GuardianEye.slnx
+```
+
+The database tests run against a scratch database named by the `GUARDIANEYE_TEST_DB` environment variable (a normal
+connection string). `scripts\create-test-database.ps1 -Run` creates one and runs the tests; without the variable, those
+tests are skipped. CI runs the same tests against a PostgreSQL service on every pull request.
+
+## Pull requests
+
+- Branch from `main`; keep a PR to one logical change.
+- Add or update tests with the change. Database behavior needs a test against real PostgreSQL.
+- Add an entry under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for anything a user or operator would notice.
+- Update the docs that describe what you changed (`docs/operations.md`, the ADR index, the README).
+- Line endings are LF everywhere (`.editorconfig` and `.gitattributes` enforce it).
+- PRs are squash merged, so write the title as the commit message you want to keep.
+
+Issues are tracked on the GitHub Project "GuardianEye roadmap".

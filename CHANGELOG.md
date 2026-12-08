@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `SECURITY.md` (how to report a vulnerability privately, scope) and `CONTRIBUTING.md` (conventions, build and test, keeping private data out of the public repo).
 - `scripts/auth0-claude-clients.ps1`: checks whether the Auth0 tenant advertises CIMD, counts application slots and lists Claude connector registrations, and deletes only named, confirmed-Claude ones (dry run by default for the list; per-delete confirmation).
 
 ### Changed
