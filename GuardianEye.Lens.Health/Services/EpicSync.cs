@@ -47,7 +47,7 @@ public static class EpicSync
         "DocumentReference?patient={p}&type=http://loinc.org|34133-9", "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
     ];
 
-    public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct)
+    public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct, bool probeRefresh = false)
     {
         fhirBase = fhirBase.TrimEnd('/');
         var origin = new Uri(fhirBase);
@@ -66,7 +66,7 @@ public static class EpicSync
         var state = Pkce.Base64Url(RandomNumberGenerator.GetBytes(24));
         var url = authorize + "?" + string.Join("&", new Dictionary<string, string>
         {
-            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["scope"] = string.Join(' ', Scopes),
+            ["response_type"] = "code", ["client_id"] = clientId, ["redirect_uri"] = redirect, ["scope"] = string.Join(' ', probeRefresh ? Scopes.Append("offline_access") : Scopes),
             ["state"] = state, ["aud"] = fhirBase, ["code_challenge"] = Pkce.Challenge(verifier), ["code_challenge_method"] = "S256",
         }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
 
@@ -99,6 +99,7 @@ public static class EpicSync
         using var token = JsonDocument.Parse(tokenBody);
         var access = Required(token, "access_token");
         var patient = Required(token, "patient");
+        if (probeRefresh) await ProbeRefreshAsync(http, tokenUrl, clientId, token.RootElement, say, ct);
 
         // --== Fetch, read-only ==-- //
         var resources = new List<JsonElement>();
@@ -237,6 +238,27 @@ public static class EpicSync
         }
         catch (JsonException) { }
         return "";
+    }
+
+    /// <summary>
+    /// Sandbox experiment: reports whether the token response carried a refresh token, how long things last, and whether the
+    /// refresh token can be exchanged without signing in again. Token values are never printed.
+    /// </summary>
+    private static async Task ProbeRefreshAsync(HttpClient http, string tokenUrl, string clientId, JsonElement token, Action<string> say, CancellationToken ct)
+    {
+        string Field(string n) => token.TryGetProperty(n, out var v) ? v.ToString() : "(absent)";
+        say($"Probe: token_type={Field("token_type")}, expires_in={Field("expires_in")}, scope granted={Field("scope")}");
+        say($"Probe: refresh_token {(token.TryGetProperty("refresh_token", out _) ? "PRESENT" : "ABSENT")}");
+        if (!token.TryGetProperty("refresh_token", out var rt) || rt.GetString() is not { Length: > 0 } refresh) return;
+        using var res = await http.PostAsync(tokenUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = clientId,
+        }), ct);
+        var body = await res.Content.ReadAsStringAsync(ct);
+        say($"Probe: refresh exchange HTTP {(int)res.StatusCode}");
+        if (!res.IsSuccessStatusCode) { say("Probe: refresh error: " + Reason(body)); return; }
+        using var again = JsonDocument.Parse(body);
+        say($"Probe: refreshed expires_in={(again.RootElement.TryGetProperty("expires_in", out var e) ? e.ToString() : "(absent)")}, new refresh_token {(again.RootElement.TryGetProperty("refresh_token", out _) ? "PRESENT (rotated)" : "ABSENT (same token stays valid)")}, access token {(again.RootElement.TryGetProperty("access_token", out _) ? "present" : "absent")}");
     }
 
     private const int MaxDocuments = 20;
