@@ -11,6 +11,7 @@ Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lense
 ## 2026-12-08
 
 ### Added
+- Tests (#26): `MemberIsolationTests` prove through the health tools that a member with no grant is refused by every tool that names another person, never sees them in their own views, cannot import for or share another person's records, cannot revoke a grant that is not theirs, and that an unlinked login sees nobody.
 - `scripts/auth0-claude-clients.ps1`: checks whether the Auth0 tenant advertises CIMD, counts application slots and lists Claude connector registrations, and deletes only named, confirmed-Claude ones (dry run by default for the list; per-delete confirmation).
 - Health Lens: connect an Epic record from chat. The `start_epic_connection` tool (the person, or a guardian
   for a child) returns a one-time sign-in link; the gateway's `/epic/callback` finishes the sign-in with the client
@@ -19,6 +20,7 @@ Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lense
   for the gateway settings it needs.
 
 ### Changed
+- Line endings are LF everywhere: `.gitattributes` (`* text=auto eol=lf`) and `.editorconfig` (`end_of_line = lf`). The repository already stored LF, so no files change.
 - Documented using Claude's stable published CIMD identity with Auth0 to avoid repeated DCR application creation, including tenant prerequisites, safe cleanup of known duplicates, rollback, and sign-in verification. Auth0 dynamic CIMD is currently Early Access.
 - The shared database connection string is resolved in one place (`DatabaseConnection.Resolve` in GuardianEye.Core) for the Pets Lens,
   the Health Lens and the gateway: an explicit `GuardianEye:Database:ConnectionString` wins (the installed gateway service's own role),
@@ -26,6 +28,7 @@ Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lense
   kept in one user-level environment variable, `GuardianEye__Database__ConnectionStringSecretId`, so no project reads another's User Secrets. The setup, backup, restore and test-database scripts read it the same way.
 
 ### Fixed
+- `restore-test.ps1` compared row counts only for the `core` and `pets` schemas, so the restore test never covered Health records. It now compares every non-system schema, including any added later.
 - Logging: the "Request starting" and "Request finished" lines for `/epic/callback` are no longer written. ASP.NET put the
   whole query string in them, which held Epic's one-time authorization code and the sign-in state.
 
