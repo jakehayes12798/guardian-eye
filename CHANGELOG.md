@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- Documented using Claude's stable published CIMD identity with Auth0 to avoid repeated DCR application creation, including tenant prerequisites, safe cleanup of known duplicates, rollback, and sign-in verification. Auth0 dynamic CIMD is currently Early Access.
+
 ### Fixed
 - Logging: the "Request starting" and "Request finished" lines for `/epic/callback` are no longer written. ASP.NET put the
   whole query string in them, which held Epic's one-time authorization code and the sign-in state.
