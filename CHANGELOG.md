@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- `scripts/auth0-claude-clients.ps1`: checks whether the Auth0 tenant advertises CIMD, counts application slots and lists Claude connector registrations, and deletes only named, confirmed-Claude ones (dry run by default for the list; per-delete confirmation).
+
 ### Changed
 - Documented using Claude's stable published CIMD identity with Auth0 to avoid repeated DCR application creation, including tenant prerequisites, safe cleanup of known duplicates, rollback, and sign-in verification. Auth0 dynamic CIMD is currently Early Access.
 
