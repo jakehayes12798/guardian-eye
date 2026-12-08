@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -13,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: guardianeye
           POSTGRES_PASSWORD: guardianeye
@@ -52,4 +53,12 @@ jobs:
         run: dotnet build GuardianEye.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test GuardianEye.slnx --configuration Release --no-build --logger "trx;LogFileName=test-results.trx"
+        run: dotnet test GuardianEye.slnx --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: "**/TestResults/*.trx"
+          if-no-files-found: ignore
