@@ -22,65 +22,82 @@ concurrency:
 
 jobs:
   release:
+    # Scheduled runs always use the default branch; a manual run from any other branch must not publish its code.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
-      - name: Check out repository
+      - name: Check out main
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
-      - name: Decide whether there is anything to release
+      - name: Decide what is left to do
         id: plan
         run: |
           version="v$(date -u +%Y.%m.%d)"
           date="$(date -u +%Y-%m-%d)"
-          prev="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-          range="HEAD"
-          [ -n "$prev" ] && range="$prev..HEAD"
-          # Commits that only touch CHANGELOG.md (the release-notes pull request itself) are not a reason to release.
-          changes="$(git rev-list --count "$range" -- . ':!CHANGELOG.md')"
+          branch="release-notes/$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "date=$date" >> "$GITHUB_OUTPUT"
-          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          publish=false; changelog=false; prev=""
+
           if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping: $version already exists."
-          elif [ "$changes" = "0" ]; then
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping: no changes on main since ${prev:-the start}."
+            # Today's release already exists. A rerun only finishes a changelog update that an earlier run did not.
+            if ! grep -q "^## $version " CHANGELOG.md                && [ "$(gh pr list --head "$branch" --state all --json number --jq length)" = "0" ]; then
+              changelog=true
+              echo "Resuming: $version is published but its changelog pull request is missing."
+            else
+              echo "Skipping: $version is already published and its changelog update exists."
+            fi
           else
-            echo "release=true" >> "$GITHUB_OUTPUT"
-            echo "Would release $version: $changes change(s) since ${prev:-the start}."
+            prev="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+            range="HEAD"
+            [ -n "$prev" ] && range="$prev..HEAD"
+            # Commits that only touch CHANGELOG.md (the release-notes pull request itself) are not a reason to release.
+            changes="$(git rev-list --count "$range" -- . ':!CHANGELOG.md')"
+            if [ "$changes" = "0" ]; then
+              echo "Skipping: no changes on main since ${prev:-the start}."
+            else
+              publish=true; changelog=true
+              echo "Would release $version: $changes change(s) since ${prev:-the start}."
+            fi
           fi
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "changelog=$changelog" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes
-        if: steps.plan.outputs.release == 'true'
+        if: steps.plan.outputs.publish == 'true'
         run: |
-          args=(-f "tag_name=${{ steps.plan.outputs.version }}" -f "target_commitish=$GITHUB_SHA")
+          args=(-f "tag_name=${{ steps.plan.outputs.version }}" -f "target_commitish=$(git rev-parse HEAD)")
           [ -n "${{ steps.plan.outputs.prev }}" ] && args+=(-f "previous_tag_name=${{ steps.plan.outputs.prev }}")
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > notes.md
           cat notes.md
 
       - name: Publish the release
-        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        if: steps.plan.outputs.publish == 'true' && env.DRY_RUN != 'true'
         run: |
-          gh release create "${{ steps.plan.outputs.version }}" --target "$GITHUB_SHA" \
-            --title "${{ steps.plan.outputs.version }}" --notes-file notes.md
+          gh release create "${{ steps.plan.outputs.version }}" --target "$(git rev-parse HEAD)"             --title "${{ steps.plan.outputs.version }}" --notes-file notes.md
+
+      - name: Reuse the published notes when only the changelog is missing
+        if: steps.plan.outputs.publish != 'true' && steps.plan.outputs.changelog == 'true' && env.DRY_RUN != 'true'
+        run: gh release view "${{ steps.plan.outputs.version }}" --json body --jq .body > notes.md
 
       - name: Open a pull request that adds the notes to CHANGELOG.md
-        if: steps.plan.outputs.release == 'true' && env.DRY_RUN != 'true'
+        if: steps.plan.outputs.changelog == 'true' && env.DRY_RUN != 'true'
         run: |
-          branch="release-notes/${{ steps.plan.outputs.version }}"
+          branch="${{ steps.plan.outputs.branch }}"
           python3 .github/scripts/prepend-release-notes.py "${{ steps.plan.outputs.version }}" "${{ steps.plan.outputs.date }}" notes.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add CHANGELOG.md
           git commit -m "Release notes for ${{ steps.plan.outputs.version }}"
-          git push origin "$branch"
-          gh pr create --base main --head "$branch" \
-            --title "Release notes for ${{ steps.plan.outputs.version }}" \
-            --body "Adds the generated notes for the [${{ steps.plan.outputs.version }}](https://github.com/$GITHUB_REPOSITORY/releases/tag/${{ steps.plan.outputs.version }}) release to CHANGELOG.md. The notes are built from the titles of the pull requests merged since the last release."
+          # The branch is bot-owned; a leftover from a half-finished earlier run is safe to replace.
+          git push --force origin "$branch"
+          gh pr create --base main --head "$branch"             --title "Release notes for ${{ steps.plan.outputs.version }}"             --body "Adds the generated notes for the [${{ steps.plan.outputs.version }}](https://github.com/$GITHUB_REPOSITORY/releases/tag/${{ steps.plan.outputs.version }}) release to CHANGELOG.md. The notes are built from the titles of the pull requests merged since the last release."
