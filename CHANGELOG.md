@@ -1,9 +1,22 @@
 # Changelog
 
+Entries are grouped by the date a change reached `main`, newest first. Anything not yet released sits under **Unreleased**.
+
+**Releases:** the project uses calendar versions (`vYYYY.MM.DD`). A release is cut weekly (Monday) when `main` has changes, or sooner after a roadmap milestone closes: rename **Unreleased** to the version and date, add a fresh empty **Unreleased**, tag the commit, and publish a GitHub Release with that section as its notes. Add each entry in the pull request that makes the change.
+
+Entries before 2026-12-07 are sparse: most early work (the Pets and Health Lenses, the gateway, backups) lives in the git history and the ADRs rather than here.
+
 ## Unreleased
+
+## 2026-12-08
 
 ### Added
 - `scripts/auth0-claude-clients.ps1`: checks whether the Auth0 tenant advertises CIMD, counts application slots and lists Claude connector registrations, and deletes only named, confirmed-Claude ones (dry run by default for the list; per-delete confirmation).
+- Health Lens: connect an Epic record from chat. The `start_epic_connection` tool (the person, or a guardian
+  for a child) returns a one-time sign-in link; the gateway's `/epic/callback` finishes the sign-in with the client
+  secret from Secrets Manager and runs the same connection path as `--epic-connect`, so no password, code or token
+  passes through the assistant. See [ADR-0019](docs/adr/0019-connect-epic-records-from-chat.md) and the operations guide
+  for the gateway settings it needs.
 
 ### Changed
 - Documented using Claude's stable published CIMD identity with Auth0 to avoid repeated DCR application creation, including tenant prerequisites, safe cleanup of known duplicates, rollback, and sign-in verification. Auth0 dynamic CIMD is currently Early Access.
@@ -16,12 +29,9 @@
 - Logging: the "Request starting" and "Request finished" lines for `/epic/callback` are no longer written. ASP.NET put the
   whole query string in them, which held Epic's one-time authorization code and the sign-in state.
 
+## 2026-12-07
+
 ### Added
-- Health Lens: connect an Epic record from chat. The `start_epic_connection` tool (the person, or a guardian
-  for a child) returns a one-time sign-in link; the gateway's `/epic/callback` finishes the sign-in with the client
-  secret from Secrets Manager and runs the same connection path as `--epic-connect`, so no password, code or token
-  passes through the assistant. See [ADR-0019](docs/adr/0019-connect-epic-records-from-chat.md) and the operations guide
-  for the gateway settings it needs.
 - Documented Aisle Planner's integration limits in the README's new "Vendor integration
   notes" section, after an email exchange with their support team: no public/private API
   and no OAuth for couple/client accounts; their only supported integration (Zapier)
@@ -35,6 +45,8 @@
 - Added a household intelligence roadmap proposal
   ([docs/roadmap/household-intelligence.md](docs/roadmap/household-intelligence.md)).
 - Documented recovering from Tailscale's `NoState` in the operations guide.
+
+## 2026-12-04
 
 ### Changed
 - Renamed the product and repo from Guardian Gaze to **GuardianEye**, and restructured the
