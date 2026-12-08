@@ -278,7 +278,10 @@ public static class EpicSync
         say($"Probe: refresh exchange HTTP {(int)res.StatusCode}");
         if (!res.IsSuccessStatusCode) { say("Probe: refresh error: " + Reason(body)); return; }
         using var again = JsonDocument.Parse(body);
-        say($"Probe: refreshed expires_in={(again.RootElement.TryGetProperty("expires_in", out var e) ? e.ToString() : "(absent)")}, new refresh_token {(again.RootElement.TryGetProperty("refresh_token", out _) ? "PRESENT (rotated)" : "ABSENT (same token stays valid)")}, access token {(again.RootElement.TryGetProperty("access_token", out _) ? "present" : "absent")}");
+        var next = again.RootElement.TryGetProperty("refresh_token", out var nrt) ? nrt.GetString() : null;
+        var rotation = string.IsNullOrEmpty(next) ? "ABSENT (same token stays valid)"
+            : next == refresh ? "PRESENT (same value, not rotated)" : "PRESENT (new value, rotated)";
+        say($"Probe: refreshed expires_in={(again.RootElement.TryGetProperty("expires_in", out var e) ? e.ToString() : "(absent)")}, new refresh_token {rotation}, access token {(again.RootElement.TryGetProperty("access_token", out _) ? "present" : "absent")}");
     }
 
     private const int MaxDocuments = 20;
