@@ -9,8 +9,8 @@
      over Google Drive so the provider only ever holds ciphertext. Uploads use "copy", never "sync", so a mistaken
      deletion here cannot erase the off-site copy. Old off-site dumps are pruned by age.
 
-  The database password is read from the gateway project's User Secrets (the same connection string the app uses),
-  or from the PGPASSWORD environment variable if set. It is never written to disk or logged.
+  The database password is read from Bitwarden Secrets Manager using the secret ID in User Secrets, or from the
+  PGPASSWORD environment variable if set. It is never written to disk or logged.
 
 .PARAMETER Remote      rclone destination, e.g. "gdrive-crypt:guardianeye-backups". Default is that value.
 .PARAMETER SkipUpload  Make the local dump only (use before rclone is configured).
@@ -67,9 +67,8 @@ try {
     # --== Database password (never logged) ==-- #
     $password = $env:PGPASSWORD
     if (-not $password) {
-        $line = & dotnet user-secrets list --project $SecretsProject 2>$null | Where-Object { $_ -like 'GuardianEye:Database:ConnectionString*' }
-        if (-not $line) { throw 'No PGPASSWORD and no GuardianEye:Database:ConnectionString in User Secrets.' }
-        $cs = ($line -split ' = ', 2)[1]
+        . "$PSScriptRoot\guardianeye-database-secret.ps1"
+        $cs = Get-GuardianEyeDatabaseConnectionString @($SecretsProject, (Join-Path (Split-Path -Parent $PSCommandPath) '..\GuardianEye.Lens.Pets'))
         $parts = @{}
         foreach ($kv in $cs -split ';') { if ($kv -match '^\s*([^=]+)=(.*)$') { $parts[$matches[1].Trim()] = $matches[2] } }
         $password = $parts['Password']; $dbUser = $parts['Username']; $dbName = $parts['Database']; $dbHost = $parts['Host']; $dbPort = $parts['Port']

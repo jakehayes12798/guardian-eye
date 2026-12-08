@@ -51,10 +51,9 @@ try {
     $dump = Join-Path $work $name
     if (-not (Test-Path $dump)) { throw 'Download failed.' }
 
-    # Credentials: live app login from User Secrets, superuser from a prompt.
-    $line = & dotnet user-secrets list --project $SecretsProject 2>$null | Where-Object { $_ -like 'GuardianEye:Database:ConnectionString*' }
-    if (-not $line) { throw 'No connection string in User Secrets.' }
-    $cs = ($line -split ' = ', 2)[1]
+    # Credentials: live app login from Bitwarden, superuser from a prompt.
+    . "$PSScriptRoot\guardianeye-database-secret.ps1"
+    $cs = Get-GuardianEyeDatabaseConnectionString @($SecretsProject, (Join-Path (Split-Path -Parent $PSCommandPath) '..\GuardianEye.Lens.Pets'))
     $parts = @{}
     foreach ($kv in $cs -split ';') { if ($kv -match '^\s*([^=]+)=(.*)$') { $parts[$matches[1].Trim()] = $matches[2] } }
     $appUser = $parts['Username']; $appPass = $parts['Password']; $liveDb = $parts['Database']

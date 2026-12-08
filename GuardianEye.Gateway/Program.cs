@@ -1,4 +1,5 @@
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Configuration;
 using System.Security.Claims;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
@@ -50,8 +51,9 @@ var options = GatewayOptions.From(builder.Configuration);
 options.Validate(builder.Environment.IsDevelopment());
 builder.WebHost.UseUrls(options.ListenUrl);
 
-var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
-    ?? throw new InvalidOperationException($"Missing '{DatabaseConfig.ConnectionStringKey}' (User Secrets).");
+// The installed service carries its own least-privilege role as an explicit connection string in its protected settings file; a local run
+// reads the shared connection string from Secrets Manager using the id in the GuardianEye__Database__ConnectionStringSecretId environment variable (or the gateway's User Secrets).
+var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
 var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);

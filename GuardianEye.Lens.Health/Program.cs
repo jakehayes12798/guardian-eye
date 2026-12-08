@@ -1,3 +1,4 @@
+using GuardianEye.Core.Configuration;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health;
@@ -51,9 +52,7 @@ try
     builder.Logging.ClearProviders();
     builder.Logging.AddSerilog();
 
-    var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
-        ?? throw new InvalidOperationException(
-            $"Missing '{DatabaseConfig.ConnectionStringKey}'. Set it with: dotnet user-secrets set \"{DatabaseConfig.ConnectionStringKey}\" \"Host=localhost;Database=guardianeye;Username=...;Password=...\" --project GuardianEye.Lens.Health");
+    var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Lens.Health");
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
     builder.Services.AddHealthLens(connectionString, documentRoot);
 
