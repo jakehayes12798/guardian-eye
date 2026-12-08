@@ -53,4 +53,43 @@ public class EpicDocumentTests
         Assert.Single(docs);
         Assert.Contains(notes, n => n.Contains("HTTP 403"));
     }
+
+    private static JsonElement DatedDocRef(string date, string url) => JsonDocument.Parse(
+        "{\"resourceType\":\"DocumentReference\",\"id\":\"d\",\"date\":\"" + date + "\",\"content\":[{\"attachment\":{\"contentType\":\"application/xml\",\"url\":\"" + url + "\"}}]}").RootElement.Clone();
+
+    [Fact]
+    public async Task A_root_relative_link_resolves_against_the_host_without_repeating_the_endpoint_path()
+    {
+        var stub = new Stub(_ => Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>"));
+        var docs = await EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok", [DocRef("application/xml", "/api/FHIR/R4/Binary/cda1")], [], CancellationToken.None);
+        Assert.Single(docs);
+        Assert.Equal([new Uri(Base + "/Binary/cda1")], stub.Requested);
+    }
+
+    [Fact]
+    public async Task Documents_come_back_oldest_first_whatever_order_the_server_listed_them()
+    {
+        var stub = new Stub(u => Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"><id root=\"" + u.AbsolutePath.Split('/').Last() + "\"/></ClinicalDocument>"));
+        var docs = await EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok",
+            [DatedDocRef("2024-05-01T00:00:00Z", "Binary/new"), DatedDocRef("2023-01-01T00:00:00Z", "Binary/old")], [], CancellationToken.None);
+        Assert.Equal(2, docs.Count);
+        Assert.Contains("old", Encoding.UTF8.GetString(docs[0].Bytes));
+        Assert.Contains("new", Encoding.UTF8.GetString(docs[1].Bytes));
+    }
+
+    private sealed class ChunkedBody(int length) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => stream.WriteAsync(new byte[length]).AsTask();
+        protected override bool TryComputeLength(out long l) { l = 0; return false; }
+    }
+
+    [Fact]
+    public async Task An_oversized_response_without_a_length_header_is_refused()
+    {
+        var stub = new Stub(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ChunkedBody(11 * 1024 * 1024) });
+        var notes = new List<string>();
+        var docs = await EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok", [DocRef("application/xml", "Binary/big")], notes, CancellationToken.None);
+        Assert.Empty(docs);
+        Assert.Contains(notes, n => n.Contains("too large"));
+    }
 }

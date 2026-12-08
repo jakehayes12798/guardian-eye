@@ -249,27 +249,39 @@ public static class EpicSync
     /// </summary>
     public static async Task<List<EpicDocument>> DownloadDocumentsAsync(HttpClient http, string fhirBase, Uri origin, string access, IReadOnlyList<JsonElement> resources, List<string> notes, CancellationToken ct)
     {
-        var docs = new List<EpicDocument>();
+        // Relative and root-relative links resolve against the endpoint the way a browser would.
+        var baseUri = new Uri(fhirBase.TrimEnd('/') + "/");
+        var candidates = new List<(DateTimeOffset Date, Uri Target)>();
         var seen = new HashSet<string>();
         foreach (var r in resources.Where(r => Is(r, "DocumentReference") && r.TryGetProperty("content", out _)))
         {
+            var date = r.TryGetProperty("date", out var d) && DateTimeOffset.TryParse(d.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dt) ? dt : DateTimeOffset.MinValue;
             foreach (var c in r.GetProperty("content").EnumerateArray())
             {
-                if (docs.Count >= MaxDocuments) { notes.Add($"Documents: stopped at {MaxDocuments}."); return docs; }
                 if (!c.TryGetProperty("attachment", out var att) || !att.TryGetProperty("url", out var u) || u.GetString() is not { Length: > 0 } link) continue;
                 if (!(att.TryGetProperty("contentType", out var ct0) && ct0.GetString() is { } type && type.Contains("xml", StringComparison.OrdinalIgnoreCase))) continue;
-                var target = Uri.TryCreate(link, UriKind.Absolute, out var abs) ? abs : new Uri(fhirBase + "/" + link.TrimStart('/'));
+                if (!Uri.TryCreate(baseUri, link, out var target)) continue;
                 if (target.Host != origin.Host || target.Scheme != Uri.UriSchemeHttps || !seen.Add(target.AbsoluteUri)) continue;
-                try
-                {
-                    var bytes = await GetBytesAsync(http, target.AbsoluteUri, access, "application/xml", ct);
-                    if (CcdaConverter.IsClinicalDocument(bytes)) docs.Add(new EpicDocument(Pkce.Base64Url(SHA256.HashData(bytes))[..16], bytes));
-                    else notes.Add("Document " + link + ": not a C-CDA clinical document, skipped.");
-                }
-                catch (HttpRequestException ex) { notes.Add("Document " + link + ": " + ex.Message); }
+                candidates.Add((date, target));
             }
         }
-        return docs;
+
+        // Keep the newest documents when there are more than the limit.
+        if (candidates.Count > MaxDocuments) notes.Add($"Documents: kept the newest {MaxDocuments} of {candidates.Count}.");
+        var docs = new List<(DateTimeOffset Date, EpicDocument Doc)>();
+        foreach (var (date, target) in candidates.OrderByDescending(x => x.Date).Take(MaxDocuments))
+        {
+            try
+            {
+                var bytes = await GetBytesAsync(http, target.AbsoluteUri, access, "application/xml", ct);
+                if (CcdaConverter.IsClinicalDocument(bytes)) docs.Add((date, new EpicDocument(Pkce.Base64Url(SHA256.HashData(bytes))[..16], bytes)));
+                else notes.Add("Document " + target.AbsolutePath + ": not a C-CDA clinical document, skipped.");
+            }
+            catch (HttpRequestException ex) { notes.Add("Document " + target.AbsolutePath + ": " + ex.Message); }
+        }
+        // Oldest first: the same clinical entry repeats across documents with the same id, and the importer lets the last one
+        // imported replace the earlier state, so a newer document must be imported after an older one.
+        return docs.OrderBy(x => x.Date).Select(x => x.Doc).ToList();
     }
 
     private static async Task<byte[]> GetBytesAsync(HttpClient http, string url, string bearer, string accept, CancellationToken ct)
@@ -280,9 +292,17 @@ public static class EpicSync
         using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!res.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)res.StatusCode}");
         if (res.Content.Headers.ContentLength > MaxDocumentBytes) throw new HttpRequestException("document too large");
-        var bytes = await res.Content.ReadAsByteArrayAsync(ct);
-        if (bytes.Length > MaxDocumentBytes) throw new HttpRequestException("document too large");
-        return bytes;
+        // Read in pieces and stop at the limit, since a chunked response carries no length to check up front.
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int n;
+        while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            if (ms.Length + n > MaxDocumentBytes) throw new HttpRequestException("document too large");
+            ms.Write(buffer, 0, n);
+        }
+        return ms.ToArray();
     }
 
     private static async Task<string> GetStringAsync(HttpClient http, string url, string? bearer, CancellationToken ct)
