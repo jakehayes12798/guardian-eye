@@ -1,4 +1,5 @@
 using Serilog;
+using Serilog.Events;
 
 namespace GuardianEye.Core.Logging;
 
@@ -7,6 +8,16 @@ namespace GuardianEye.Core.Logging;
 /// </summary>
 public static class SerilogSetup
 {
+    /// <summary>
+    /// True for ASP.NET's "Request starting" and "Request finished" lines for the Epic sign-in return. Hosting writes the
+    /// whole query string into them, which on <c>/epic/callback</c> holds Epic's one-time authorization code and the
+    /// sign-in state. Those lines are dropped from every sink; the sign-in's own outcome is logged by the handler.
+    /// </summary>
+    public static bool CarriesSignInSecrets(LogEvent logEvent) =>
+        logEvent.Properties.TryGetValue("Path", out var path) && path is ScalarValue { Value: string p }
+        && p.StartsWith("/epic/callback", StringComparison.OrdinalIgnoreCase)
+        && logEvent.Properties.TryGetValue("QueryString", out var query) && query is ScalarValue { Value: string { Length: > 0 } };
+
     /// <summary>
     /// Builds and installs <see cref="Log.Logger">Log.Logger</see>.
     /// </summary>
@@ -22,6 +33,7 @@ public static class SerilogSetup
         var loggerConfiguration = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .Enrich.FromLogContext()
+            .Filter.ByExcluding(CarriesSignInSecrets)
             .WriteTo.File(formatter: new Serilog.Formatting.Compact.RenderedCompactJsonFormatter(),
                           path,
                           rollingInterval: RollingInterval.Day)

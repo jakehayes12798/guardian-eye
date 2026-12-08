@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- Logging: the "Request starting" and "Request finished" lines for `/epic/callback` are no longer written. ASP.NET put the
+  whole query string in them, which held Epic's one-time authorization code and the sign-in state.
+
 ### Added
 - Health Lens: connect an Epic record from chat. The `start_epic_connection` tool (the person, or a guardian
   for a child) returns a one-time sign-in link; the gateway's `/epic/callback` finishes the sign-in with the client
