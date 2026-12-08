@@ -44,7 +44,10 @@ $userSecrets = dotnet user-secrets list --project $project 2>$null
 $secretIdLine = $userSecrets | Where-Object { $_ -like 'GuardianEye:Database:ConnectionStringSecretId = *' } | Select-Object -First 1
 $legacyLine = $userSecrets | Where-Object { $_ -like 'GuardianEye:Database:ConnectionString = *' } | Select-Object -First 1
 
-if ($secretIdLine) {
+if ($env:GuardianEye__Database__ConnectionStringSecretId) {
+  Write-Host "Bitwarden database secret ID already configured (environment variable); leaving it unchanged."
+  $connectionStringSecretId = $env:GuardianEye__Database__ConnectionStringSecretId
+} elseif ($secretIdLine) {
   Write-Host "Bitwarden database secret ID already configured; leaving it unchanged."
   $connectionStringSecretId = ($secretIdLine -split ' = ', 2)[1]
 } elseif ($legacyLine) {
@@ -84,7 +87,9 @@ if (-not $connectionStringSecretId) {
     $vaultValue = Get-VaultConnectionString $connectionStringSecretId
     if (-not $vaultValue) { throw "Could not read secret '$connectionStringSecretId' from Bitwarden Secrets Manager. Nothing was changed." }
     if ($vaultValue -ne $cs) { throw "The Bitwarden secret '$connectionStringSecretId' does not hold this database's connection string. Nothing was changed." }
-    dotnet user-secrets set "GuardianEye:Database:ConnectionStringSecretId" $connectionStringSecretId --project $project | Out-Null
+    # The id is not a secret, so it lives in one user-level environment variable that every Lens and the gateway read.
+    [Environment]::SetEnvironmentVariable('GuardianEye__Database__ConnectionStringSecretId', $connectionStringSecretId, 'User')
+    $env:GuardianEye__Database__ConnectionStringSecretId = $connectionStringSecretId
   } finally {
     Set-Clipboard -Value ""
   }

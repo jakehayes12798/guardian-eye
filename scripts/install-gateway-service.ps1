@@ -78,13 +78,14 @@ foreach ($line in (& $dotnet user-secrets list --project $Project)) {
 if ($secrets.Count -eq 0) { throw 'No User Secrets found. Run this as the same Windows user that set them (elevated), not a different admin account.' }
 
 $connectionStringSecretId = $secrets['GuardianEye:Database:ConnectionStringSecretId']
+if (-not $connectionStringSecretId) { $connectionStringSecretId = $env:GuardianEye__Database__ConnectionStringSecretId }
 if (-not $connectionStringSecretId) {
     $petsProject = Join-Path $RepoRoot 'GuardianEye.Lens.Pets'
     foreach ($line in (& $dotnet user-secrets list --project $petsProject)) {
         if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<v>.*)$') { $connectionStringSecretId = $Matches.v; break }
     }
 }
-if (-not $connectionStringSecretId) { throw "User Secrets lack 'GuardianEye:Database:ConnectionStringSecretId' (checked Gateway and Pets Lens projects)." }
+if (-not $connectionStringSecretId) { throw "No database secret id: set the GuardianEye__Database__ConnectionStringSecretId environment variable (or GuardianEye:Database:ConnectionStringSecretId in the Gateway or Pets Lens User Secrets)." }
 if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { throw 'bws.exe is not on PATH.' }
 if (-not $env:BWS_ACCESS_TOKEN) { throw 'BWS_ACCESS_TOKEN is not set in this elevated session.' }
 $bwsOutput = & bws secret get $connectionStringSecretId 2>$null | Out-String

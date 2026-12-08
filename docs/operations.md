@@ -43,7 +43,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 
 | Secret | Where | If lost |
 |---|---|---|
-| Database connection used to provision the app roles | Bitwarden Secrets Manager secret `GuardianEye:Database:ConnectionString`; Pets User Secrets keep only `GuardianEye:Database:ConnectionStringSecretId`. The Gateway installer reads that shared connection to create its separate least-privilege `guardianeye_gateway` role, then stores that role's connection string in the protected Gateway settings file | Reset the source role in Postgres and update the BWS secret; re-run the Gateway installer if its provisioning access changed |
+| Database connection used to provision the app roles | Bitwarden Secrets Manager secret `GuardianEye:Database:ConnectionString`; the secret's id (not a secret) is in the user-level environment variable `GuardianEye__Database__ConnectionStringSecretId`, which every Lens and the gateway read. The Gateway installer reads that shared connection to create its separate least-privilege `guardianeye_gateway` role, then stores that role's connection string in the protected Gateway settings file | Reset the source role in Postgres and update the BWS secret; re-run the Gateway installer if its provisioning access changed |
 | Gateway settings (authority, audience, users) | User Secrets are the source of truth. The installer copies them into `C:\ProgramData\GuardianEye\gateway.settings.json` | Edit User Secrets, then re-run the installer |
 | `postgres` superuser password | Your memory or Bitwarden. Never stored by these tools | Reset through PostgreSQL's documented procedure |
 | rclone remotes `gdrive` and `gdrive-crypt` | `%APPDATA%\rclone\rclone.conf` | Re-run `rclone config`. You must enter the same crypt password and salt, which are saved in Bitwarden, or the backups cannot be read |
@@ -51,9 +51,9 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | Auth0 allow-list | Auth0 Action `GuardianEye allow-list`, secret `ALLOWED_USERS` | Re-add the IDs (section 5) |
 | Epic client secret (production) and refresh tokens | Bitwarden Secrets Manager. User Secrets for `GuardianEye.Lens.Health` hold only ids: `GuardianEye:Epic:ClientId`, `ClientSecretId`, `TokenProjectId`. The gateway's User Secrets and settings file hold the same ids (and the settings file also holds the machine-account token) so it can finish sign-ins started from chat. One refresh-token secret per connection, named `Epic:RefreshToken:<id>`, is created and rewritten by the Health Lens | A lost client secret is regenerated in Epic's app registration. A lost or expired refresh token means signing in again (from chat, or with `--epic-connect`) |
 
-The Health Lens and the gateway resolve the connection the same way: set `GuardianEye:Database:ConnectionStringSecretId` (the same id, which is not a secret) in their User Secrets, then remove any old plaintext `GuardianEye:Database:ConnectionString` with `dotnet user-secrets remove`. If both are present, the explicit connection string wins, which is how the installed gateway service uses its own least-privilege role.
+The Pets Lens, the Health Lens and a local gateway run all resolve the connection the same way, from one user-level environment variable, `GuardianEye__Database__ConnectionStringSecretId` (the secret's id, which is not a secret; `setup-pets-database.ps1` sets it). No project reads another project's User Secrets. Remove any old plaintext `GuardianEye:Database:ConnectionString` from a project's User Secrets with `dotnet user-secrets remove`. If both an explicit connection string and the id are present, the explicit string wins, which is how the installed gateway service uses its own least-privilege role. A newly set variable reaches programs started afterwards (restart Claude Code and the Lenses).
 
-Check local Pets Lens User Secrets with `dotnet user-secrets list --project GuardianEye.Lens.Pets`. They contain the Bitwarden secret ID, not the shared connection string. The Gateway settings file contains the generated password for its restricted database role; do not paste its contents anywhere.
+Check the id with `$env:GuardianEye__Database__ConnectionStringSecretId`; it is the Bitwarden secret ID, not the connection string. The Gateway settings file contains the generated password for its restricted database role; do not paste its contents anywhere.
 
 ## 4. Backups
 
@@ -153,7 +153,7 @@ The pieces are tested individually (restore into a scratch database worked). The
 3. `rclone config`: recreate `gdrive` and `gdrive-crypt` with the saved crypt password and salt.
 4. Download the newest dump from `gdrive-crypt:guardianeye-backups/db` and the folder `documents` into `C:\Dev\guardianeye-documents`.
 5. As `postgres`, restore the dump over the new database with `pg_restore --clean --if-exists -d guardianeye`. Do not use `--no-owner` here, so the `guardianeye` role keeps ownership.
-6. Re-enter Gateway User Secrets and configure `GuardianEye:Database:ConnectionStringSecretId` in Pets User Secrets; restore the shared connection string to Bitwarden.
+6. Re-enter Gateway User Secrets and set the `GuardianEye__Database__ConnectionStringSecretId` user environment variable; restore the shared connection string to Bitwarden.
 7. Run `install-gateway-service.ps1` (elevated), then re-enable Funnel.
 8. Run `restore-test.ps1`-style row counts against the restored data, and ask a pet question from your phone.
 

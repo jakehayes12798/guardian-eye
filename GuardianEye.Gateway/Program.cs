@@ -40,11 +40,6 @@ SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
-// The Pets Lens User Secrets hold the shared database secret id. Use it only as a fallback, so the gateway's own settings (including its own secret id
-// and the documents root) are never overridden by the Pets project's.
-if (string.IsNullOrWhiteSpace(builder.Configuration[DatabaseConnection.SecretIdKey])
-    && new ConfigurationBuilder().AddUserSecrets<PetsDbContext>(optional: true).Build()[DatabaseConnection.SecretIdKey] is { Length: > 0 } petsSecretId)
-    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [DatabaseConnection.SecretIdKey] = petsSecretId });
 // Run as a Windows service when installed as one (a no-op when run from a console).
 builder.Host.UseWindowsService();
 // The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
@@ -57,8 +52,8 @@ options.Validate(builder.Environment.IsDevelopment());
 builder.WebHost.UseUrls(options.ListenUrl);
 
 // The installed service carries its own least-privilege role as an explicit connection string in its protected settings file; a local run
-// reads the shared connection string from Secrets Manager using the id in User Secrets.
-var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Lens.Pets");
+// reads the shared connection string from Secrets Manager using the id in the GuardianEye__Database__ConnectionStringSecretId environment variable (or the gateway's User Secrets).
+var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
 var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);

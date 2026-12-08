@@ -1,6 +1,7 @@
 function Get-GuardianEyeDatabaseConnectionString([string[]]$SecretsProjects) {
-    $secretId = $null
+    $secretId = $env:GuardianEye__Database__ConnectionStringSecretId
     foreach ($project in $SecretsProjects) {
+        if ($secretId) { break }
         if (-not $project) { continue }
         foreach ($line in (& dotnet user-secrets list --project $project 2>$null)) {
             if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<v>.*)$') {
@@ -10,7 +11,7 @@ function Get-GuardianEyeDatabaseConnectionString([string[]]$SecretsProjects) {
         }
         if ($secretId) { break }
     }
-    if (-not $secretId) { throw 'No GuardianEye:Database:ConnectionStringSecretId found in User Secrets.' }
+    if (-not $secretId) { throw 'No database secret id found: set the GuardianEye__Database__ConnectionStringSecretId environment variable (or GuardianEye:Database:ConnectionStringSecretId in User Secrets).' }
     if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { throw 'bws was not found on PATH.' }
     if (-not $env:BWS_ACCESS_TOKEN) { throw 'BWS_ACCESS_TOKEN is not set in this session.' }
 
