@@ -1,0 +1,472 @@
+using System.Net;
+using System.Text;
+using GuardianEye.Data;
+using GuardianEye.Lens.Health;
+using GuardianEye.Lens.Health.Models;
+using GuardianEye.Lens.Health.Services;
+using GuardianEye.Lens.Health.Tools;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GuardianEye.Tests;
+
+/// <summary>Connecting an Epic record from chat: the pending sign-in store, who may start one, and finishing it from the callback. Epic and Secrets Manager are stubbed; fixtures are synthetic.</summary>
+public class EpicSignInStoreTests
+{
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static PendingEpicSignIn Add(EpicSignInStore s, Guid? subject = null, Guid? provider = null) =>
+        s.Add("v", Guid.NewGuid(), "login", subject ?? Guid.NewGuid(), provider ?? Guid.NewGuid(), "https://fhir.example.org/R4", null);
+
+    [Fact]
+    public void A_state_works_once()
+    {
+        var store = new EpicSignInStore();
+        var p = Add(store);
+
+        Assert.Equal(StateLookup.Pending, store.Peek(p.State));
+        Assert.Equal(p, store.Take(p.State));
+        Assert.Null(store.Take(p.State));
+        Assert.Equal(StateLookup.Expired, store.Peek(p.State)); // spent, not unknown: the person is told the link was used
+    }
+
+    [Fact]
+    public void A_state_expires_after_ten_minutes()
+    {
+        var clock = new Clock();
+        var store = new EpicSignInStore(clock);
+        var p = Add(store);
+
+        clock.Now += TimeSpan.FromMinutes(9);
+        Assert.Equal(StateLookup.Pending, store.Peek(p.State));
+        clock.Now += TimeSpan.FromMinutes(2);
+        Assert.Equal(StateLookup.Expired, store.Peek(p.State));
+        Assert.Null(store.Take(p.State));
+    }
+
+    [Fact]
+    public void A_wrong_or_missing_state_is_unknown_and_leaves_pending_sign_ins_alone()
+    {
+        var store = new EpicSignInStore();
+        var p = Add(store);
+
+        Assert.Equal(StateLookup.Unknown, store.Peek("nope"));
+        Assert.Equal(StateLookup.Unknown, store.Peek(null));
+        Assert.Equal(StateLookup.Unknown, store.Peek(""));
+        Assert.Null(store.Take("nope"));
+        Assert.Null(store.Take(null));
+        Assert.Equal(StateLookup.Pending, store.Peek(p.State));
+    }
+
+    [Fact]
+    public void Starting_again_for_the_same_person_and_provider_cancels_the_earlier_link()
+    {
+        var store = new EpicSignInStore();
+        var (person, provider) = (Guid.NewGuid(), Guid.NewGuid());
+        var first = Add(store, person, provider);
+        var second = Add(store, person, provider);
+        var other = Add(store, Guid.NewGuid(), provider);
+
+        Assert.Null(store.Take(first.State));
+        Assert.NotNull(store.Take(second.State));
+        Assert.NotNull(store.Take(other.State));
+    }
+
+    [Fact]
+    public void Too_many_waiting_sign_ins_are_refused_until_some_expire()
+    {
+        var clock = new Clock();
+        var store = new EpicSignInStore(clock, capacity: 2);
+        Add(store); Add(store);
+        Assert.Throws<InvalidOperationException>(() => Add(store));
+
+        clock.Now += TimeSpan.FromMinutes(11);
+        Assert.NotNull(Add(store));
+    }
+
+    [Fact]
+    public void States_are_unique_and_long()
+    {
+        var store = new EpicSignInStore(capacity: 200);
+        var states = Enumerable.Range(0, 100).Select(_ => Add(store).State).ToList();
+        Assert.Equal(100, states.Distinct().Count());
+        Assert.All(states, s => Assert.True(s.Length >= 32));
+    }
+}
+
+[Collection("db")]
+public class EpicWebSignInTests(DbFixture fx)
+{
+    private const string Base = "https://fhir.example.org/api/FHIR/R4";
+    private const string Redirect = "https://host.example/epic/callback";
+
+    private sealed class MemoryStore : IRefreshTokenStore
+    {
+        public Dictionary<string, string> Values { get; } = [];
+        public Task<string> CreateAsync(string name, string value, CancellationToken ct) { var id = Guid.NewGuid().ToString(); Values[id] = value; return Task.FromResult(id); }
+        public Task<string> ReadAsync(string secretId, CancellationToken ct) => Task.FromResult(Values[secretId]);
+        public Task WriteAsync(string secretId, string value, CancellationToken ct) { Values[secretId] = value; return Task.CompletedTask; }
+    }
+
+    /// <summary>A stand-in Epic: discovery, a token endpoint driven by <paramref name="token"/>, and empty record searches.</summary>
+    private sealed class Epic(Func<Dictionary<string, string>, HttpResponseMessage> token) : HttpMessageHandler
+    {
+        public List<Dictionary<string, string>> TokenRequests { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/.well-known/smart-configuration"))
+                return Json("{\"authorization_endpoint\":\"" + Base + "/auth\",\"token_endpoint\":\"https://fhir.example.org/oauth2/token\"}");
+            if (path.EndsWith("/oauth2/token"))
+            {
+                var form = (await request.Content!.ReadAsStringAsync(ct)).Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+                TokenRequests.Add(form);
+                return token(form);
+            }
+            return Json(path.EndsWith("/MedicationRequest")
+                ? "{\"resourceType\":\"Bundle\",\"entry\":[{\"resource\":{\"resourceType\":\"MedicationRequest\",\"id\":\"m-" + Guid.NewGuid().ToString("N") + "\",\"status\":\"active\",\"intent\":\"order\",\"medicationCodeableConcept\":{\"text\":\"Amlodipine 5 MG\"},\"authoredOn\":\"2024-01-01\"}}]}"
+                : "{\"resourceType\":\"Bundle\",\"entry\":[]}");
+        }
+    }
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+    private static HttpResponseMessage Granted() => Json("{\"access_token\":\"a-" + Guid.NewGuid().ToString("N") + "\",\"patient\":\"pat1\",\"refresh_token\":\"rt-secret-value\"}");
+
+    private sealed record Setup(EpicWebSignIn Web, EpicSignInStore Store, MemoryStore Tokens, Epic Server, List<string?> SecretReads);
+
+    private Setup Make(Func<Dictionary<string, string>, HttpResponseMessage>? token = null, string? systemSecretId = "system-secret-id", bool configured = true)
+    {
+        var options = new EpicWebOptions
+        {
+            ClientId = "client-1", ClientSecretId = "default-secret-id", RedirectUri = Redirect, TokenProjectId = "proj",
+            Systems = configured ? [new EpicSystem { FhirBase = Base, ClientSecretId = systemSecretId }] : [],
+        };
+        var tokens = new MemoryStore();
+        var server = new Epic(token ?? (_ => Granted()));
+        var http = new HttpClient(server);
+        var store = new EpicSignInStore();
+        var reads = new List<string?>();
+        var connector = new EpicConnector(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<HealthImporter>(), fx.DocumentRoot, tokens);
+        var web = new EpicWebSignIn(options, store, fx.Get<AccessService>(), fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), connector, http,
+            (id, _) => { reads.Add(id); return Task.FromResult<string?>("the-client-secret"); }, new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N")));
+        return new Setup(web, store, tokens, server, reads);
+    }
+
+    private async Task<Provider> NewProvider()
+    {
+        await using var db = fx.Health();
+        var p = new Provider { HouseholdId = fx.HouseholdId, Name = "Epic-" + Guid.NewGuid().ToString("N")[..8], DefaultSensitivity = Sensitivity.Standard };
+        db.Providers.Add(p);
+        await db.SaveChangesAsync();
+        return p;
+    }
+
+    private static Dictionary<string, string> Query(string url) =>
+        url[(url.IndexOf('?') + 1)..].Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+
+    private async Task Guardian(Guid parent, Guid child, DateOnly? endsOn = null)
+    {
+        await using var core = fx.Core();
+        core.Guardianships.Add(new Guardianship { HouseholdId = fx.HouseholdId, GuardianId = parent, ChildId = child, StartsOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), EndsOn = endsOn });
+        await core.SaveChangesAsync();
+    }
+
+    // --== Starting ==-- //
+
+    [DbFact]
+    public async Task A_person_gets_a_sign_in_link_for_themself_that_holds_no_secret()
+    {
+        var (me, login, name) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make();
+
+        using var _ = DbFixture.As(login);
+        var started = await s.Web.StartAsync("me", provider.Name, Base + "/");
+
+        Assert.Equal(name, started.Person);
+        Assert.StartsWith(Base + "/auth?", started.Url);
+        var q = Query(started.Url);
+        Assert.Equal("client-1", q["client_id"]);
+        Assert.Equal(Redirect, q["redirect_uri"]);
+        Assert.Equal("S256", q["code_challenge_method"]);
+        Assert.Contains("offline_access", q["scope"]);
+        Assert.Equal(Base, q["aud"]);
+        Assert.DoesNotContain("the-client-secret", started.Url);
+        Assert.False(q.ContainsKey("code_verifier"));
+        Assert.Equal(StateLookup.Pending, s.Store.Peek(q["state"]));
+        Assert.True(started.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(9) && started.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(10));
+        Assert.Empty(s.SecretReads); // starting reads no secret
+    }
+
+    [DbFact]
+    public async Task A_guardian_can_start_a_sign_in_for_a_child_and_it_is_logged()
+    {
+        var (parent, parentLogin, _) = fx.NewPerson("Parent");
+        var (child, _, childName) = fx.NewPerson("Child");
+        await Guardian(parent, child);
+        var provider = await NewProvider();
+        var s = Make();
+
+        using var _ = DbFixture.As(parentLogin);
+        var started = await s.Web.StartAsync(childName, provider.Name, Base);
+
+        Assert.Equal(childName, started.Person);
+        await using var core = fx.Core();
+        Assert.True(await core.AccessLog.AnyAsync(l => l.SubjectId == child && l.Tool == "start_epic_connection" && l.Outcome == "allowed" && l.CallerPersonId == parent));
+    }
+
+    [DbFact]
+    public async Task Someone_who_was_only_shared_a_persons_records_cannot_connect_them_even_with_sensitive_access()
+    {
+        var (owner, _, ownerName) = fx.NewPerson("Owner");
+        var (friend, friendLogin, _) = fx.NewPerson("Friend");
+        await using (var core = fx.Core())
+        {
+            core.AccessGrants.Add(new AccessGrant { HouseholdId = fx.HouseholdId, SubjectId = owner, GranteeId = friend, Domain = "health", IncludesSensitive = true, CreatedBy = owner });
+            await core.SaveChangesAsync();
+        }
+        var provider = await NewProvider();
+        var s = Make();
+
+        using var _ = DbFixture.As(friendLogin);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => s.Web.StartAsync(ownerName, provider.Name, Base));
+
+        await using var core2 = fx.Core();
+        Assert.True(await core2.AccessLog.AnyAsync(l => l.SubjectId == owner && l.Tool == "start_epic_connection" && l.Outcome == "denied"));
+    }
+
+    [DbFact]
+    public async Task A_stranger_and_a_former_guardian_cannot_start_a_sign_in()
+    {
+        var (stranger, strangerLogin, _) = fx.NewPerson("Stranger");
+        var (other, _, otherName) = fx.NewPerson("Other");
+        var (parent, parentLogin, _) = fx.NewPerson("Parent");
+        var (child, _, childName) = fx.NewPerson("Child");
+        await Guardian(parent, child, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1)); // ended yesterday
+        var provider = await NewProvider();
+        var s = Make();
+
+        using (DbFixture.As(strangerLogin)) await Assert.ThrowsAsync<UnauthorizedAccessException>(() => s.Web.StartAsync(otherName, provider.Name, Base));
+        using (DbFixture.As(parentLogin)) await Assert.ThrowsAsync<UnauthorizedAccessException>(() => s.Web.StartAsync(childName, provider.Name, Base));
+    }
+
+    [DbFact]
+    public async Task A_login_that_is_not_linked_to_a_person_cannot_start_a_sign_in()
+    {
+        var provider = await NewProvider();
+        var s = Make();
+        using var _ = DbFixture.As("https://test.example/|unlinked|" + Guid.NewGuid().ToString("N"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => s.Web.StartAsync("me", provider.Name, Base));
+    }
+
+    [DbFact]
+    public async Task An_unknown_provider_an_unlisted_health_system_and_the_sandbox_are_refused()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make();
+        using var _ = DbFixture.As(login);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => s.Web.StartAsync("me", "No such provider", Base));
+        await Assert.ThrowsAsync<ArgumentException>(() => s.Web.StartAsync("me", provider.Name, "https://elsewhere.example.net/R4")); // the secret would go to that host
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Make(configured: false).Web.StartAsync("me", provider.Name, Base));
+        Assert.Empty(s.Server.TokenRequests);
+    }
+
+    [DbFact]
+    public async Task The_tool_returns_the_link_and_nothing_secret_and_is_unavailable_when_not_set_up()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make();
+        var tools = new HealthTools(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), fx.Get<AccessService>(), fx.Get<HealthImporter>(), s.Web);
+        using var _ = DbFixture.As(login);
+
+        var json = await tools.StartEpicConnection(provider.Name, Base);
+        Assert.Contains("signInLink", json);
+        Assert.DoesNotContain("the-client-secret", json);
+        Assert.DoesNotContain("verifier", json, StringComparison.OrdinalIgnoreCase);
+
+        var bare = new HealthTools(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), fx.Get<AccessService>(), fx.Get<HealthImporter>());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bare.StartEpicConnection(provider.Name, Base));
+    }
+
+    // --== Finishing ==-- //
+
+    private async Task<(Setup S, Guid Person, Provider Provider, string State, string Challenge)> Started(Func<Dictionary<string, string>, HttpResponseMessage>? token = null, string? systemSecretId = "system-secret-id")
+    {
+        var (me, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make(token, systemSecretId);
+        using var _ = DbFixture.As(login);
+        var started = await s.Web.StartAsync("me", provider.Name, Base);
+        var q = Query(started.Url);
+        return (s, me, provider, q["state"], q["code_challenge"]);
+    }
+
+    [DbFact]
+    public async Task A_matching_state_is_exchanged_with_the_verifier_and_secret_and_the_connection_and_record_are_saved()
+    {
+        var (s, person, provider, state, challenge) = await Started();
+
+        var result = await s.Web.CompleteAsync(state, "the-code", null);
+
+        Assert.Equal(EpicCallbackKind.Connected, result.Kind);
+        Assert.DoesNotContain("rt-secret-value", result.Message);
+        var sent = Assert.Single(s.Server.TokenRequests);
+        Assert.Equal("authorization_code", sent["grant_type"]);
+        Assert.Equal("the-code", sent["code"]);
+        Assert.Equal(Redirect, sent["redirect_uri"]);
+        Assert.Equal("client-1", sent["client_id"]);
+        Assert.Equal("the-client-secret", sent["client_secret"]);
+        Assert.Equal(challenge, Pkce.Challenge(sent["code_verifier"])); // the verifier that was kept on the server matches the link
+        Assert.Equal(["system-secret-id"], s.SecretReads);
+        await using var db = fx.Health();
+        var conn = await db.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id);
+        Assert.Equal("system-secret-id", conn.ClientSecretId);
+        Assert.Equal(Base, conn.FhirBase);
+        Assert.Equal("rt-secret-value", s.Tokens.Values[conn.RefreshTokenSecretId]);
+        Assert.NotNull(conn.LastSyncedAt);
+        Assert.True(await db.Resources.AnyAsync(r => r.SubjectId == person && r.ResourceType == "MedicationRequest"));
+    }
+
+    [DbFact]
+    public async Task A_system_with_no_secret_of_its_own_uses_the_default_one_and_stores_no_override()
+    {
+        var (s, person, provider, state, _) = await Started(systemSecretId: null);
+
+        Assert.Equal(EpicCallbackKind.Connected, (await s.Web.CompleteAsync(state, "c", null)).Kind);
+
+        Assert.Equal(["default-secret-id"], s.SecretReads);
+        await using var db = fx.Health();
+        Assert.Null((await db.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id)).ClientSecretId);
+    }
+
+    [DbFact]
+    public async Task A_state_cannot_be_used_twice()
+    {
+        var (s, person, _, state, _) = await Started();
+        Assert.Equal(EpicCallbackKind.Connected, (await s.Web.CompleteAsync(state, "c1", null)).Kind);
+
+        var again = await s.Web.CompleteAsync(state, "c2", null);
+
+        Assert.Equal(EpicCallbackKind.Expired, again.Kind);
+        Assert.Single(s.Server.TokenRequests);
+    }
+
+    [DbFact]
+    public async Task An_unknown_state_is_left_for_the_local_listener_and_touches_nothing()
+    {
+        var (s, _, _, state, _) = await Started();
+
+        var wrong = await s.Web.CompleteAsync("not-a-state", "c", null);
+        var none = await s.Web.CompleteAsync(null, "c", null);
+
+        Assert.Equal(EpicCallbackKind.NotOurs, wrong.Kind);
+        Assert.Equal(EpicCallbackKind.NotOurs, none.Kind);
+        Assert.Empty(s.Server.TokenRequests);
+        Assert.Empty(s.SecretReads);
+        Assert.Equal(StateLookup.Pending, s.Store.Peek(state)); // a guess does not burn the real link
+    }
+
+    [DbFact]
+    public async Task An_error_from_epic_ends_the_sign_in_without_an_exchange_and_without_leaking_it()
+    {
+        var (s, _, _, state, _) = await Started();
+
+        var result = await s.Web.CompleteAsync(state, null, "access_denied");
+
+        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.DoesNotContain("access_denied", result.Message);
+        Assert.Empty(s.Server.TokenRequests);
+        Assert.Equal(EpicCallbackKind.Expired, (await s.Web.CompleteAsync(state, "c", null)).Kind);
+    }
+
+    [DbFact]
+    public async Task A_failed_exchange_saves_nothing_and_shows_no_detail()
+    {
+        var (s, person, _, state, _) = await Started(_ => Json("{\"error\":\"invalid_client\",\"error_description\":\"bad secret the-client-secret\"}", HttpStatusCode.Unauthorized));
+
+        var result = await s.Web.CompleteAsync(state, "c", null);
+
+        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.DoesNotContain("invalid_client", result.Message);
+        Assert.DoesNotContain("the-client-secret", result.Message);
+        await using var db = fx.Health();
+        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == person));
+        Assert.Empty(s.Tokens.Values);
+    }
+
+    [DbFact]
+    public async Task A_response_with_no_refresh_token_is_reported_without_detail_and_saves_no_connection()
+    {
+        var (s, person, _, state, _) = await Started(_ => Json("{\"access_token\":\"a\",\"patient\":\"pat1\"}"));
+
+        var result = await s.Web.CompleteAsync(state, "c", null);
+
+        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.DoesNotContain("refresh", result.Message, StringComparison.OrdinalIgnoreCase);
+        await using var db = fx.Health();
+        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == person));
+    }
+
+    [DbFact]
+    public async Task A_guardianship_that_ends_before_the_sign_in_returns_stops_the_connection()
+    {
+        var (parent, parentLogin, _) = fx.NewPerson("Parent");
+        var (child, _, childName) = fx.NewPerson("Child");
+        await Guardian(parent, child);
+        var provider = await NewProvider();
+        var s = Make();
+        string state;
+        using (DbFixture.As(parentLogin)) state = Query((await s.Web.StartAsync(childName, provider.Name, Base)).Url)["state"];
+        await using (var core = fx.Core())
+        {
+            var g = await core.Guardianships.SingleAsync(x => x.GuardianId == parent && x.ChildId == child);
+            g.EndsOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+            await core.SaveChangesAsync();
+        }
+
+        var result = await s.Web.CompleteAsync(state, "c", null);
+
+        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.Empty(s.Server.TokenRequests);
+        await using var db = fx.Health();
+        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == child));
+    }
+
+    [DbFact]
+    public async Task A_guardian_connecting_a_child_records_the_childs_connection()
+    {
+        var (parent, parentLogin, _) = fx.NewPerson("Parent");
+        var (child, _, childName) = fx.NewPerson("Child");
+        await Guardian(parent, child);
+        var provider = await NewProvider();
+        var s = Make();
+        string state;
+        using (DbFixture.As(parentLogin)) state = Query((await s.Web.StartAsync(childName, provider.Name, Base)).Url)["state"];
+
+        Assert.Equal(EpicCallbackKind.Connected, (await s.Web.CompleteAsync(state, "c", null)).Kind);
+
+        await using var db = fx.Health();
+        Assert.True(await db.EpicConnections.AnyAsync(c => c.SubjectId == child && c.ProviderId == provider.Id));
+    }
+
+    [DbFact]
+    public async Task The_sync_gate_is_shared_so_only_one_holder_at_a_time()
+    {
+        var gate = new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N"));
+        using (var first = await gate.TryEnterAsync(TimeSpan.Zero))
+        {
+            Assert.NotNull(first);
+            Assert.Null(await gate.TryEnterAsync(TimeSpan.FromMilliseconds(100)));
+        }
+        await Task.Delay(100);
+        using var again = await gate.TryEnterAsync(TimeSpan.FromSeconds(2));
+        Assert.NotNull(again);
+    }
+}

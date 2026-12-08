@@ -100,13 +100,28 @@ function Set-Nested($root, [string]$path, $value) {
     }
     $node[$parts[-1]] = $value
 }
+# Which User Secrets the service receives. The Epic keys let the gateway finish a sign-in started from chat (ADR-0019): ids and addresses only, never a secret's value.
+$EpicKeys = 'GuardianEye:Epic:ClientId', 'GuardianEye:Epic:ClientSecretId', 'GuardianEye:Epic:RedirectUri', 'GuardianEye:Epic:TokenProjectId'
+function Test-Copied([string]$key) {
+    $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName' -or
+        $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*'
+}
 $pwBytes = New-Object byte[] 32
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($pwBytes); $rng.Dispose()
 $newPassword = -join ($pwBytes | ForEach-Object { '{0:x2}' -f $_ })
 $settings = [ordered]@{}
 foreach ($key in ($secrets.Keys | Sort-Object)) {
     if ($key -eq 'Gateway:DevSigningKey') { continue }
-    if ($key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') { Set-Nested $settings $key $secrets[$key] }
+    if ((Test-Copied $key)) { Set-Nested $settings $key $secrets[$key] }
+}
+# The gateway reads Secrets Manager through the bws CLI, which needs the machine-account token. A service has no user profile, so the token goes into
+# the same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. Only when Epic is set up.
+$bwsToken = $env:BWS_ACCESS_TOKEN
+$epicOn = $secrets.ContainsKey('GuardianEye:Epic:ClientId') -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
+if ($epicOn) {
+    if ($bwsToken) { Set-Nested $settings 'GuardianEye:Epic:BwsAccessToken' $bwsToken }
+    else { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Epic client secret: connecting from chat will fail until you set it and re-run with -SkipPublish.' }
+    if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { Write-Warning 'bws.exe is not on PATH. The service needs it on the machine PATH (not only your user PATH).' }
 }
 Set-Nested $settings 'GuardianEye:Database:ConnectionString' "Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=$newPassword"
 $docRoot = if ($secrets['GuardianEye:Documents:Root']) { $secrets['GuardianEye:Documents:Root'] } else { $DefaultDocs }
@@ -116,11 +131,12 @@ if ($DryRun) {
     $show = @('Gateway:Authority', 'Gateway:Audience', 'Gateway:PublicUrl', 'Gateway:ListenUrl')
     foreach ($key in ($secrets.Keys | Sort-Object)) {
         if ($key -eq 'Gateway:DevSigningKey') { Write-Host "  (skipped) $key"; continue }
-        if ($key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName') {
+        if ((Test-Copied $key)) {
             $v = if ($key -in $show -or $key -like 'Gateway:Users:*:Name' -or $key -like 'Gateway:Users:*:Access') { $secrets[$key] } else { '(set)' }
             Write-Host "  $key = $v"
         }
     }
+    if ($epicOn) { Write-Host ('  GuardianEye:Epic:BwsAccessToken = ' + $(if ($bwsToken) { '(from BWS_ACCESS_TOKEN)' } else { '(NOT SET)' })) }
     Write-Host "  GuardianEye:Database:ConnectionString = Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=(new random)"
     $json = $settings | ConvertTo-Json -Depth 10
     Write-Host "JSON shape OK ($($json.Length) characters). Nothing was changed."
@@ -209,6 +225,14 @@ icacls $ConfigDir /grant "${ServiceAcct}:(OI)(CI)R" | Out-Null          # settin
 icacls $InstallDir /grant "${ServiceAcct}:(OI)(CI)RX" | Out-Null        # program files: read and run
 icacls $LogDir /grant "${ServiceAcct}:(OI)(CI)M" | Out-Null             # logs: modify
 if (Test-Path $docRoot) { icacls $docRoot /grant "${ServiceAcct}:(OI)(CI)RX" | Out-Null }  # documents: read only
+if ($epicOn -and (Test-Path $docRoot)) {
+    # An Epic sign-in finished by the gateway imports the record: it writes the file to Pending, stores the original under health, and moves it to Processed.
+    foreach ($sub in 'Pending', 'Processed', 'health') {
+        $dir = Join-Path $docRoot $sub
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        icacls $dir /grant "${ServiceAcct}:(OI)(CI)M" | Out-Null
+    }
+}
 
 # --== Start and check ==-- #
 Write-Step 'Starting the service'
