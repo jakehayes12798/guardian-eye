@@ -110,6 +110,21 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 - The Action is attached to the post-login flow. It was applied on 2026-12-05. A refusal test with a third Google account has not been run yet.
 - The old `guardianeye-mcp` API is probably deletable; not confirmed.
 
+### Prevent Claude connector retries from filling the application limit
+
+Claude's `Register automatically` option uses Auth0 Dynamic Client Registration (DCR). A new authorization attempt can create another Auth0 application, and Auth0's Free tenant limit is 10 applications. Use Claude's stable published client identity (CIMD) for this connector instead:
+
+1. In Auth0, open **Settings → Advanced** and enable **Client ID Metadata Document Registration**, then **Dynamic CIMD Registration**. Auth0 introduced dynamic CIMD registration as an Early Access feature in October 2026 (not independently confirmed here); review the current Early Access terms before enabling it. Keep the existing Dynamic Client Registration setting enabled for clients that still need DCR.
+2. In Claude, remove the existing GuardianEye custom connector and add it again with the same public `/mcp` URL. Under **OAuth client**, select **Use Claude's published identity** (not **Register automatically**); confirm the option exists in your Claude app first, because it was not confirmed here. Complete sign-in. Each household member completes sign-in with their own account.
+3. Verify both members can sign in and make a read-only request. Retry sign-in once and confirm the Auth0 application list does not gain another Claude client. Auth0 CIMD requires a working HTTPS metadata URL and redirect URI match. This tenant uses a post-login Action; Auth0 documents that active legacy Rules can prevent CIMD sign-ins, so confirm there are no active Rules.
+4. After successful verification, identify the old duplicate Claude DCR applications by client ID and delete only those known duplicates in **Applications → Applications**. Preserve GuardianEye's regular applications and any client still in use. Deleting the old records frees the existing slots; switching the connector alone does not remove them.
+
+**Check and clean up with a script.** `scripts\auth0-claude-clients.ps1 -Domain <tenant domain>` reports whether the tenant advertises CIMD and Dynamic Client Registration (no credential needed). With a Management API credential (see `Get-Help scripts\auth0-claude-clients.ps1`) it also shows how many of the tenant's application slots are used and which applications are Claude registrations (named `Claude`, not first-party). Nothing is deleted unless you pass `-Prune <client id>[,<client id>]`; each id must be in that Claude list, each delete asks for confirmation, and `-WhatIf` previews. Auth0 does not say which device a registration belongs to, so a deleted one means that device removes and re-adds its connector.
+
+If CIMD is unavailable or the sign-in check fails, restore the connector using **Register automatically** and the existing DCR setting. Do not delete an Auth0 application unless its client ID has been confirmed to be an obsolete Claude DCR registration.
+
+References: [Claude connector OAuth client options](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) and [Auth0's CIMD setup and limitations](https://auth0.com/blog/registering-mcp-clients-with-cimd-in-auth0/).
+
 ## 6. Common jobs
 
 **After a new migration (new tables):** run `install-gateway-service.ps1 -SkipPublish` (elevated) so the gateway's database role gets its permissions on the new tables.
