@@ -283,7 +283,7 @@ public class EpicWebSignInTests(DbFixture fx)
         var (_, login, _) = fx.NewPerson();
         var provider = await NewProvider();
         var s = Make();
-        var tools = new HealthTools(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), fx.Get<AccessService>(), fx.Get<HealthImporter>(), s.Web);
+        var tools = new HealthTools(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), fx.Get<AccessService>(), fx.Get<HealthImporter>(), fx.Get<ProviderDirectory>(), s.Web);
         using var _ = DbFixture.As(login);
 
         var json = await tools.StartEpicConnection(provider.Name, Base);
@@ -291,7 +291,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.DoesNotContain("the-client-secret", json);
         Assert.DoesNotContain("verifier", json, StringComparison.OrdinalIgnoreCase);
 
-        var bare = new HealthTools(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), fx.Get<AccessService>(), fx.Get<HealthImporter>());
+        var bare = new HealthTools(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<IDbContextFactory<CoreDbContext>>(), fx.Get<AccessService>(), fx.Get<HealthImporter>(), fx.Get<ProviderDirectory>());
         await Assert.ThrowsAsync<InvalidOperationException>(() => bare.StartEpicConnection(provider.Name, Base));
     }
 

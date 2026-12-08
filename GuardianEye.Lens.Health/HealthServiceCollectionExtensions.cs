@@ -16,6 +16,7 @@ public static class HealthServiceCollectionExtensions
             services.AddDbContextFactory<CoreDbContext>(o => o.UseGuardianEyePostgres(connectionString, CoreModel.Schema));
         services.AddDbContextFactory<HealthDbContext>(o => o.UseGuardianEyePostgres(connectionString, HealthDbContext.Schema));
         services.AddSingleton<AccessService>();
+        services.AddSingleton<ProviderDirectory>();
         services.AddSingleton(sp => new HealthImporter(sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(), documentRoot));
         return services;
     }
