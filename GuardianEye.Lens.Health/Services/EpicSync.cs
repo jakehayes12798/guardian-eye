@@ -281,6 +281,7 @@ public static class EpicSync
                 else notes.Add("Document " + target.AbsolutePath + ": not a C-CDA clinical document, skipped.");
             }
             catch (HttpRequestException ex) { notes.Add("Document " + target.AbsolutePath + ": " + ex.Message); }
+            catch (IOException ex) { notes.Add("Document " + target.AbsolutePath + ": connection failed while reading (" + ex.Message + "), skipped."); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { notes.Add("Document " + target.AbsolutePath + ": timed out, skipped."); }
         }
         // Oldest first: the same clinical entry repeats across documents with the same id, and the importer lets the last one

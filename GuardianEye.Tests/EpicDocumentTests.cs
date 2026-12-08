@@ -120,4 +120,24 @@ public class EpicDocumentTests
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok", [DocRef("application/xml", "Binary/slow")], [], cts.Token));
     }
+
+    private sealed class BrokenStream : Stream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => throw new IOException("connection reset");
+        public override int Read(byte[] buffer, int offset, int count) => throw new IOException("connection reset");
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { } public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException();
+        public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task A_connection_that_breaks_mid_body_skips_that_document_and_keeps_the_rest()
+    {
+        var stub = new Stub(u => u.AbsolutePath.EndsWith("/bad") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream()) } : Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>"));
+        var notes = new List<string>();
+        var docs = await EpicSync.DownloadDocumentsAsync(new HttpClient(stub), Base, new Uri(Base), "tok", [DocRef("application/xml", "Binary/bad"), DocRef("application/xml", "Binary/ok")], notes, CancellationToken.None);
+        Assert.Single(docs);
+        Assert.Contains(notes, n => n.Contains("connection failed"));
+    }
 }
