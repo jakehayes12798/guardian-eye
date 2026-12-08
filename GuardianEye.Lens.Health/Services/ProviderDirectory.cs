@@ -36,13 +36,17 @@ public sealed class ProviderDirectory(IDbContextFactory<HealthDbContext> healthF
             .Concat(connections.Where(c => fullReachIds.Contains(c.SubjectId)).Select(c => c.ProviderId)).ToHashSet();
 
         var entries = new List<ConnectionEntry>();
+        var shownPerPerson = new Dictionary<Guid, int>();
         foreach (var c in connections)
         {
             var person = people.First(p => p.Id == c.SubjectId);
             var provider = byId[c.ProviderId];
             if (person.Reach != Reach.All && provider.DefaultSensitivity != Sensitivity.Standard) continue;
             entries.Add(new ConnectionEntry(person.Name, provider.Name, c.Status, c.Status == EpicConnection.NeedsReconnect, c.ConnectedAt, c.LastSyncedAt, c.LastError));
+            shownPerPerson[c.SubjectId] = shownPerPerson.GetValueOrDefault(c.SubjectId) + 1;
         }
+        // Connection details are part of someone's health record: reads of another person's are audited (ADR-0017); one's own are not.
+        foreach (var (subjectId, count) in shownPerPerson) await access.LogReadAsync(caller, subjectId, "list_health_providers", count);
 
         var visible = providers.Where(p => p.DefaultSensitivity == Sensitivity.Standard || sensitiveKnown.Contains(p.Id))
             .Select(p => new ProviderEntry(p.Name, p.Kind, p.DefaultSensitivity)).ToList();

@@ -102,4 +102,27 @@ public class ProviderDirectoryTests(DbFixture fx)
         using (DbFixture.As(stranger.Login))
             Assert.DoesNotContain((await Directory().ListAsync()).Providers, p => p.Name == sensitive.Name);
     }
+
+    [DbFact]
+    public async Task Reading_another_persons_connections_is_audited_but_reading_your_own_is_not()
+    {
+        var owner = fx.NewPerson();
+        var friend = fx.NewPerson();
+        var provider = await NewProvider();
+        await Connect(owner.Id, provider);
+        await using (var core = fx.Core())
+        {
+            core.AccessGrants.Add(new AccessGrant { HouseholdId = fx.HouseholdId, SubjectId = owner.Id, GranteeId = friend.Id, Domain = AccessService.Domain });
+            await core.SaveChangesAsync();
+        }
+
+        using (DbFixture.As(owner.Login)) await Directory().ListAsync();
+        using (DbFixture.As(friend.Login)) await Directory().ListAsync();
+
+        await using var check = fx.Core();
+        var logged = await check.AccessLog.AsNoTracking().Where(l => l.SubjectId == owner.Id && l.Tool == "list_health_providers").ToListAsync();
+        var entry = Assert.Single(logged);
+        Assert.Equal(friend.Id, entry.CallerPersonId);
+        Assert.Equal(1, entry.Count);
+    }
 }
