@@ -18,9 +18,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 
-$line = & dotnet user-secrets list --project (Join-Path $repo 'GuardianEye.Lens.Pets') 2>$null | Where-Object { $_ -like 'GuardianEye:Database:ConnectionString*' }
-if (-not $line) { throw 'No GuardianEye:Database:ConnectionString in the Pets Lens User Secrets.' }
-$cs = ($line -split ' = ', 2)[1]
+. "$PSScriptRoot\guardianeye-database-secret.ps1"
+$cs = Get-GuardianEyeDatabaseConnectionString @((Join-Path $repo 'GuardianEye.Lens.Pets'))
 $parts = @{}
 foreach ($kv in $cs -split ';') { if ($kv -match '^\s*([^=]+)=(.*)$') { $parts[$matches[1].Trim()] = $matches[2] } }
 $appUser = $parts['Username']

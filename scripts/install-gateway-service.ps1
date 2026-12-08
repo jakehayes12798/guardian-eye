@@ -7,7 +7,7 @@
   Run from an ELEVATED PowerShell prompt (Windows PowerShell 5.1 or PowerShell 7), as the same Windows user whose User Secrets hold the gateway settings.
   What it does:
     1. Stops any hand-started gateway and the service, then publishes the gateway to C:\Dev\guardianeye\gateway.
-    2. Reads the gateway's User Secrets and writes the Gateway:* settings (never the dev signing key) to
+    2. Reads the gateway's User Secrets and the shared database connection string from Bitwarden Secrets Manager, then writes the Gateway:* settings (never the dev signing key) to
        C:\ProgramData\GuardianEye\gateway.settings.json, readable only by SYSTEM, Administrators and the service.
     3. Creates a least-privilege Postgres role (guardianeye_gateway): it can read, insert and update, but cannot
        delete (except pet aliases), cannot change the schema, and can only append to the change log. A new random
@@ -77,8 +77,20 @@ foreach ($line in (& $dotnet user-secrets list --project $Project)) {
 }
 if ($secrets.Count -eq 0) { throw 'No User Secrets found. Run this as the same Windows user that set them (elevated), not a different admin account.' }
 
-$adminConn = $secrets['GuardianEye:Database:ConnectionString']
-if (-not $adminConn) { throw "User Secrets lack 'GuardianEye:Database:ConnectionString'." }
+$connectionStringSecretId = $secrets['GuardianEye:Database:ConnectionStringSecretId']
+if (-not $connectionStringSecretId) {
+    $petsProject = Join-Path $RepoRoot 'GuardianEye.Lens.Pets'
+    foreach ($line in (& $dotnet user-secrets list --project $petsProject)) {
+        if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<v>.*)$') { $connectionStringSecretId = $Matches.v; break }
+    }
+}
+if (-not $connectionStringSecretId) { throw "User Secrets lack 'GuardianEye:Database:ConnectionStringSecretId' (checked Gateway and Pets Lens projects)." }
+if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { throw 'bws.exe is not on PATH.' }
+if (-not $env:BWS_ACCESS_TOKEN) { throw 'BWS_ACCESS_TOKEN is not set in this elevated session.' }
+$bwsOutput = & bws secret get $connectionStringSecretId 2>$null | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Could not retrieve database secret '$connectionStringSecretId' from Bitwarden Secrets Manager." }
+try { $adminConn = ($bwsOutput | ConvertFrom-Json).value } catch { throw 'Bitwarden returned an unreadable database secret response.' }
+if (-not $adminConn) { throw "Bitwarden secret '$connectionStringSecretId' has no value." }
 $conn = @{}
 foreach ($part in ($adminConn -split ';')) { if ($part -match '^\s*(?<k>[^=]+?)\s*=\s*(?<v>.*)$') { $conn[$Matches.k.ToLower()] = $Matches.v } }
 $dbHost = if ($conn['host']) { $conn['host'] } else { 'localhost' }; $dbPort = if ($conn['port']) { $conn['port'] } else { '5432' }; $dbName = $conn['database']; $dbUser = $conn['username']; $dbPass = $conn['password']

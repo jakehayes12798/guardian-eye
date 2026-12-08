@@ -1,4 +1,5 @@
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Configuration;
 using System.Security.Claims;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
@@ -39,6 +40,7 @@ SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+builder.Configuration.AddUserSecrets<PetsDbContext>(optional: true);
 // Run as a Windows service when installed as one (a no-op when run from a console).
 builder.Host.UseWindowsService();
 // The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
@@ -50,8 +52,23 @@ var options = GatewayOptions.From(builder.Configuration);
 options.Validate(builder.Environment.IsDevelopment());
 builder.WebHost.UseUrls(options.ListenUrl);
 
-var connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
-    ?? throw new InvalidOperationException($"Missing '{DatabaseConfig.ConnectionStringKey}' (User Secrets).");
+string connectionString;
+if (Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is { Length: > 0 })
+{
+    // The installed service uses its dedicated least-privilege role from the protected settings file.
+    connectionString = builder.Configuration[DatabaseConfig.ConnectionStringKey]
+        ?? throw new InvalidOperationException($"Missing '{DatabaseConfig.ConnectionStringKey}' in the Gateway service settings.");
+}
+else
+{
+    var connectionStringSecretId = builder.Configuration["GuardianEye:Database:ConnectionStringSecretId"]
+        ?? throw new InvalidOperationException("Missing 'GuardianEye:Database:ConnectionStringSecretId'. Set the BWS secret ID in Pets Lens User Secrets.");
+    var resolved = new ConfigurationBuilder()
+        .AddSecretsManager([new SecretMapping(connectionStringSecretId, "Database:ResolvedConnectionString")])
+        .Build();
+    connectionString = resolved["Database:ResolvedConnectionString"]
+        ?? throw new InvalidOperationException($"Could not read the database connection string from Bitwarden Secrets Manager. Confirm BWS_ACCESS_TOKEN, bws, and secret ID '{connectionStringSecretId}'.");
+}
 var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);

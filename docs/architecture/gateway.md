@@ -29,7 +29,7 @@ Draft. The authenticated HTTP entry point for the Lenses. Today it hosts the Pet
 | `Gateway:PublicUrl` | The public HTTPS address (the Funnel URL), used in discovery metadata |
 | `Gateway:Users:N:Subject` / `Name` / `Access` | Allow-list entry; Access is `read` or `write` |
 | `Gateway:DevSigningKey` | Development only: signs locally minted test tokens |
-| `GuardianEye:Database:ConnectionString` | Same database as the Pets Lens |
+| `GuardianEye:Database:ConnectionStringSecretId` | Bitwarden secret ID used for local Gateway runs; the installed service uses its generated least-privilege database connection from the protected service settings file |
 
 ## Testing locally without an identity provider
 
