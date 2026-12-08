@@ -124,7 +124,7 @@ try
             var provider = await health.Providers.FirstOrDefaultAsync(p => p.Name.ToLower() == providerName.ToLower())
                 ?? throw new InvalidOperationException($"Unknown provider '{providerName}'. Add it first with add_health_provider.");
             var householdId = await core.Households.Select(h => h.Id).FirstAsync();
-            var summary = await connector.ConnectAsync(http, fhirBase, clientId, clientSecret, 8765, Console.WriteLine, householdId, who.Id, provider, CancellationToken.None);
+            var summary = await connector.ConnectAsync(http, fhirBase, clientId, clientSecret, 8765, Console.WriteLine, householdId, who.Id, provider, CancellationToken.None, builder.Configuration["GuardianEye:Epic:RedirectUri"]);
             foreach (var w in summary.Warnings) Console.WriteLine("Warning: " + w);
             Console.WriteLine($"Connected {who.DisplayName} to {provider.Name}. Imported {summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged ({summary.Documents} C-CDA documents). Later refreshes need no sign-in: --epic-sync-all.");
             return;

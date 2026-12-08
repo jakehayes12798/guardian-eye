@@ -42,9 +42,9 @@ public sealed class EpicConnector(IDbContextFactory<HealthDbContext> healthFacto
 
     /// <summary>Signs the person in once, saves the refresh token, records the connection and imports their record.</summary>
     public async Task<EpicImportSummary> ConnectAsync(HttpClient http, string fhirBase, string clientId, string? clientSecret, int port, Action<string> say,
-        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct)
+        Guid householdId, Guid subjectId, Provider provider, CancellationToken ct, string? redirectUri = null)
     {
-        var tokens = await EpicSync.SignInAsync(http, fhirBase.TrimEnd('/'), clientId, port, say, ct, offlineAccess: true, clientSecret);
+        var tokens = await EpicSync.SignInAsync(http, fhirBase.TrimEnd('/'), clientId, port, say, ct, offlineAccess: true, clientSecret, redirectUri);
         return await CompleteConnectionAsync(http, fhirBase, tokens, householdId, subjectId, provider, ct);
     }
 
