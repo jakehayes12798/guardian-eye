@@ -44,7 +44,7 @@ public static class EpicSync
         "Observation?patient={p}&category=social-history", "Immunization?patient={p}",
         "Coverage?patient={p}", "ExplanationOfBenefit?patient={p}", "Appointment?patient={p}", "Encounter?patient={p}",
         "Procedure?patient={p}", "DiagnosticReport?patient={p}&category=LAB", "DocumentReference?patient={p}&category=clinical-note",
-        "DocumentReference/$docref?patient={p}", "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
+        "DocumentReference?patient={p}&type=http://loinc.org|34133-9", "List?patient={p}&code=medications", "List?patient={p}&code=allergies", "List?patient={p}&code=problems",
     ];
 
     public static async Task<EpicFetch> RunAsync(HttpClient http, string fhirBase, string clientId, int port, Action<string> say, CancellationToken ct)
