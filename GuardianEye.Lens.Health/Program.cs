@@ -23,6 +23,7 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //   --epic-sync-all                             refresh every connected record with no sign-in (run this on a schedule; exits 1 if any fails)
 //   --epic-status                               list connections: last synced, and which need a new sign-in
 //   --add-person "Name"                         add a person
+//   --rename-person "Old name" --to "New name"  change how GuardianEye names a person (records follow the person, not the name)
 //   --link-account "<login>" --person "Name"    link a login (issuer|sub, or "local") to a person
 //   --add-guardian "Guardian" --child "Name"    record an active guardianship starting today
 static string? Arg(string[] a, string name) { var i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
@@ -42,7 +43,7 @@ var epic = args.Contains("--epic-sync");
 var epicConnect = args.Contains("--epic-connect");
 var epicSyncAll = args.Contains("--epic-sync-all");
 var epicStatus = args.Contains("--epic-status");
-var admin = migrate || reflag || reimport || epic || epicConnect || epicSyncAll || epicStatus || args.Contains("--add-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
+var admin = migrate || reflag || reimport || epic || epicConnect || epicSyncAll || epicStatus || args.Contains("--add-person") || args.Contains("--rename-person") || args.Contains("--link-account") || args.Contains("--add-guardian");
 
 // stdout is the MCP transport in server mode, so the console sink is only safe for administrative commands.
 SerilogSetup.Configure(includeConsoleSink: admin, path: LogPath);
@@ -211,6 +212,16 @@ try
             db.DataSubjects.Add(new DataSubject { HouseholdId = household.Id, Kind = DataSubjectKind.Person, DisplayName = newName });
             await db.SaveChangesAsync();
             Console.WriteLine($"Added person '{newName}'.");
+        }
+        else if (Arg(args, "--rename-person") is { } oldName)
+        {
+            var newName2 = Arg(args, "--to")?.Trim() is { Length: > 0 } n ? n : throw new ArgumentException("--to \"New name\" is required.");
+            var person = await Person(oldName);
+            if (await db.DataSubjects.AnyAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == newName2 && s.Id != person.Id))
+                throw new InvalidOperationException($"'{newName2}' is already another person in this household.");
+            person.DisplayName = newName2;
+            await db.SaveChangesAsync();
+            Console.WriteLine($"Renamed '{oldName}' to '{newName2}'. Records, sign-in links and Epic connections follow the person.");
         }
         else if (Arg(args, "--link-account") is { } login)
         {
