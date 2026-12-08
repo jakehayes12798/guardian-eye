@@ -83,6 +83,26 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         return (n, added, updated);
     }
 
+    private async Task MarkRunFailedAsync(Guid runId, int added, int updated, int skipped, int unsupported, List<string> warnings, Exception ex)
+    {
+        try
+        {
+            // Only the exception type is recorded: its message can carry record content.
+            var warningsJson = JsonSerializer.Serialize(warnings.Append("Import stopped: " + ex.GetType().Name));
+            await using var db = await dbFactory.CreateDbContextAsync();
+            await db.IngestRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(u => u
+                .SetProperty(r => r.Outcome, "failed")
+                .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow)
+                .SetProperty(r => r.Added, added).SetProperty(r => r.Updated, updated)
+                .SetProperty(r => r.Skipped, skipped).SetProperty(r => r.Unsupported, unsupported)
+                .SetProperty(r => r.Warnings, warningsJson));
+        }
+        catch (Exception)
+        {
+            // Recording the failure must never hide the original error.
+        }
+    }
+
     public async Task<ImportResult> ImportAsync(Guid householdId, Guid subjectId, Provider provider, string requestedSensitivity, string fileName, string? notes)
     {
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
@@ -134,15 +154,15 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             var sensitivity = sensitiveHint || FhirFields.LooksSensitive(system, code) || FhirFields.LooksSensitiveMedication(type, display) ? Sensitivity.Sensitive : Sensitivity.Standard;
             var current = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subjectId && r.ProviderId == provider.Id && r.FhirId == fhirId && r.IsCurrent && r.ResourceType == type);
             var version = 1;
+            var isUpdate = false;
             if (current is not null)
             {
                 current.IsCurrent = false;
                 current.SupersededAt = DateTimeOffset.UtcNow;
                 version = current.Version + 1;
                 sensitivity = Sensitivity.Max(sensitivity, current.Sensitivity);
-                updated++;
+                isUpdate = true;
             }
-            else added++;
 
             db.Resources.Add(new HealthResource
             {
@@ -152,86 +172,97 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 IngestRunId = run.Id, SourceRecordId = fhirId, ContentHash = hash, MappingVersion = MapperVersion,
             });
             await db.SaveChangesAsync();
+            // Count only after the save succeeds, so a failed run reports what was actually kept.
+            if (isUpdate) updated++; else added++;
         }
 
-        var isBundle = false;
-        if (file.Extension == ".json")
+        try
         {
-            try
+            var isBundle = false;
+            if (file.Extension == ".json")
             {
-                using var json = JsonDocument.Parse(file.Bytes);
-                var rootEl = json.RootElement;
-                if (rootEl.ValueKind == JsonValueKind.Object && rootEl.TryGetProperty("resourceType", out var rt) && rt.GetString() == "Bundle")
+                try
                 {
-                    isBundle = true;
-                    var patients = 0;
-                    if (rootEl.TryGetProperty("entry", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                    using var json = JsonDocument.Parse(file.Bytes);
+                    var rootEl = json.RootElement;
+                    if (rootEl.ValueKind == JsonValueKind.Object && rootEl.TryGetProperty("resourceType", out var rt) && rt.GetString() == "Bundle")
                     {
-                        foreach (var entry in entries.EnumerateArray())
+                        isBundle = true;
+                        var patients = 0;
+                        if (rootEl.TryGetProperty("entry", out var entries) && entries.ValueKind == JsonValueKind.Array)
                         {
-                            if (!entry.TryGetProperty("resource", out var res) || res.ValueKind != JsonValueKind.Object ||
-                                !res.TryGetProperty("resourceType", out var t) || t.GetString() is not { Length: > 0 } type)
-                            { unsupported++; continue; }
-                            if (type == "Patient") { patients++; unsupported++; continue; }
-                            if (!SupportedTypes.Contains(type)) { unsupported++; continue; }
-                            await Upsert(res, type);
+                            foreach (var entry in entries.EnumerateArray())
+                            {
+                                if (!entry.TryGetProperty("resource", out var res) || res.ValueKind != JsonValueKind.Object ||
+                                    !res.TryGetProperty("resourceType", out var t) || t.GetString() is not { Length: > 0 } type)
+                                { unsupported++; continue; }
+                                if (type == "Patient") { patients++; unsupported++; continue; }
+                                if (!SupportedTypes.Contains(type)) { unsupported++; continue; }
+                                await Upsert(res, type);
+                            }
                         }
+                        if (patients > 1) warnings.Add($"The bundle contains {patients} Patient resources; everything was filed under the chosen person. Check that the file is for them.");
+                        if (unsupported > 0) warnings.Add($"{unsupported} entries were not stored (Patient, practitioner, organization or other types outside the supported set).");
                     }
-                    if (patients > 1) warnings.Add($"The bundle contains {patients} Patient resources; everything was filed under the chosen person. Check that the file is for them.");
-                    if (unsupported > 0) warnings.Add($"{unsupported} entries were not stored (Patient, practitioner, organization or other types outside the supported set).");
+                    else warnings.Add("The JSON file is not a FHIR Bundle, so it was kept as a document only.");
                 }
-                else warnings.Add("The JSON file is not a FHIR Bundle, so it was kept as a document only.");
-            }
-            catch (JsonException)
-            {
-                warnings.Add("The file is not valid JSON, so it was kept as a document only.");
-            }
-        }
-        else if (file.Extension == ".xml")
-        {
-            try
-            {
-                if (CcdaConverter.IsClinicalDocument(file.Bytes))
+                catch (JsonException)
                 {
-                    var converted = CcdaConverter.Convert(file.Bytes);
-                    foreach (var r in converted.Resources)
-                    {
-                        using var parsed = JsonDocument.Parse(r.Json);
-                        await Upsert(parsed.RootElement.Clone(), r.Type, r.Sensitive);
-                    }
-                    unsupported += converted.SkippedEntries;
-                    if (converted.SkippedEntries > 0)
-                        warnings.Add($"{converted.SkippedEntries} entries (notes, care team, insurance, plan of treatment or unrecognised codes) were left in the source document.");
+                    warnings.Add("The file is not valid JSON, so it was kept as a document only.");
                 }
-                else warnings.Add("The XML file is not a C-CDA document, so it was kept as a document only.");
             }
-            catch (System.Xml.XmlException)
+            else if (file.Extension == ".xml")
             {
-                warnings.Add("The file is not valid XML, so it was kept as a document only.");
+                try
+                {
+                    if (CcdaConverter.IsClinicalDocument(file.Bytes))
+                    {
+                        var converted = CcdaConverter.Convert(file.Bytes);
+                        foreach (var r in converted.Resources)
+                        {
+                            using var parsed = JsonDocument.Parse(r.Json);
+                            await Upsert(parsed.RootElement.Clone(), r.Type, r.Sensitive);
+                        }
+                        unsupported += converted.SkippedEntries;
+                        if (converted.SkippedEntries > 0)
+                            warnings.Add($"{converted.SkippedEntries} entries (notes, care team, insurance, plan of treatment or unrecognised codes) were left in the source document.");
+                    }
+                    else warnings.Add("The XML file is not a C-CDA document, so it was kept as a document only.");
+                }
+                catch (System.Xml.XmlException)
+                {
+                    warnings.Add("The file is not valid XML, so it was kept as a document only.");
+                }
+            }
+
+            if (!isBundle)
+            {
+                // A DocumentReference so the file is findable alongside the record.
+                var title = JsonSerializer.Serialize(file.FileName);
+                var docRef = $"{{\"resourceType\":\"DocumentReference\",\"id\":\"{doc.Id}\",\"status\":\"current\",\"description\":{title},\"date\":\"{DateTimeOffset.UtcNow:O}\",\"content\":[{{\"attachment\":{{\"contentType\":\"{file.ContentType}\",\"title\":{title}}}}}]}}";
+                using var parsed = JsonDocument.Parse(docRef);
+                await UpsertDocRef(parsed.RootElement.Clone());
+            }
+
+            async Task UpsertDocRef(JsonElement el)
+            {
+                var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(doc.Sha256 + ":docref"))).ToLowerInvariant();
+                if (await db.Resources.AnyAsync(r => r.SubjectId == subjectId && r.ContentHash == hash)) { skipped++; return; }
+                db.Resources.Add(new HealthResource
+                {
+                    HouseholdId = householdId, SubjectId = subjectId, ResourceType = "DocumentReference", FhirId = doc.Id.ToString(), Resource = el.GetRawText(),
+                    EffectiveAt = DateTimeOffset.UtcNow, Display = file.FileName, Sensitivity = baseSensitivity, ProviderId = provider.Id,
+                    SourceDocumentId = doc.Id, IngestRunId = run.Id, SourceRecordId = doc.Id.ToString(), ContentHash = hash, MappingVersion = MapperVersion,
+                });
+                await db.SaveChangesAsync();
+                added++;
             }
         }
-
-        if (!isBundle)
+        catch (Exception ex)
         {
-            // A DocumentReference so the file is findable alongside the record.
-            var title = JsonSerializer.Serialize(file.FileName);
-            var docRef = $"{{\"resourceType\":\"DocumentReference\",\"id\":\"{doc.Id}\",\"status\":\"current\",\"description\":{title},\"date\":\"{DateTimeOffset.UtcNow:O}\",\"content\":[{{\"attachment\":{{\"contentType\":\"{file.ContentType}\",\"title\":{title}}}}}]}}";
-            using var parsed = JsonDocument.Parse(docRef);
-            await UpsertDocRef(parsed.RootElement.Clone());
-        }
-
-        async Task UpsertDocRef(JsonElement el)
-        {
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(doc.Sha256 + ":docref"))).ToLowerInvariant();
-            if (await db.Resources.AnyAsync(r => r.SubjectId == subjectId && r.ContentHash == hash)) { skipped++; return; }
-            db.Resources.Add(new HealthResource
-            {
-                HouseholdId = householdId, SubjectId = subjectId, ResourceType = "DocumentReference", FhirId = doc.Id.ToString(), Resource = el.GetRawText(),
-                EffectiveAt = DateTimeOffset.UtcNow, Display = file.FileName, Sensitivity = baseSensitivity, ProviderId = provider.Id,
-                SourceDocumentId = doc.Id, IngestRunId = run.Id, SourceRecordId = doc.Id.ToString(), ContentHash = hash, MappingVersion = MapperVersion,
-            });
-            added++;
-            await db.SaveChangesAsync();
+            // The run must not stay "running" forever. Records saved before the failure stay (a failed sync never erases the last good snapshot).
+            await MarkRunFailedAsync(run.Id, added, updated, skipped, unsupported, warnings, ex);
+            throw;
         }
 
         run.FinishedAt = DateTimeOffset.UtcNow;

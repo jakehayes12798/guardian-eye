@@ -25,7 +25,7 @@ function ConvertTo-PlainText([System.Security.SecureString]$s) {
 
 function Get-RowCounts([string]$dbUser, [string]$password, [string]$db) {
     $env:PGPASSWORD = $password
-    $sql = "select string_agg(format('select %L as t, count(*) as n from %I.%I', table_schema || '.' || table_name, table_schema, table_name), ' union all ' order by table_schema, table_name) from information_schema.tables where table_schema in ('core','pets') and table_type = 'BASE TABLE'"
+    $sql = "select string_agg(format('select %L as t, count(*) as n from %I.%I', table_schema || '.' || table_name, table_schema, table_name), ' union all ' order by table_schema, table_name) from information_schema.tables where table_schema not in ('pg_catalog','information_schema') and table_type = 'BASE TABLE'"
     $q = (& "$PgBin\psql.exe" -h localhost -U $dbUser -d $db -tAc $sql)
     if ($LASTEXITCODE -ne 0 -or -not $q) { throw "Could not list tables in $db." }
     $rows = & "$PgBin\psql.exe" -h localhost -U $dbUser -d $db -tAF '|' -c "$q order by t"
