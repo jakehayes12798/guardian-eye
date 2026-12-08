@@ -40,7 +40,11 @@ SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
-builder.Configuration.AddUserSecrets<PetsDbContext>(optional: true);
+// The Pets Lens User Secrets hold the shared database secret id. Use it only as a fallback, so the gateway's own settings (including its own secret id
+// and the documents root) are never overridden by the Pets project's.
+if (string.IsNullOrWhiteSpace(builder.Configuration[DatabaseConnection.SecretIdKey])
+    && new ConfigurationBuilder().AddUserSecrets<PetsDbContext>(optional: true).Build()[DatabaseConnection.SecretIdKey] is { Length: > 0 } petsSecretId)
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [DatabaseConnection.SecretIdKey] = petsSecretId });
 // Run as a Windows service when installed as one (a no-op when run from a console).
 builder.Host.UseWindowsService();
 // The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
