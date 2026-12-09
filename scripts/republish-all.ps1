@@ -2,7 +2,7 @@
 .SYNOPSIS
   Applies migrations and republishes the gateway and local Pets and Health Lenses.
 .DESCRIPTION
-  Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks once for the postgres password).
+  Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks for the postgres password, which this script now asks for first, before anything is stopped).
   A full run checks the gateway configuration and builds the solution before stopping anything.
   The migrator uses the same database secret id as the installer (Gateway User Secrets, then
   environment, then Pets User Secrets). Direct connection-string overrides are rejected.
@@ -28,6 +28,10 @@ $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIde
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this from an elevated (Run as administrator) PowerShell prompt.' }
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
+
+# Ask for the postgres admin password first (only when the gateway installer will run), so the rest runs unattended.
+$adminPassword = $null
+if (-not $SkipGateway) { $adminPassword = Read-Host "Password for the Postgres superuser 'postgres' (used only to create the gateway role; not stored)" -AsSecureString }
 
 $fullRelease = -not $SkipGateway -and -not $SkipLenses
 $gatewayInstaller = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
@@ -113,7 +117,7 @@ if (-not $SkipLenses) {
 
 if (-not $SkipGateway) {
     Write-Step 'Publishing and restarting the gateway'
-    & $gatewayInstaller
+    & $gatewayInstaller -PostgresAdminPassword $adminPassword
     if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 

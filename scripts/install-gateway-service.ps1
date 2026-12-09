@@ -21,6 +21,8 @@
 .PARAMETER PostgresAdmin
   A Postgres superuser (default 'postgres') used only to create the gateway role. The script asks for its password
   once, first thing, so the rest runs unattended, and does not store it. The application's own login cannot create roles, by design.
+.PARAMETER PostgresAdminPassword
+  Optional. Supplied by republish-all.ps1 so it can ask once at the start of a release; when omitted the script asks.
 .PARAMETER DryRun
   Reads the secrets and shows which settings it would write (values hidden), changing nothing. Needs no elevation.
 .PARAMETER SkipPublish
@@ -29,7 +31,7 @@
   Stops and removes the service. Leaves the settings file, the Postgres role and the published files in place.
 #>
 [CmdletBinding()]
-param([switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall, [string]$PostgresAdmin = 'postgres')
+param([switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall, [string]$PostgresAdmin = 'postgres', [securestring]$PostgresAdminPassword)
 
 $ErrorActionPreference = 'Stop'
 
@@ -71,7 +73,8 @@ if ($Uninstall) {
 
 # --== Ask for the Postgres admin password up front, so the rest runs unattended ==-- #
 if (-not $DryRun) {
-    $adminSecure = Read-Host "Password for the Postgres superuser '$PostgresAdmin' (used only to create the role; not stored)" -AsSecureString
+    $adminSecure = $PostgresAdminPassword
+    if (-not $adminSecure) { $adminSecure = Read-Host "Password for the Postgres superuser '$PostgresAdmin' (used only to create the role; not stored)" -AsSecureString }
 }
 
 # --== Read the gateway's User Secrets ==-- #
