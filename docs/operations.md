@@ -145,6 +145,8 @@ References: [Claude connector OAuth client options](https://support.claude.com/e
 
 ## 7. When something breaks
 
+Which version is running: every build is stamped with its git version. Ask the assistant "what version of GuardianEye is running?" (it calls `get_guardianeye_version`), or read the `GuardianEye starting:` line at the top of the gateway log. A value like `v2026.12.08` is that release exactly; `v2026.12.08-3-g1a2b3c4` is 3 changes after it at commit `1a2b3c4`; `-dirty` means it was published with uncommitted changes. Put the value in any bug report. It reflects the working copy at the time you ran the publish script, so a service you have not republished still shows its old version.
+
 | Symptom | Check |
 |---|---|
 | Phone AI says the connection is not responding | `Get-Service GuardianEyeGateway`, then `/healthz` locally (`http://127.0.0.1:5180/healthz`) and publicly. Local good and public bad means Funnel: `tailscale funnel status` |
