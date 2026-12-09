@@ -18,6 +18,14 @@ public sealed class FakeFinanceSource : IFinanceSource
     public Queue<SyncPage> Pages { get; } = new();
     public List<string?> CursorsSeen { get; } = [];
     public Exception? SyncFailure { get; set; }
+
+    /// <summary>1-based number of the <c>SyncTransactionsAsync</c> call that throws <see cref="FailOnCallWith">FailOnCallWith</see>, once; 0 for none.</summary>
+    public int FailOnCall { get; set; }
+    public Exception? FailOnCallWith { get; set; }
+    public int Calls { get; set; }
+
+    /// <summary>Held open on each sync call so two overlapping syncs actually overlap.</summary>
+    public TimeSpan Delay { get; set; }
     public WebhookKey? Key { get; set; }
 
     public Task<LinkTokenResult> CreateLinkTokenAsync(
@@ -50,16 +58,35 @@ public sealed class FakeFinanceSource : IFinanceSource
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<SourceAccount>>(Accounts.ToList());
 
-    public Task<SyncPage> SyncTransactionsAsync(
+    public async Task<SyncPage> SyncTransactionsAsync(
         string accessToken,
         string? cursor,
         CancellationToken ct
     )
     {
+        if (Delay > TimeSpan.Zero)
+            await Task.Delay(Delay, ct);
+        Calls++;
         CursorsSeen.Add(cursor);
         if (SyncFailure is { } failure)
             throw failure;
-        return Task.FromResult(Pages.Dequeue());
+        if (FailOnCall == Calls && FailOnCallWith is { } once)
+            throw once;
+        return Pages.Dequeue();
+    }
+
+    /// <summary>Puts the fake back to a known state; the instance is shared by every test.</summary>
+    public void Reset(params SourceAccount[] accounts)
+    {
+        Accounts.Clear();
+        Accounts.AddRange(accounts);
+        Pages.Clear();
+        CursorsSeen.Clear();
+        SyncFailure = null;
+        FailOnCall = 0;
+        FailOnCallWith = null;
+        Calls = 0;
+        Delay = TimeSpan.Zero;
     }
 
     public Task<WebhookKey> GetWebhookKeyAsync(string keyId, CancellationToken ct) =>
@@ -251,6 +278,131 @@ public class FinanceTests(DbFixture fx)
     }
 
     [DbFact]
+    public async Task A_sync_that_fails_on_a_later_page_merges_nothing_and_keeps_the_old_cursor()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        source.Pages.Enqueue(Page(added: [Txn(Uid("t1"), acc)], next: "c1", more: true));
+        source.FailOnCall = 2;
+        source.FailOnCallWith = new InvalidOperationException("the network dropped");
+
+        using (DbFixture.As("local"))
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                fx.Get<PlaidWebLink>().SyncAsync(item.Id)
+            );
+
+        await using var db = fx.Finance();
+        Assert.Equal(0, await db.Transactions.CountAsync(t => t.SubjectId == person.Id));
+        var saved = await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
+        Assert.Null(saved.Cursor);
+        Assert.Equal(PlaidItem.Active, saved.Status);
+        source.Reset();
+    }
+
+    [DbFact]
+    public async Task A_restart_Plaid_asks_for_ends_with_the_restarted_content_not_the_first_read()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var id = Uid("t");
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        // First read of the snapshot, then Plaid reports the data changed mid-run and the restart returns it corrected.
+        source.Pages.Enqueue(Page(added: [Txn(id, acc, 5m, "Stale")], next: "c1", more: true));
+        source.Pages.Enqueue(Page(added: [Txn(id, acc, 7m, "Fixed")], next: "c1", more: true));
+        source.Pages.Enqueue(Page(next: "c2"));
+        source.FailOnCall = 2;
+        source.FailOnCallWith = new FinanceSourceException(
+            FinanceSourceException.MutationDuringPagination,
+            "Plaid returned TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
+        );
+
+        using (DbFixture.As("local"))
+            await fx.Get<PlaidWebLink>().SyncAsync(item.Id);
+
+        await using var db = fx.Finance();
+        var row = await db.Transactions.SingleAsync(t => t.SubjectId == person.Id);
+        Assert.Equal(7m, row.Amount);
+        Assert.Equal("Fixed", row.Name);
+        Assert.Equal(
+            "c2",
+            (await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).Cursor
+        );
+        Assert.Equal(new string?[] { null, "c1", null, "c1" }, source.CursorsSeen);
+        source.Reset();
+    }
+
+    [DbFact]
+    public async Task Two_overlapping_syncs_of_one_item_run_one_after_the_other()
+    {
+        var (_, item, acc) = await LinkedPerson();
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        source.Delay = TimeSpan.FromMilliseconds(150);
+        source.Pages.Enqueue(Page(added: [Txn(Uid("t1"), acc)], next: "c1"));
+        source.Pages.Enqueue(Page(next: "c2"));
+
+        using (DbFixture.As("local"))
+        {
+            var web = fx.Get<PlaidWebLink>();
+            var both = await Task.WhenAll(web.SyncAsync(item.Id), web.SyncAsync(item.Id));
+            Assert.Equal(1, both.Sum(b => b.Added));
+        }
+
+        // Without the lock both would have started from the same (empty) cursor.
+        Assert.Equal(new string?[] { null, "c1" }, source.CursorsSeen);
+        await using var db = fx.Finance();
+        Assert.Equal(
+            "c2",
+            (await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).Cursor
+        );
+        source.Reset();
+    }
+
+    [Fact]
+    public async Task Plaid_error_responses_become_exceptions_that_carry_Plaids_code()
+    {
+        var handler = new StubHandler(
+            System.Net.HttpStatusCode.BadRequest,
+            """{"error_type":"ITEM_ERROR","error_code":"ITEM_LOGIN_REQUIRED","error_message":"the login details of this item have changed","display_message":null,"request_id":"req-1"}"""
+        );
+        var client = new Going.Plaid.PlaidClient(
+            Going.Plaid.Environment.Sandbox,
+            "s",
+            "c",
+            null,
+            new StubHttpClientFactory(handler)
+        );
+        var plaid = new PlaidFinanceSource(new Lazy<Going.Plaid.PlaidClient>(client));
+
+        var ex = await Assert.ThrowsAsync<FinanceSourceException>(() =>
+            plaid.SyncTransactionsAsync("access-token", null, default)
+        );
+        Assert.Equal(FinanceSourceException.LoginRequired, ex.ErrorCode);
+        Assert.DoesNotContain("access-token", ex.Message);
+    }
+
+    private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class StubHandler(System.Net.HttpStatusCode status, string body)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult(
+                new HttpResponseMessage(status)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                }
+            );
+    }
+
+    [DbFact]
     public async Task A_failed_sync_keeps_earlier_data_and_flags_a_login_that_needs_repair()
     {
         var (person, item, acc) = await LinkedPerson();
@@ -258,14 +410,15 @@ public class FinanceTests(DbFixture fx)
         var source = fx.Get<FakeFinanceSource>();
         source.Accounts.Clear();
         source.Accounts.Add(Account(acc));
-        source.SyncFailure = new InvalidOperationException(
-            "ITEM_LOGIN_REQUIRED: the login details of this item have changed"
+        source.SyncFailure = new FinanceSourceException(
+            FinanceSourceException.LoginRequired,
+            "Plaid returned ITEM_LOGIN_REQUIRED: the login details of this item have changed"
         );
 
         try
         {
             using (DbFixture.As("local"))
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                await Assert.ThrowsAsync<FinanceSourceException>(() =>
                     fx.Get<PlaidWebLink>().SyncAsync(item.Id)
                 );
         }

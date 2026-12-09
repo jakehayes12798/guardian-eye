@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Data;
@@ -241,68 +242,100 @@ public sealed class PlaidWebLink(
         }
     }
 
-    /// <summary>Syncs one item to the end of its transactions. Safe to repeat: the merge is idempotent and the cursor is saved only after every page is applied.</summary>
+    // One sync per item at a time (webhooks, the sync tool and a fresh link can all arrive together). The gateway hosts the Finance Lens
+    // in one process (ADR-0016), so an in-process lock is enough; the unique (transaction, version) index still guards the data itself.
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _syncLocks = new();
+
+    /// <summary>
+    /// Syncs one item to the end of its transactions. Safe to repeat and safe to overlap: calls for the same item run one at a time, every
+    /// page is fetched before any transaction is merged (so a failure part-way leaves nothing half-applied), the merge is idempotent, and
+    /// the cursor is saved only after the merge has been saved.
+    /// </summary>
     public async Task<SyncSummary> SyncAsync(Guid plaidItemId, CancellationToken ct = default)
+    {
+        var gate = _syncLocks.GetOrAdd(plaidItemId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await SyncLockedAsync(plaidItemId, ct);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<SyncSummary> SyncLockedAsync(Guid plaidItemId, CancellationToken ct)
     {
         await using var db = await financeFactory.CreateDbContextAsync(ct);
         var item = await db.PlaidItems.FirstAsync(i => i.Id == plaidItemId, ct);
         var actor = AuditContext.Current.Actor;
-        int added = 0,
-            modified = 0,
-            removed = 0;
         try
         {
             var accessToken = await tokens.ReadAsync(item.AccessTokenSecretId, ct);
             var accounts = await source.GetAccountsAsync(accessToken, ct);
+
+            // Fetch every page first. Plaid's guidance is to take the whole run of updates before applying any of it, and a restart
+            // (a page after the first failing, or Plaid asking to start over) must find nothing already merged from a half-read snapshot.
+            var added = new List<SourceTransaction>();
+            var modified = new List<SourceTransaction>();
+            var removedIds = new List<string>();
+            string? cursor;
             for (var attempt = 0; ; attempt++)
             {
-                (added, modified, removed) = (0, 0, 0);
-                var cursor = item.Cursor;
+                added.Clear();
+                modified.Clear();
+                removedIds.Clear();
+                cursor = item.Cursor;
                 try
                 {
                     while (true)
                     {
                         var page = await source.SyncTransactionsAsync(accessToken, cursor, ct);
-                        var run = await ingestor.RunAsync(
-                            item.HouseholdId,
-                            item.SubjectId,
-                            item.Id,
-                            page,
-                            accounts,
-                            actor,
-                            ct
-                        );
-                        (added, modified, removed) = (
-                            added + run.Added,
-                            modified + run.Modified,
-                            removed + run.Removed
-                        );
+                        added.AddRange(page.Added);
+                        modified.AddRange(page.Modified);
+                        removedIds.AddRange(page.RemovedTransactionIds);
                         cursor = page.NextCursor;
                         if (!page.HasMore)
                             break;
                     }
-                    item.Cursor = cursor;
                     break;
                 }
-                // Plaid asks for a restart from the cursor the loop began with; replaying pages is safe because the merge is idempotent.
-                catch (Exception ex)
+                // Plaid asks for a restart from the cursor the run began with, once; nothing has been merged yet.
+                catch (FinanceSourceException ex)
                     when (attempt == 0
-                        && ex.Message.Contains(
-                            "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
-                            StringComparison.Ordinal
-                        )
+                        && ex.ErrorCode == FinanceSourceException.MutationDuringPagination
                     ) { }
             }
+
+            // One merge, one save: the run's transactions land together or not at all. Added, then modified, then removed is the order the
+            // ingestor applies them in, which matches Plaid's (a transaction added and then changed in the same run ends up changed).
+            var run = await ingestor.RunAsync(
+                item.HouseholdId,
+                item.SubjectId,
+                item.Id,
+                new SyncPage(added, modified, removedIds, cursor!, false),
+                accounts,
+                actor,
+                ct
+            );
+            item.Cursor = cursor;
             item.Status = PlaidItem.Active;
             item.LastError = null;
             item.LastSyncedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
-            return new SyncSummary(item.InstitutionName, added, modified, removed, item.Status);
+            return new SyncSummary(
+                item.InstitutionName,
+                run.Added,
+                run.Modified,
+                run.Removed,
+                item.Status
+            );
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warning("Plaid sync failed for item {ItemId}: {Reason}", item.ItemId, ex.Message);
-            if (ex.Message.Contains("ITEM_LOGIN_REQUIRED", StringComparison.Ordinal))
+            if (ex is FinanceSourceException { ErrorCode: FinanceSourceException.LoginRequired })
                 item.Status = PlaidItem.NeedsReconnect;
             item.LastError = ex.Message.Length > 900 ? ex.Message[..900] : ex.Message;
             await db.SaveChangesAsync(CancellationToken.None);

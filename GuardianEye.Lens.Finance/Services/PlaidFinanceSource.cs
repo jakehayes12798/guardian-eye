@@ -16,8 +16,10 @@ public sealed class PlaidFinanceSource(Lazy<PlaidClient> lazyClient) : IFinanceS
 
     public async Task<WebhookKey> GetWebhookKeyAsync(string keyId, CancellationToken ct)
     {
-        var response = await client.WebhookVerificationKeyGetAsync(
-            new WebhookVerificationKeyGetRequest { KeyId = keyId }
+        var response = Ensure(
+            await client.WebhookVerificationKeyGetAsync(
+                new WebhookVerificationKeyGetRequest { KeyId = keyId }
+            )
         );
         return new WebhookKey(response.Key.X, response.Key.Y);
     }
@@ -42,7 +44,7 @@ public sealed class PlaidFinanceSource(Lazy<PlaidClient> lazyClient) : IFinanceS
         else
             request.Products = [Products.Transactions];
 
-        var response = await client.LinkTokenCreateAsync(request);
+        var response = Ensure(await client.LinkTokenCreateAsync(request));
         return new LinkTokenResult(response.LinkToken, response.Expiration);
     }
 
@@ -51,8 +53,10 @@ public sealed class PlaidFinanceSource(Lazy<PlaidClient> lazyClient) : IFinanceS
         CancellationToken ct
     )
     {
-        var response = await client.ItemPublicTokenExchangeAsync(
-            new ItemPublicTokenExchangeRequest { PublicToken = publicToken }
+        var response = Ensure(
+            await client.ItemPublicTokenExchangeAsync(
+                new ItemPublicTokenExchangeRequest { PublicToken = publicToken }
+            )
         );
         return new ExchangeResult(response.AccessToken, response.ItemId, null);
     }
@@ -62,8 +66,8 @@ public sealed class PlaidFinanceSource(Lazy<PlaidClient> lazyClient) : IFinanceS
         CancellationToken ct
     )
     {
-        var response = await client.AccountsGetAsync(
-            new AccountsGetRequest { AccessToken = accessToken }
+        var response = Ensure(
+            await client.AccountsGetAsync(new AccountsGetRequest { AccessToken = accessToken })
         );
         return response
             .Accounts.Select(a => new SourceAccount(
@@ -86,8 +90,10 @@ public sealed class PlaidFinanceSource(Lazy<PlaidClient> lazyClient) : IFinanceS
         CancellationToken ct
     )
     {
-        var response = await client.TransactionsSyncAsync(
-            new TransactionsSyncRequest { AccessToken = accessToken, Cursor = cursor }
+        var response = Ensure(
+            await client.TransactionsSyncAsync(
+                new TransactionsSyncRequest { AccessToken = accessToken, Cursor = cursor }
+            )
         );
         return new SyncPage(
             response.Added.Select(ToSourceTransaction).ToList(),
@@ -95,6 +101,30 @@ public sealed class PlaidFinanceSource(Lazy<PlaidClient> lazyClient) : IFinanceS
             response.Removed.Select(r => r.TransactionId).ToList(),
             response.NextCursor,
             response.HasMore
+        );
+    }
+
+    /// <summary>
+    /// Going.Plaid does not throw when Plaid answers with an error: it returns a response whose <c>Error</c> is set and whose payload
+    /// fields are empty. Every call goes through here so an error becomes a <see cref="FinanceSourceException">FinanceSourceException</see>
+    /// carrying Plaid's code, instead of an empty result or a null-reference further on.
+    /// </summary>
+    private static T Ensure<T>(T response)
+        where T : ResponseBase
+    {
+        if (response.IsSuccessStatusCode && response.Error is null)
+            return response;
+        var code = response.Error?.ErrorCode is { Length: > 0 } c
+            ? c
+            : $"HTTP_{(int)response.StatusCode}";
+        throw new FinanceSourceException(
+            code,
+            $"Plaid returned {code}"
+                + (
+                    response.Error?.ErrorMessage is { Length: > 0 } m
+                        ? $": {m}"
+                        : $" (HTTP {(int)response.StatusCode})"
+                )
         );
     }
 
