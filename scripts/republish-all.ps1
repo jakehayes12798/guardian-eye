@@ -2,7 +2,7 @@
 .SYNOPSIS
   Applies migrations and republishes the gateway and local Pets and Health Lenses.
 .DESCRIPTION
-  Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks once for the postgres password).
+  Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks for the postgres password, which this script now asks for first, before anything is stopped).
   A full run checks the gateway configuration and builds the solution before stopping anything.
   The migrator uses the same database secret id as the installer (Gateway User Secrets, then
   environment, then Pets User Secrets). Direct connection-string overrides are rejected.
@@ -12,6 +12,7 @@
   A migration failure stops the release before publishing. Inspect and repair the database before
   restarting the old service: some schemas may already have migrated.
   Stopped Lenses are not restarted here: Claude Code starts them again when you reconnect with /mcp (or restart Claude).
+  It ends by printing the product version of each published build.
   The Bills Lens has no publish script yet, so it is not covered.
 .PARAMETER SkipGateway
   Republish only the Lenses. Partial runs do not apply migrations.
@@ -28,6 +29,10 @@ $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIde
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this from an elevated (Run as administrator) PowerShell prompt.' }
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
+
+# Ask for the postgres admin password first (only when the gateway installer will run), so the rest runs unattended.
+$adminPassword = $null
+if (-not $SkipGateway) { $adminPassword = Read-Host "Password for the Postgres superuser 'postgres' (used only to create the gateway role; not stored)" -AsSecureString }
 
 $fullRelease = -not $SkipGateway -and -not $SkipLenses
 $gatewayInstaller = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
@@ -113,8 +118,16 @@ if (-not $SkipLenses) {
 
 if (-not $SkipGateway) {
     Write-Step 'Publishing and restarting the gateway'
-    & $gatewayInstaller
+    & $gatewayInstaller -PostgresAdminPassword $adminPassword
     if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 
-Write-Host 'Done. Reconnect the Lenses in Claude Code with /mcp, then ask "what version of GuardianEye is running?".' -ForegroundColor Green
+Write-Step 'Published builds'
+foreach ($build in @(@('Pets Lens', 'pets-lens', 'GuardianEye.Lens.Pets.dll', $SkipLenses), @('Health Lens', 'health-lens', 'GuardianEye.Lens.Health.dll', $SkipLenses), @('Gateway', 'gateway', 'GuardianEye.Gateway.dll', $SkipGateway))) {
+    if ($build[3]) { continue }
+    $dll = "C:\Dev\guardianeye\$($build[1])\$($build[2])"
+    if (Test-Path $dll) { Write-Host ("  {0}: {1}" -f $build[0], (Get-Item $dll).VersionInfo.ProductVersion) }
+    else { Write-Warning "$($build[0]): $dll not found." }
+}
+
+Write-Host 'Done. Reconnect the Lenses in Claude Code with /mcp, then check the versions above match.' -ForegroundColor Green
