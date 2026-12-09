@@ -13,11 +13,13 @@ public class Pet
     public Guid SubjectId { get; set; }
     public DataSubject? Subject { get; set; }
     public string Species { get; set; } = "";
+
     /// <summary>Other names the household uses for this pet (nicknames, the name on a clinic record). Matched like the main name.</summary>
     public List<PetAlias> Aliases { get; set; } = [];
     public string? SpeciesCode { get; set; }
     public string? Breed { get; set; }
     public string? BreedCode { get; set; }
+
     /// <summary>Neutered or Intact (FHIR genderStatus).</summary>
     public string? ReproductiveStatus { get; set; }
     public string? Sex { get; set; }
@@ -25,8 +27,10 @@ public class Pet
     public DateOnly? BirthDate { get; set; }
     public bool BirthDateApproximate { get; set; }
     public DateOnly? AcquiredOn { get; set; }
+
     /// <summary>Active, Deceased, or Missing. Only Active pets appear in default queries.</summary>
     public string Status { get; set; } = "Active";
+
     /// <summary>Date of death or of going missing, when Status is not Active.</summary>
     public DateOnly? StatusDate { get; set; }
     public string? Microchip { get; set; }
@@ -78,6 +82,7 @@ public class Condition
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid PetId { get; set; }
     public string Name { get; set; } = "";
+
     /// <summary>Active, Resolved, or Chronic.</summary>
     public string Status { get; set; } = "Active";
     public DateOnly? OnsetOn { get; set; }
@@ -96,6 +101,7 @@ public class Measurement
     public string? Unit { get; set; }
     public DateOnly ObservedOn { get; set; }
     public string? ReferenceRange { get; set; }
+
     /// <summary>Optional LOINC (or other) code, kept alongside the plain-text <see cref="Kind"/>.</summary>
     public string? Code { get; set; }
     public Guid? VisitId { get; set; }
@@ -108,6 +114,7 @@ public class PetAlias
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid PetId { get; set; }
     public string Alias { get; set; } = "";
+
     /// <summary>Lowercased alias, computed by the database, used for the uniqueness constraint.</summary>
     public string AliasKey { get; private set; } = "";
 }
@@ -117,14 +124,18 @@ public class ChangeLogEntry
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+
     /// <summary>"update" or "delete".</summary>
     public string Action { get; set; } = "";
+
     /// <summary>visit, vaccination, medication, condition or measurement.</summary>
     public string Kind { get; set; } = "";
     public Guid RecordId { get; set; }
     public Guid? PetId { get; set; }
+
     /// <summary>JSON of the record before the change.</summary>
     public string Before { get; set; } = "";
+
     /// <summary>JSON of the record after the change; null for deletions.</summary>
     public string? After { get; set; }
     public string Actor { get; set; } = "local";

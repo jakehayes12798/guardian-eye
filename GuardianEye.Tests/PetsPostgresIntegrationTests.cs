@@ -22,10 +22,16 @@ public class PetsPostgresIntegrationTests(DbFixture fx)
         var alias = Unique("Alias");
         await Tools.AddPet(name, "Cat", aliases: [alias]);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Tools.AddPet(name.ToUpperInvariant(), "Dog"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Tools.AddPet(Unique("Other"), "Dog", aliases: [alias.ToUpperInvariant()]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Tools.AddPet(name.ToUpperInvariant(), "Dog")
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Tools.AddPet(Unique("Other"), "Dog", aliases: [alias.ToUpperInvariant()])
+        );
         await Assert.ThrowsAsync<InvalidOperationException>(() => Tools.AddPet(alias, "Dog"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Tools.AddPet(Unique("Other"), "Dog", aliases: [name.ToUpperInvariant()]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Tools.AddPet(Unique("Other"), "Dog", aliases: [name.ToUpperInvariant()])
+        );
     }
 
     [DbFact]
@@ -38,14 +44,18 @@ public class PetsPostgresIntegrationTests(DbFixture fx)
         await Tools.UpdatePet(inactive, status: "Deceased");
 
         using var defaultList = JsonDocument.Parse(await Tools.ListPets());
-        var defaultNames = defaultList.RootElement.EnumerateArray()
-            .Select(p => p.GetProperty("name").GetString()).ToArray();
+        var defaultNames = defaultList
+            .RootElement.EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString())
+            .ToArray();
         Assert.Contains(active, defaultNames);
         Assert.DoesNotContain(inactive, defaultNames);
 
         using var allPets = JsonDocument.Parse(await Tools.ListPets(includeInactive: true));
-        var allNames = allPets.RootElement.EnumerateArray()
-            .Select(p => p.GetProperty("name").GetString()).ToArray();
+        var allNames = allPets
+            .RootElement.EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString())
+            .ToArray();
         Assert.Contains(active, allNames);
         Assert.Contains(inactive, allNames);
     }
@@ -65,16 +75,34 @@ public class PetsPostgresIntegrationTests(DbFixture fx)
             db.DataSubjects.Add(subject);
             db.Pets.Add(new Pet { SubjectId = subject.Id, Species = "Cat" });
             db.Visits.Add(new Visit { PetId = subject.Id, Date = new DateOnly(2026, 1, 2) });
-            db.Vaccinations.Add(new Vaccination { PetId = subject.Id, Vaccine = "Test vaccine", AdministeredOn = new DateOnly(2026, 1, 2) });
+            db.Vaccinations.Add(
+                new Vaccination
+                {
+                    PetId = subject.Id,
+                    Vaccine = "Test vaccine",
+                    AdministeredOn = new DateOnly(2026, 1, 2),
+                }
+            );
             db.Medications.Add(new Medication { PetId = subject.Id, Name = "Test medication" });
             db.Conditions.Add(new Condition { PetId = subject.Id, Name = "Test condition" });
-            db.Measurements.Add(new Measurement { PetId = subject.Id, Kind = "weight", Value = 4.2m, ObservedOn = new DateOnly(2026, 1, 2) });
+            db.Measurements.Add(
+                new Measurement
+                {
+                    PetId = subject.Id,
+                    Kind = "weight",
+                    Value = 4.2m,
+                    ObservedOn = new DateOnly(2026, 1, 2),
+                }
+            );
             await db.SaveChangesAsync();
         }
 
         // ExecuteDelete bypasses EF's client-side cascade behavior, so this verifies the PostgreSQL FK rules.
         await using (var db = fx.Pets())
-            Assert.Equal(1, await db.Pets.Where(p => p.SubjectId == subject.Id).ExecuteDeleteAsync());
+            Assert.Equal(
+                1,
+                await db.Pets.Where(p => p.SubjectId == subject.Id).ExecuteDeleteAsync()
+            );
 
         await using (var db = fx.Pets())
         {
@@ -104,6 +132,11 @@ public class PetsPostgresIntegrationTests(DbFixture fx)
         Assert.True(second.AlreadyImported);
         Assert.Equal(first.Document.Id, second.Document.Id);
         await using var db = fx.Pets();
-        Assert.Equal(1, await db.SourceDocuments.CountAsync(d => d.HouseholdId == fx.HouseholdId && d.Sha256 == first.Document.Sha256));
+        Assert.Equal(
+            1,
+            await db.SourceDocuments.CountAsync(d =>
+                d.HouseholdId == fx.HouseholdId && d.Sha256 == first.Document.Sha256
+            )
+        );
     }
 }

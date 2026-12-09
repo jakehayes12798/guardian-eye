@@ -18,53 +18,109 @@ public class EpicConnectorTests(DbFixture fx)
     {
         public Dictionary<string, string> Values { get; } = [];
         public bool FailWrites { get; set; }
-        public Task<string> CreateAsync(string name, string value, CancellationToken ct) { var id = Guid.NewGuid().ToString(); Values[id] = value; return Task.FromResult(id); }
-        public Task<string> ReadAsync(string secretId, CancellationToken ct) => Task.FromResult(Values[secretId]);
+
+        public Task<string> CreateAsync(string name, string value, CancellationToken ct)
+        {
+            var id = Guid.NewGuid().ToString();
+            Values[id] = value;
+            return Task.FromResult(id);
+        }
+
+        public Task<string> ReadAsync(string secretId, CancellationToken ct) =>
+            Task.FromResult(Values[secretId]);
+
         public Task WriteAsync(string secretId, string value, CancellationToken ct)
         {
-            if (FailWrites) throw new InvalidOperationException("vault unavailable");
+            if (FailWrites)
+                throw new InvalidOperationException("vault unavailable");
             Values[secretId] = value;
             return Task.CompletedTask;
         }
     }
 
     /// <summary>A stand-in Epic: discovery, a token endpoint driven by <paramref name="token"/> (given the form), and a FHIR API that returns one active medication.</summary>
-    private sealed class Epic(Func<Dictionary<string, string>, HttpResponseMessage> token, Func<Uri, HttpResponseMessage?>? fhir = null) : HttpMessageHandler
+    private sealed class Epic(
+        Func<Dictionary<string, string>, HttpResponseMessage> token,
+        Func<Uri, HttpResponseMessage?>? fhir = null
+    ) : HttpMessageHandler
     {
         public List<Dictionary<string, string>> TokenRequests { get; } = [];
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken ct
+        )
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/.well-known/smart-configuration"))
-                return Json("{\"authorization_endpoint\":\"" + Base + "/auth\",\"token_endpoint\":\"https://fhir.example.org/oauth2/token\"}");
+                return Json(
+                    "{\"authorization_endpoint\":\""
+                        + Base
+                        + "/auth\",\"token_endpoint\":\"https://fhir.example.org/oauth2/token\"}"
+                );
             if (path.EndsWith("/oauth2/token"))
             {
-                var form = (await request.Content!.ReadAsStringAsync(ct)).Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+                var form = (await request.Content!.ReadAsStringAsync(ct))
+                    .Split('&')
+                    .Select(p => p.Split('=', 2))
+                    .ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
                 TokenRequests.Add(form);
                 return token(form);
             }
-            if (fhir?.Invoke(request.RequestUri!) is { } overridden) return overridden;
+            if (fhir?.Invoke(request.RequestUri!) is { } overridden)
+                return overridden;
             // Each person's record differs, as real ones do (the importer refuses a byte-identical file for a second person).
             var who = request.Headers.Authorization?.Parameter;
-            return Json(path.EndsWith("/MedicationRequest")
-                ? "{\"resourceType\":\"Bundle\",\"entry\":[{\"resource\":{\"resourceType\":\"MedicationRequest\",\"id\":\"m-" + who + "\",\"status\":\"active\",\"intent\":\"order\",\"medicationCodeableConcept\":{\"text\":\"Amlodipine 5 MG\"},\"authoredOn\":\"2024-01-01\"}}]}"
-                : "{\"resourceType\":\"Bundle\",\"entry\":[]}");
+            return Json(
+                path.EndsWith("/MedicationRequest")
+                    ? "{\"resourceType\":\"Bundle\",\"entry\":[{\"resource\":{\"resourceType\":\"MedicationRequest\",\"id\":\"m-"
+                        + who
+                        + "\",\"status\":\"active\",\"intent\":\"order\",\"medicationCodeableConcept\":{\"text\":\"Amlodipine 5 MG\"},\"authoredOn\":\"2024-01-01\"}}]}"
+                    : "{\"resourceType\":\"Bundle\",\"entry\":[]}"
+            );
         }
     }
 
-    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+    private static HttpResponseMessage Json(
+        string body,
+        HttpStatusCode status = HttpStatusCode.OK
+    ) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     private static HttpResponseMessage Granted(string access, string? refresh) =>
-        Json("{\"access_token\":\"" + access + "\",\"expires_in\":3600,\"patient\":\"pat1\"" + (refresh is null ? "" : ",\"refresh_token\":\"" + refresh + "\"") + "}");
+        Json(
+            "{\"access_token\":\""
+                + access
+                + "\",\"expires_in\":3600,\"patient\":\"pat1\""
+                + (refresh is null ? "" : ",\"refresh_token\":\"" + refresh + "\"")
+                + "}"
+        );
 
-    private async Task<(EpicConnection Conn, Guid Person)> Connection(MemoryStore store, string refresh, string? clientSecretId = null)
+    private async Task<(EpicConnection Conn, Guid Person)> Connection(
+        MemoryStore store,
+        string refresh,
+        string? clientSecretId = null
+    )
     {
         var person = fx.NewPerson();
         await using var db = fx.Health();
-        var provider = new Provider { HouseholdId = fx.HouseholdId, Name = "Epic-" + Guid.NewGuid().ToString("N")[..8], DefaultSensitivity = Sensitivity.Standard };
+        var provider = new Provider
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = "Epic-" + Guid.NewGuid().ToString("N")[..8],
+            DefaultSensitivity = Sensitivity.Standard,
+        };
         db.Providers.Add(provider);
         var secret = await store.CreateAsync("t", refresh, default);
-        var conn = new EpicConnection { HouseholdId = fx.HouseholdId, SubjectId = person.Id, ProviderId = provider.Id, FhirBase = Base, PatientFhirId = "pat1", RefreshTokenSecretId = secret, ClientSecretId = clientSecretId };
+        var conn = new EpicConnection
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            ProviderId = provider.Id,
+            FhirBase = Base,
+            PatientFhirId = "pat1",
+            RefreshTokenSecretId = secret,
+            ClientSecretId = clientSecretId,
+        };
         db.EpicConnections.Add(conn);
         await db.SaveChangesAsync();
         return (conn, person.Id);
@@ -76,9 +132,19 @@ public class EpicConnectorTests(DbFixture fx)
         await db.EpicConnections.ExecuteDeleteAsync();
     }
 
-    private EpicConnector Connector(MemoryStore store) => new(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<HealthImporter>(), fx.DocumentRoot, store);
+    private EpicConnector Connector(MemoryStore store) =>
+        new(
+            fx.Get<IDbContextFactory<HealthDbContext>>(),
+            fx.Get<HealthImporter>(),
+            fx.DocumentRoot,
+            store
+        );
 
-    private async Task<EpicConnection> Reload(Guid id) { await using var db = fx.Health(); return await db.EpicConnections.AsNoTracking().FirstAsync(c => c.Id == id); }
+    private async Task<EpicConnection> Reload(Guid id)
+    {
+        await using var db = fx.Health();
+        return await db.EpicConnections.AsNoTracking().FirstAsync(c => c.Id == id);
+    }
 
     [DbFact]
     public async Task A_refresh_saves_the_rotated_token_imports_the_record_and_marks_the_sync()
@@ -88,7 +154,8 @@ public class EpicConnectorTests(DbFixture fx)
         var (conn, person) = await Connection(store, "old-refresh");
         var epic = new Epic(_ => Granted("access-" + Guid.NewGuid().ToString("N"), "new-refresh"));
 
-        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "client-1", "secret-1", default);
+        var results = await Connector(store)
+            .SyncAllAsync(new HttpClient(epic), "client-1", "secret-1", default);
 
         var r = Assert.Single(results);
         Assert.True(r.Succeeded, r.Message);
@@ -103,7 +170,11 @@ public class EpicConnectorTests(DbFixture fx)
         Assert.NotNull(row.LastSyncedAt);
         Assert.Null(row.LastError);
         await using var db = fx.Health();
-        Assert.True(await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "MedicationRequest"));
+        Assert.True(
+            await db.Resources.AnyAsync(x =>
+                x.SubjectId == person && x.ResourceType == "MedicationRequest"
+            )
+        );
     }
 
     [DbFact]
@@ -115,7 +186,9 @@ public class EpicConnectorTests(DbFixture fx)
         var epic = new Epic(_ => Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest));
         var connector = Connector(store);
 
-        var first = Assert.Single(await connector.SyncAllAsync(new HttpClient(epic), "c", null, default));
+        var first = Assert.Single(
+            await connector.SyncAllAsync(new HttpClient(epic), "c", null, default)
+        );
         Assert.False(first.Succeeded);
         Assert.Contains("--epic-connect", first.Message);
         var row = await Reload(conn.Id);
@@ -133,9 +206,13 @@ public class EpicConnectorTests(DbFixture fx)
         await Reset();
         var store = new MemoryStore();
         var (conn, _) = await Connection(store, "keep");
-        var epic = new Epic(_ => Json("{\"error\":\"server_error\"}", HttpStatusCode.InternalServerError));
+        var epic = new Epic(_ =>
+            Json("{\"error\":\"server_error\"}", HttpStatusCode.InternalServerError)
+        );
 
-        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+        var r = Assert.Single(
+            await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)
+        );
 
         Assert.False(r.Succeeded);
         var row = await Reload(conn.Id);
@@ -154,7 +231,9 @@ public class EpicConnectorTests(DbFixture fx)
         store.FailWrites = true;
         var epic = new Epic(_ => Granted("x-" + Guid.NewGuid().ToString("N"), "new"));
 
-        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+        var r = Assert.Single(
+            await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)
+        );
 
         Assert.False(r.Succeeded);
         Assert.Equal(EpicConnection.NeedsReconnect, (await Reload(conn.Id)).Status);
@@ -170,7 +249,11 @@ public class EpicConnectorTests(DbFixture fx)
         var (bad, _) = await Connection(store, "bad");
         await Task.Delay(20); // connections run oldest first
         var (good, _) = await Connection(store, "good");
-        var epic = new Epic(form => form["refresh_token"] == "bad" ? Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest) : Granted("good-" + Guid.NewGuid().ToString("N"), "good-2"));
+        var epic = new Epic(form =>
+            form["refresh_token"] == "bad"
+                ? Json("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest)
+                : Granted("good-" + Guid.NewGuid().ToString("N"), "good-2")
+        );
 
         var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default);
 
@@ -187,7 +270,13 @@ public class EpicConnectorTests(DbFixture fx)
         var (conn, _) = await Connection(store, "same");
         var epic = new Epic(_ => Granted("n-" + Guid.NewGuid().ToString("N"), null));
 
-        Assert.True(Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)).Succeeded);
+        Assert.True(
+            Assert
+                .Single(
+                    await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)
+                )
+                .Succeeded
+        );
         Assert.Equal("same", store.Values[conn.RefreshTokenSecretId]);
     }
 
@@ -199,7 +288,11 @@ public class EpicConnectorTests(DbFixture fx)
         var (slow, _) = await Connection(store, "slow");
         await Task.Delay(20);
         var (fine, _) = await Connection(store, "fine");
-        var epic = new Epic(form => form["refresh_token"] == "slow" ? throw new TaskCanceledException("timed out") : Granted("t-" + Guid.NewGuid().ToString("N"), "fine-2"));
+        var epic = new Epic(form =>
+            form["refresh_token"] == "slow"
+                ? throw new TaskCanceledException("timed out")
+                : Granted("t-" + Guid.NewGuid().ToString("N"), "fine-2")
+        );
 
         var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default);
 
@@ -217,8 +310,14 @@ public class EpicConnectorTests(DbFixture fx)
         var store = new MemoryStore();
         await Connection(store, "any");
         using var cts = new CancellationTokenSource();
-        var epic = new Epic(_ => { cts.Cancel(); throw new TaskCanceledException(); });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, cts.Token));
+        var epic = new Epic(_ =>
+        {
+            cts.Cancel();
+            throw new TaskCanceledException();
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, cts.Token)
+        );
     }
 
     [DbFact]
@@ -227,10 +326,18 @@ public class EpicConnectorTests(DbFixture fx)
         await Reset();
         var store = new MemoryStore();
         var (conn, person) = await Connection(store, "r");
-        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "r2"),
-            u => u.AbsolutePath.Contains("/api/FHIR/R4/") && !u.AbsolutePath.EndsWith("smart-configuration") ? Json("{}", HttpStatusCode.ServiceUnavailable) : null);
+        var epic = new Epic(
+            _ => Granted("a-" + Guid.NewGuid().ToString("N"), "r2"),
+            u =>
+                u.AbsolutePath.Contains("/api/FHIR/R4/")
+                && !u.AbsolutePath.EndsWith("smart-configuration")
+                    ? Json("{}", HttpStatusCode.ServiceUnavailable)
+                    : null
+        );
 
-        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+        var r = Assert.Single(
+            await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)
+        );
 
         Assert.False(r.Succeeded);
         Assert.Contains("Nothing could be read", r.Message);
@@ -248,10 +355,17 @@ public class EpicConnectorTests(DbFixture fx)
         await Reset();
         var store = new MemoryStore();
         var (conn, person) = await Connection(store, "p");
-        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "p2"),
-            u => u.AbsolutePath.EndsWith("/Immunization") ? Json("{}", HttpStatusCode.Forbidden) : null);
+        var epic = new Epic(
+            _ => Granted("a-" + Guid.NewGuid().ToString("N"), "p2"),
+            u =>
+                u.AbsolutePath.EndsWith("/Immunization")
+                    ? Json("{}", HttpStatusCode.Forbidden)
+                    : null
+        );
 
-        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+        var r = Assert.Single(
+            await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)
+        );
 
         Assert.True(r.Succeeded, r.Message);
         var row = await Reload(conn.Id);
@@ -259,10 +373,15 @@ public class EpicConnectorTests(DbFixture fx)
         Assert.StartsWith("Partial sync:", row.LastError);
         Assert.Contains("Immunization", row.LastError);
         await using var db = fx.Health();
-        Assert.True(await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "MedicationRequest"));
+        Assert.True(
+            await db.Resources.AnyAsync(x =>
+                x.SubjectId == person && x.ResourceType == "MedicationRequest"
+            )
+        );
     }
 
-    private static bool IsFhirSearch(Uri u) => u.AbsolutePath.Contains("/api/FHIR/R4/") && !u.AbsolutePath.EndsWith("smart-configuration");
+    private static bool IsFhirSearch(Uri u) =>
+        u.AbsolutePath.Contains("/api/FHIR/R4/") && !u.AbsolutePath.EndsWith("smart-configuration");
 
     [DbFact]
     public async Task Forbidden_list_searches_do_not_make_a_fetch_that_read_everything_else_a_failure()
@@ -271,16 +390,25 @@ public class EpicConnectorTests(DbFixture fx)
         var store = new MemoryStore();
         var (conn, person) = await Connection(store, "l");
         // Every permitted search succeeds with nothing in it; only the optional List search is forbidden.
-        var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "l2"),
-            u => u.AbsolutePath.EndsWith("/List") ? Json("{}", HttpStatusCode.Forbidden)
-               : IsFhirSearch(u) ? Json("{\"resourceType\":\"Bundle\",\"entry\":[]}") : null);
+        var epic = new Epic(
+            _ => Granted("a-" + Guid.NewGuid().ToString("N"), "l2"),
+            u =>
+                u.AbsolutePath.EndsWith("/List") ? Json("{}", HttpStatusCode.Forbidden)
+                : IsFhirSearch(u) ? Json("{\"resourceType\":\"Bundle\",\"entry\":[]}")
+                : null
+        );
 
-        var r = Assert.Single(await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default));
+        var r = Assert.Single(
+            await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default)
+        );
 
         Assert.True(r.Succeeded, r.Message);
         Assert.NotNull((await Reload(conn.Id)).LastSyncedAt);
         await using var db = fx.Health();
-        Assert.True(await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "List"), "the empty current lists are imported");
+        Assert.True(
+            await db.Resources.AnyAsync(x => x.SubjectId == person && x.ResourceType == "List"),
+            "the empty current lists are imported"
+        );
     }
 
     private static EpicSync.EpicTokens Tokens(string access, string? refresh) =>
@@ -290,7 +418,12 @@ public class EpicConnectorTests(DbFixture fx)
     {
         var person = fx.NewPerson();
         await using var db = fx.Health();
-        var provider = new Provider { HouseholdId = fx.HouseholdId, Name = "Epic-" + Guid.NewGuid().ToString("N")[..8], DefaultSensitivity = Sensitivity.Standard };
+        var provider = new Provider
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = "Epic-" + Guid.NewGuid().ToString("N")[..8],
+            DefaultSensitivity = Sensitivity.Standard,
+        };
         db.Providers.Add(provider);
         await db.SaveChangesAsync();
         return (person.Id, provider);
@@ -302,14 +435,29 @@ public class EpicConnectorTests(DbFixture fx)
         await Reset();
         var store = new MemoryStore();
         var (person, provider) = await PersonAndProvider();
-        var epic = new Epic(_ => Granted("x", "y"), u => IsFhirSearch(u) ? Json("{}", HttpStatusCode.ServiceUnavailable) : null);
+        var epic = new Epic(
+            _ => Granted("x", "y"),
+            u => IsFhirSearch(u) ? Json("{}", HttpStatusCode.ServiceUnavailable) : null
+        );
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Connector(store).CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("a", "first-refresh"), fx.HouseholdId, person, provider, default));
+            Connector(store)
+                .CompleteConnectionAsync(
+                    new HttpClient(epic),
+                    Base,
+                    Tokens("a", "first-refresh"),
+                    fx.HouseholdId,
+                    person,
+                    provider,
+                    default
+                )
+        );
 
         Assert.Contains("Nothing could be read", ex.Message);
         await using var check = fx.Health();
-        var row = await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person);
+        var row = await check
+            .EpicConnections.AsNoTracking()
+            .SingleAsync(c => c.SubjectId == person);
         Assert.Equal(EpicConnection.Active, row.Status);
         Assert.Null(row.LastSyncedAt);
         Assert.Contains("Nothing could be read", row.LastError);
@@ -326,12 +474,31 @@ public class EpicConnectorTests(DbFixture fx)
         var connector = Connector(store);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            connector.CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("a", null), fx.HouseholdId, person, provider, default));
+            connector.CompleteConnectionAsync(
+                new HttpClient(epic),
+                Base,
+                Tokens("a", null),
+                fx.HouseholdId,
+                person,
+                provider,
+                default
+            )
+        );
 
-        var summary = await connector.CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("tok-" + Guid.NewGuid().ToString("N"), "r1"), fx.HouseholdId, person, provider, default);
+        var summary = await connector.CompleteConnectionAsync(
+            new HttpClient(epic),
+            Base,
+            Tokens("tok-" + Guid.NewGuid().ToString("N"), "r1"),
+            fx.HouseholdId,
+            person,
+            provider,
+            default
+        );
         Assert.True(summary.Added > 0);
         await using var check = fx.Health();
-        var row = await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person);
+        var row = await check
+            .EpicConnections.AsNoTracking()
+            .SingleAsync(c => c.SubjectId == person);
         Assert.NotNull(row.LastSyncedAt);
         Assert.Null(row.LastError);
     }
@@ -343,14 +510,28 @@ public class EpicConnectorTests(DbFixture fx)
         var store = new MemoryStore();
         await Connection(store, "r-own", "secret-id-a");
         await Connection(store, "r-default");
-        var epic = new Epic(form => Granted("a-" + Guid.NewGuid().ToString("N"), "n-" + form["refresh_token"]));
+        var epic = new Epic(form =>
+            Granted("a-" + Guid.NewGuid().ToString("N"), "n-" + form["refresh_token"])
+        );
 
-        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
-            (id, _) => Task.FromResult<string?>(id is null ? "default-secret" : "own-" + id));
+        var results = await Connector(store)
+            .SyncAllAsync(
+                new HttpClient(epic),
+                "c",
+                null,
+                default,
+                (id, _) => Task.FromResult<string?>(id is null ? "default-secret" : "own-" + id)
+            );
 
         Assert.All(results, r => Assert.True(r.Succeeded, r.Message));
-        Assert.Equal("own-secret-id-a", epic.TokenRequests.Single(t => t["refresh_token"] == "r-own")["client_secret"]);
-        Assert.Equal("default-secret", epic.TokenRequests.Single(t => t["refresh_token"] == "r-default")["client_secret"]);
+        Assert.Equal(
+            "own-secret-id-a",
+            epic.TokenRequests.Single(t => t["refresh_token"] == "r-own")["client_secret"]
+        );
+        Assert.Equal(
+            "default-secret",
+            epic.TokenRequests.Single(t => t["refresh_token"] == "r-default")["client_secret"]
+        );
     }
 
     [DbFact]
@@ -362,8 +543,17 @@ public class EpicConnectorTests(DbFixture fx)
         await Connection(store, "r-fine");
         var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
 
-        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
-            (id, _) => id is null ? Task.FromResult<string?>("default") : throw new InvalidOperationException("vault unavailable"));
+        var results = await Connector(store)
+            .SyncAllAsync(
+                new HttpClient(epic),
+                "c",
+                null,
+                default,
+                (id, _) =>
+                    id is null
+                        ? Task.FromResult<string?>("default")
+                        : throw new InvalidOperationException("vault unavailable")
+            );
 
         Assert.Single(results, r => r.Succeeded);
         Assert.Single(results, r => !r.Succeeded);
@@ -380,10 +570,25 @@ public class EpicConnectorTests(DbFixture fx)
         var (person, provider) = await PersonAndProvider();
         var epic = new Epic(_ => Granted("x", "y"));
 
-        await Connector(store).CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("tok-" + Guid.NewGuid().ToString("N"), "r1"), fx.HouseholdId, person, provider, default, "secret-id-z");
+        await Connector(store)
+            .CompleteConnectionAsync(
+                new HttpClient(epic),
+                Base,
+                Tokens("tok-" + Guid.NewGuid().ToString("N"), "r1"),
+                fx.HouseholdId,
+                person,
+                provider,
+                default,
+                "secret-id-z"
+            );
 
         await using var check = fx.Health();
-        Assert.Equal("secret-id-z", (await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person)).ClientSecretId);
+        Assert.Equal(
+            "secret-id-z",
+            (
+                await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person)
+            ).ClientSecretId
+        );
     }
 
     [DbFact]
@@ -393,10 +598,20 @@ public class EpicConnectorTests(DbFixture fx)
         var store = new MemoryStore();
         var (conn, person) = await Connection(store, "r-old", "secret-id-own");
         Provider provider;
-        await using (var db = fx.Health()) provider = await db.Providers.AsNoTracking().FirstAsync(p => p.Id == conn.ProviderId);
+        await using (var db = fx.Health())
+            provider = await db.Providers.AsNoTracking().FirstAsync(p => p.Id == conn.ProviderId);
         var epic = new Epic(_ => Granted("x", "y"));
 
-        await Connector(store).CompleteConnectionAsync(new HttpClient(epic), Base, Tokens("tok-" + Guid.NewGuid().ToString("N"), "r-new"), fx.HouseholdId, person, provider, default);
+        await Connector(store)
+            .CompleteConnectionAsync(
+                new HttpClient(epic),
+                Base,
+                Tokens("tok-" + Guid.NewGuid().ToString("N"), "r-new"),
+                fx.HouseholdId,
+                person,
+                provider,
+                default
+            );
 
         Assert.Null((await Reload(conn.Id)).ClientSecretId);
     }
@@ -410,8 +625,17 @@ public class EpicConnectorTests(DbFixture fx)
         await Connection(store, "r-default");
         var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
 
-        var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default,
-            (id, _) => id is null ? throw new InvalidOperationException("default secret missing") : Task.FromResult<string?>("own"));
+        var results = await Connector(store)
+            .SyncAllAsync(
+                new HttpClient(epic),
+                "c",
+                null,
+                default,
+                (id, _) =>
+                    id is null
+                        ? throw new InvalidOperationException("default secret missing")
+                        : Task.FromResult<string?>("own")
+            );
 
         Assert.Single(results, r => r.Succeeded);
         Assert.Single(results, r => !r.Succeeded && r.Message.Contains("default secret missing"));

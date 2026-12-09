@@ -10,8 +10,15 @@ public class SerilogSetupTests
     private static LogEvent Event(string path, string? query)
     {
         var props = new List<LogEventProperty> { new("Path", new ScalarValue(path)) };
-        if (query is not null) props.Add(new LogEventProperty("QueryString", new ScalarValue(query)));
-        return new LogEvent(DateTimeOffset.UtcNow, LogEventLevel.Information, null, new MessageTemplateParser().Parse("Request starting"), props);
+        if (query is not null)
+            props.Add(new LogEventProperty("QueryString", new ScalarValue(query)));
+        return new LogEvent(
+            DateTimeOffset.UtcNow,
+            LogEventLevel.Information,
+            null,
+            new MessageTemplateParser().Parse("Request starting"),
+            props
+        );
     }
 
     [Theory]
@@ -31,5 +38,15 @@ public class SerilogSetupTests
 
     [Fact]
     public void A_line_with_no_path_is_kept() =>
-        Assert.False(SerilogSetup.CarriesSignInSecrets(new LogEvent(DateTimeOffset.UtcNow, LogEventLevel.Information, null, new MessageTemplateParser().Parse("hello"), [])));
+        Assert.False(
+            SerilogSetup.CarriesSignInSecrets(
+                new LogEvent(
+                    DateTimeOffset.UtcNow,
+                    LogEventLevel.Information,
+                    null,
+                    new MessageTemplateParser().Parse("hello"),
+                    []
+                )
+            )
+        );
 }
