@@ -51,18 +51,21 @@ if (args.Contains("--mint-dev-token"))
 if (args.Contains("--migrate"))
 {
     SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-gateway.log");
-    var migrateConfig = new ConfigurationBuilder()
-        .AddUserSecrets<GatewayOptions>(optional: true)
-        .AddEnvironmentVariables()
-        .Build();
-    var migrateConnection = DatabaseConnection.Resolve(migrateConfig, "GuardianEye.Gateway");
+    var migrateBuilder = Host.CreateApplicationBuilder();
+    migrateBuilder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+    // The progress lines below are the output; EF Core's per-statement logging would bury them.
+    migrateBuilder.Logging.ClearProviders();
+    var migrateConnection = DatabaseConnection.Resolve(
+        migrateBuilder.Configuration,
+        "GuardianEye.Gateway"
+    );
     var migrateDocuments =
-        migrateConfig["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
-    var migrateServices = new ServiceCollection();
-    migrateServices.AddPetsLens(migrateConnection, migrateDocuments);
-    migrateServices.AddHealthLens(migrateConnection, migrateDocuments);
-    migrateServices.AddFinanceLens(migrateConnection, migrateConfig);
-    await using var migrateProvider = migrateServices.BuildServiceProvider();
+        migrateBuilder.Configuration["GuardianEye:Documents:Root"]
+        ?? "C:/Dev/guardianeye-documents";
+    migrateBuilder.Services.AddPetsLens(migrateConnection, migrateDocuments);
+    migrateBuilder.Services.AddHealthLens(migrateConnection, migrateDocuments);
+    migrateBuilder.Services.AddFinanceLens(migrateConnection, migrateBuilder.Configuration);
+    using var migrateHost = migrateBuilder.Build();
 
     // Core first: the other schemas refer to people and households in it.
     await MigrateAsync<CoreDbContext>("core");
@@ -76,8 +79,8 @@ if (args.Contains("--migrate"))
     async Task MigrateAsync<TContext>(string name)
         where TContext : DbContext
     {
-        await using var db = await migrateProvider
-            .GetRequiredService<IDbContextFactory<TContext>>()
+        await using var db = await migrateHost
+            .Services.GetRequiredService<IDbContextFactory<TContext>>()
             .CreateDbContextAsync();
         await db.Database.MigrateAsync();
         Console.WriteLine($"  {name}: migrated");
