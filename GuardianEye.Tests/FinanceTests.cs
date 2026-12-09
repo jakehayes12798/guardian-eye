@@ -15,6 +15,10 @@ namespace GuardianEye.Tests;
 public sealed class FakeFinanceSource : IFinanceSource
 {
     public List<SourceAccount> Accounts { get; } = [];
+
+    /// <summary>When not empty, what <c>GetAccountsAsync</c> returns from its second call on (an account appearing mid-sync).</summary>
+    public List<SourceAccount> LateAccounts { get; } = [];
+    public int AccountCalls { get; set; }
     public Queue<SyncPage> Pages { get; } = new();
     public List<string?> CursorsSeen { get; } = [];
     public Exception? SyncFailure { get; set; }
@@ -56,7 +60,12 @@ public sealed class FakeFinanceSource : IFinanceSource
     public Task<IReadOnlyList<SourceAccount>> GetAccountsAsync(
         string accessToken,
         CancellationToken ct
-    ) => Task.FromResult<IReadOnlyList<SourceAccount>>(Accounts.ToList());
+    )
+    {
+        AccountCalls++;
+        var list = AccountCalls > 1 && LateAccounts.Count > 0 ? LateAccounts : Accounts;
+        return Task.FromResult<IReadOnlyList<SourceAccount>>(list.ToList());
+    }
 
     public async Task<SyncPage> SyncTransactionsAsync(
         string accessToken,
@@ -80,6 +89,8 @@ public sealed class FakeFinanceSource : IFinanceSource
     {
         Accounts.Clear();
         Accounts.AddRange(accounts);
+        LateAccounts.Clear();
+        AccountCalls = 0;
         Pages.Clear();
         CursorsSeen.Clear();
         SyncFailure = null;
@@ -297,6 +308,47 @@ public class FinanceTests(DbFixture fx)
         var saved = await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
         Assert.Null(saved.Cursor);
         Assert.Equal(PlaidItem.Active, saved.Status);
+        source.Reset();
+    }
+
+    [DbFact]
+    public async Task A_transaction_for_an_unlisted_account_fails_the_sync_without_moving_the_cursor()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        source.Pages.Enqueue(Page(added: [Txn(Uid("t"), Uid("other-acc"))], next: "c1"));
+
+        using (DbFixture.As("local"))
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                fx.Get<PlaidWebLink>().SyncAsync(item.Id)
+            );
+
+        await using var db = fx.Finance();
+        Assert.Equal(0, await db.Transactions.CountAsync(t => t.SubjectId == person.Id));
+        Assert.Null((await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).Cursor);
+        source.Reset();
+    }
+
+    [DbFact]
+    public async Task An_account_that_appears_while_paging_is_picked_up_before_merging()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var late = Uid("late-acc");
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        source.LateAccounts.AddRange([Account(acc), Account(late)]);
+        source.Pages.Enqueue(Page(added: [Txn(Uid("t"), late)], next: "c1"));
+
+        using (DbFixture.As("local"))
+            Assert.Equal(1, (await fx.Get<PlaidWebLink>().SyncAsync(item.Id)).Added);
+
+        await using var db = fx.Finance();
+        Assert.Equal(1, await db.Transactions.CountAsync(t => t.SubjectId == person.Id));
+        Assert.Equal(
+            "c1",
+            (await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).Cursor
+        );
         source.Reset();
     }
 

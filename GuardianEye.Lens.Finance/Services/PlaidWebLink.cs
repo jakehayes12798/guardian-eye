@@ -334,6 +334,19 @@ public sealed class PlaidWebLink(
                     ) { }
             }
 
+            // A transaction for an account we have no record of would be skipped by the merge while the cursor moved past it, losing it for
+            // good. Accounts can appear (or change id) while a run is paging, so look again once, and fail the run, cursor unmoved, if any
+            // are still unknown: the next sync gets the same transactions again.
+            if (UnknownAccounts(added, modified, accounts).Count > 0)
+            {
+                accounts = await source.GetAccountsAsync(accessToken, ct);
+                var stillUnknown = UnknownAccounts(added, modified, accounts);
+                if (stillUnknown.Count > 0)
+                    throw new InvalidOperationException(
+                        $"Plaid returned transactions for {stillUnknown.Count} account(s) it did not list. Nothing was merged and the sync will try again."
+                    );
+            }
+
             // One merge, one save: the run's transactions land together or not at all. Added, then modified, then removed is the order the
             // ingestor applies them in, which matches Plaid's (a transaction added and then changed in the same run ends up changed).
             var run = await ingestor.RunAsync(
@@ -367,6 +380,21 @@ public sealed class PlaidWebLink(
             await db.SaveChangesAsync(CancellationToken.None);
             throw;
         }
+    }
+
+    private static List<string> UnknownAccounts(
+        List<SourceTransaction> added,
+        List<SourceTransaction> modified,
+        IReadOnlyList<SourceAccount> accounts
+    )
+    {
+        var known = accounts.Select(a => a.AccountId).ToHashSet();
+        return added
+            .Concat(modified)
+            .Select(t => t.AccountId)
+            .Where(id => !known.Contains(id))
+            .Distinct()
+            .ToList();
     }
 
     /// <summary>Syncs every active item belonging to a person the caller may read (the sync_finance_item tool).</summary>
