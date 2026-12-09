@@ -12,6 +12,7 @@
   A migration failure stops the release before publishing. Inspect and repair the database before
   restarting the old service: some schemas may already have migrated.
   Stopped Lenses are not restarted here: Claude Code starts them again when you reconnect with /mcp (or restart Claude).
+  It ends by printing the product version of each published build.
   The Bills Lens has no publish script yet, so it is not covered.
 .PARAMETER SkipGateway
   Republish only the Lenses. Partial runs do not apply migrations.
@@ -121,4 +122,12 @@ if (-not $SkipGateway) {
     if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 
-Write-Host 'Done. Reconnect the Lenses in Claude Code with /mcp, then ask "what version of GuardianEye is running?".' -ForegroundColor Green
+Write-Step 'Published builds'
+foreach ($build in @(@('Pets Lens', 'pets-lens', 'GuardianEye.Lens.Pets.dll', $SkipLenses), @('Health Lens', 'health-lens', 'GuardianEye.Lens.Health.dll', $SkipLenses), @('Gateway', 'gateway', 'GuardianEye.Gateway.dll', $SkipGateway))) {
+    if ($build[3]) { continue }
+    $dll = "C:\Dev\guardianeye\$($build[1])\$($build[2])"
+    if (Test-Path $dll) { Write-Host ("  {0}: {1}" -f $build[0], (Get-Item $dll).VersionInfo.ProductVersion) }
+    else { Write-Warning "$($build[0]): $dll not found." }
+}
+
+Write-Host 'Done. Reconnect the Lenses in Claude Code with /mcp, then check the versions above match.' -ForegroundColor Green
