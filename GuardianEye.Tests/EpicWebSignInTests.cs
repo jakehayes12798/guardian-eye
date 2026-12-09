@@ -36,6 +36,29 @@ public class EpicSignInStoreTests
         );
 
     [Fact]
+    public void Connectable_systems_show_a_name_or_the_host_and_never_a_secret_id()
+    {
+        var options = new EpicWebOptions
+        {
+            Systems =
+            [
+                new EpicSystem
+                {
+                    FhirBase = " https://fhir.example.org/api/FHIR/R4/ ",
+                    Name = " Example Health ",
+                    ClientSecretId = "never-listed",
+                },
+                new EpicSystem { FhirBase = "https://other.example.net/R4" },
+            ],
+        };
+
+        var systems = options.ConnectableSystems();
+
+        Assert.Equal(("Example Health", "https://fhir.example.org/api/FHIR/R4/"), systems[0]);
+        Assert.Equal(("other.example.net", "https://other.example.net/R4"), systems[1]);
+    }
+
+    [Fact]
     public void A_state_works_once()
     {
         var store = new EpicSignInStore();

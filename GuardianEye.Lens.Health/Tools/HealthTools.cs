@@ -446,10 +446,29 @@ public class HealthTools(
         );
     }
 
+    private const string EpicNotSetUp =
+        "Connecting a health record from chat is not set up on this server: it needs GuardianEye:Epic:ClientId, TokenProjectId, an https RedirectUri and at least one entry under GuardianEye:Epic:Systems (see docs/operations.md, 'Connecting a health record from chat').";
+
+    [
+        McpServerTool(Name = "list_connectable_health_systems", ReadOnly = true),
+        Description(
+            "Use this before start_epic_connection, and to answer 'which health systems can I connect?'. It lists the Epic (MyChart) health systems this server is set up to connect, each with its name and the FHIR R4 address (fhirBase) to pass to start_epic_connection. Never guess or look up an address yourself: only a system listed here can be connected. If a system the person wants is not listed, say so; the household administrator has to add it."
+        )
+    ]
+    public string ListConnectableHealthSystems()
+    {
+        var web = epicSignIn is { IsConfigured: true }
+            ? epicSignIn
+            : throw new InvalidOperationException(EpicNotSetUp);
+        return Ser(
+            web.ConnectableSystems().Select(s => new { name = s.Name, fhirBase = s.FhirBase })
+        );
+    }
+
     [
         McpServerTool(Name = "start_epic_connection"),
         Description(
-            "Use this to connect a person's Epic (MyChart) record so it refreshes on its own. person is a name or 'me'; provider is a health system already added with add_health_provider; fhirBase is that system's Epic FHIR R4 address (it must be one the server is set up for). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in with their own MyChart login, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection."
+            "Use this to connect a person's Epic (MyChart) record so it refreshes on its own. person is a name or 'me'; provider is a health system already added with add_health_provider; fhirBase is that system's Epic FHIR R4 address, taken from list_connectable_health_systems (it must be one the server is set up for). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in with their own MyChart login, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection."
         )
     ]
     public async Task<string> StartEpicConnection(
@@ -460,9 +479,7 @@ public class HealthTools(
     {
         var web = epicSignIn is { IsConfigured: true }
             ? epicSignIn
-            : throw new InvalidOperationException(
-                "Connecting a health record from chat is not set up on this server."
-            );
+            : throw new InvalidOperationException(EpicNotSetUp);
         var started = await web.StartAsync(person, provider, fhirBase);
         return Ser(
             new

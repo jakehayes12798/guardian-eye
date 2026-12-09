@@ -152,6 +152,7 @@ public static class GatewayPolicy
         "list_health_shares",
         "get_health_access_log",
         "get_current_health_list",
+        "list_connectable_health_systems",
         "list_plaid_connections",
         "list_finance_accounts",
         "get_account_balances",
