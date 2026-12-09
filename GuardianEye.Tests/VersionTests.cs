@@ -18,10 +18,18 @@ public class VersionTests
     [Fact]
     public void The_version_tool_lists_every_component_and_the_runtime()
     {
-        var tools = new VersionTools([new("gateway", "v2026.12.08"), new("pets", "v2026.12.08-3-g1a2b3c4")]);
+        var tools = new VersionTools([
+            new("gateway", "v2026.12.08"),
+            new("pets", "v2026.12.08-3-g1a2b3c4"),
+        ]);
         using var doc = JsonDocument.Parse(tools.GetVersion());
-        var components = doc.RootElement.GetProperty("components").EnumerateArray()
-            .ToDictionary(c => c.GetProperty("component").GetString()!, c => c.GetProperty("version").GetString());
+        var components = doc
+            .RootElement.GetProperty("components")
+            .EnumerateArray()
+            .ToDictionary(
+                c => c.GetProperty("component").GetString()!,
+                c => c.GetProperty("version").GetString()
+            );
         Assert.Equal("v2026.12.08", components["gateway"]);
         Assert.Equal("v2026.12.08-3-g1a2b3c4", components["pets"]);
         Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("runtime").GetString()));

@@ -16,24 +16,47 @@ public class MemberIsolationTests(DbFixture fx)
 {
     private HealthTools Tools => fx.Get<HealthTools>();
     private HealthImporter Importer => fx.Get<HealthImporter>();
+
     private static string Uid(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..10];
 
     /// <summary>An owner with one standard Observation and one standard medication list entry already imported.</summary>
-    private async Task<((Guid Id, string Login, string Name) Owner, Provider Provider, Guid ObservationId)> OwnerWithRecords()
+    private async Task<(
+        (Guid Id, string Login, string Name) Owner,
+        Provider Provider,
+        Guid ObservationId
+    )> OwnerWithRecords()
     {
         var owner = fx.NewPerson();
         await using var db = fx.Health();
-        var provider = new Provider { HouseholdId = fx.HouseholdId, Name = Uid("Provider"), DefaultSensitivity = Sensitivity.Standard };
+        var provider = new Provider
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = Uid("Provider"),
+            DefaultSensitivity = Sensitivity.Standard,
+        };
         db.Providers.Add(provider);
         await db.SaveChangesAsync();
 
         var fhirId = Uid("obs");
-        var obs = $"{{\"resourceType\":\"Observation\",\"id\":\"{fhirId}\",\"status\":\"final\",\"code\":{{\"coding\":[{{\"system\":\"http://loinc.org\",\"code\":\"8480-6\",\"display\":\"Systolic blood pressure\"}}]}},\"valueQuantity\":{{\"value\":120,\"unit\":\"mmHg\"}}}}";
-        var bundle = $"{{\"resourceType\":\"Bundle\",\"type\":\"collection\",\"entry\":[{{\"resource\":{obs}}}]}}";
+        var obs =
+            $"{{\"resourceType\":\"Observation\",\"id\":\"{fhirId}\",\"status\":\"final\",\"code\":{{\"coding\":[{{\"system\":\"http://loinc.org\",\"code\":\"8480-6\",\"display\":\"Systolic blood pressure\"}}]}},\"valueQuantity\":{{\"value\":120,\"unit\":\"mmHg\"}}}}";
+        var bundle =
+            $"{{\"resourceType\":\"Bundle\",\"type\":\"collection\",\"entry\":[{{\"resource\":{obs}}}]}}";
         File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", fhirId + ".json"), bundle);
-        await Importer.ImportAsync(fx.HouseholdId, owner.Id, provider, "standard", fhirId + ".json", null);
+        await Importer.ImportAsync(
+            fx.HouseholdId,
+            owner.Id,
+            provider,
+            "standard",
+            fhirId + ".json",
+            null
+        );
 
-        var id = (await db.Resources.AsNoTracking().FirstAsync(r => r.SubjectId == owner.Id && r.FhirId == fhirId)).Id;
+        var id = (
+            await db
+                .Resources.AsNoTracking()
+                .FirstAsync(r => r.SubjectId == owner.Id && r.FhirId == fhirId)
+        ).Id;
         return (owner, provider, id);
     }
 
@@ -45,16 +68,28 @@ public class MemberIsolationTests(DbFixture fx)
 
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.SearchHealthRecords(owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.GetCurrentHealthList("medications", owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.ListHealthDocuments(owner.Name));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.SearchHealthRecords(owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.GetCurrentHealthList("medications", owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.ListHealthDocuments(owner.Name)
+            );
             // Even a standard record cannot be fetched by id without a grant, and the refusal does not say whether it exists.
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Tools.GetHealthRecord(observationId.ToString()));
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Tools.GetHealthRecord(observationId.ToString())
+            );
             Assert.Equal("No such record that you may see.", refused.Message);
         }
 
         await using var core = fx.Core();
-        Assert.True(await core.AccessLog.CountAsync(l => l.CallerPersonId == stranger.Id && l.Outcome == "denied") >= 4);
+        Assert.True(
+            await core.AccessLog.CountAsync(l =>
+                l.CallerPersonId == stranger.Id && l.Outcome == "denied"
+            ) >= 4
+        );
     }
 
     [DbFact]
@@ -81,18 +116,26 @@ public class MemberIsolationTests(DbFixture fx)
     public async Task A_member_cannot_write_to_another_persons_record_or_share_it_on_their_behalf()
     {
         var (owner, provider, _) = await OwnerWithRecords();
-        var stranger = fx.NewPerson(); var accomplice = fx.NewPerson();
+        var stranger = fx.NewPerson();
+        var accomplice = fx.NewPerson();
         var file = Uid("upload") + ".json";
-        File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", file), "{\"resourceType\":\"Bundle\",\"type\":\"collection\",\"entry\":[]}");
+        File.WriteAllText(
+            Path.Combine(fx.DocumentRoot, "Pending", file),
+            "{\"resourceType\":\"Bundle\",\"type\":\"collection\",\"entry\":[]}"
+        );
 
         await using var db = fx.Health();
         var runsBefore = await db.IngestRuns.CountAsync(r => r.SubjectId == owner.Id);
 
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.ImportHealthFile(file, provider.Name, owner.Name));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.ImportHealthFile(file, provider.Name, owner.Name)
+            );
             // Sharing someone else's records with a third person is refused, and no grant is created.
-            await Assert.ThrowsAnyAsync<Exception>(() => Tools.ShareHealthData(accomplice.Name, owner.Name));
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                Tools.ShareHealthData(accomplice.Name, owner.Name)
+            );
         }
 
         await using var core = fx.Core();
@@ -104,17 +147,23 @@ public class MemberIsolationTests(DbFixture fx)
     public async Task A_grant_is_one_way_and_a_third_member_cannot_revoke_it_or_see_it()
     {
         var (owner, _, _) = await OwnerWithRecords();
-        var friend = fx.NewPerson(); var stranger = fx.NewPerson();
+        var friend = fx.NewPerson();
+        var stranger = fx.NewPerson();
 
         string shareId;
         using (DbFixture.As(owner.Login))
-            shareId = JsonDocument.Parse(await Tools.ShareHealthData(friend.Name)).RootElement.GetProperty("shareId").GetString()!;
+            shareId = JsonDocument
+                .Parse(await Tools.ShareHealthData(friend.Name))
+                .RootElement.GetProperty("shareId")
+                .GetString()!;
 
         using (DbFixture.As(friend.Login))
         {
             Assert.Contains("Systolic", await Tools.SearchHealthRecords(owner.Name));
             // Being shared with is one way: the friend still cannot read a third member, who shared nothing.
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.GetCurrentHealthList("medications", stranger.Name));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.GetCurrentHealthList("medications", stranger.Name)
+            );
         }
 
         using (DbFixture.As(stranger.Login))
@@ -138,7 +187,9 @@ public class MemberIsolationTests(DbFixture fx)
             Assert.False(people.RootElement.GetProperty("linkedToPerson").GetBoolean());
             Assert.Equal(0, people.RootElement.GetProperty("people").GetArrayLength());
             await Assert.ThrowsAnyAsync<Exception>(() => Tools.SearchHealthRecords(owner.Name));
-            await Assert.ThrowsAnyAsync<Exception>(() => Tools.GetHealthRecord(observationId.ToString()));
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                Tools.GetHealthRecord(observationId.ToString())
+            );
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.ListHealthShares());
         }
     }

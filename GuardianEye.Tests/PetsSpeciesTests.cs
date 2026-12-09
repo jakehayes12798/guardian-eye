@@ -18,11 +18,36 @@ public class PetsSpeciesTests(DbFixture fx)
     {
         var tools = fx.Get<PetsTools>();
         using var _ = DbFixture.As("https://test.example/|test|pets-" + Tag());
-        await tools.AddPet(name, species, breed: breed, sex: "Female", reproductiveStatus: "Neutered", birthDate: "2020-03-01", birthDateApproximate: true);
-        await tools.RecordVisit(name, "2026-01-10", clinic: "Test Clinic", reason: "Annual exam", summary: "Healthy.");
+        await tools.AddPet(
+            name,
+            species,
+            breed: breed,
+            sex: "Female",
+            reproductiveStatus: "Neutered",
+            birthDate: "2020-03-01",
+            birthDateApproximate: true
+        );
+        await tools.RecordVisit(
+            name,
+            "2026-01-10",
+            clinic: "Test Clinic",
+            reason: "Annual exam",
+            summary: "Healthy."
+        );
         await tools.RecordVaccination(name, "Rabies", "2026-01-10", nextDueOn: "2027-01-10");
-        await tools.RecordMedication(name, "Test medication", dose: "5 mg", frequency: "Daily", startedOn: "2026-01-10");
-        await tools.RecordCondition(name, "Test condition", status: "Chronic", onsetOn: "2025-06-01");
+        await tools.RecordMedication(
+            name,
+            "Test medication",
+            dose: "5 mg",
+            frequency: "Daily",
+            startedOn: "2026-01-10"
+        );
+        await tools.RecordCondition(
+            name,
+            "Test condition",
+            status: "Chronic",
+            onsetOn: "2025-06-01"
+        );
         await tools.RecordMeasurement(name, "Weight", 12.5m, "2026-01-10", unit: "kg");
         return JsonDocument.Parse(await tools.GetPetRecord(name)).RootElement.Clone();
     }
@@ -35,12 +60,27 @@ public class PetsSpeciesTests(DbFixture fx)
 
         Assert.Equal("Dog", dog.GetProperty("profile").GetProperty("Species").GetString());
         Assert.Equal("Beagle", dog.GetProperty("profile").GetProperty("Breed").GetString());
-        foreach (var section in new[] { "visits", "vaccinations", "medications", "conditions", "latestMeasurements" })
+        foreach (
+            var section in new[]
+            {
+                "visits",
+                "vaccinations",
+                "medications",
+                "conditions",
+                "latestMeasurements",
+            }
+        )
         {
             Assert.Equal(1, dog.GetProperty(section).GetArrayLength());
-            Assert.Equal(cat.GetProperty(section).GetArrayLength(), dog.GetProperty(section).GetArrayLength());
+            Assert.Equal(
+                cat.GetProperty(section).GetArrayLength(),
+                dog.GetProperty(section).GetArrayLength()
+            );
         }
-        Assert.Equal("Rabies", dog.GetProperty("vaccinations")[0].GetProperty("Vaccine").GetString());
+        Assert.Equal(
+            "Rabies",
+            dog.GetProperty("vaccinations")[0].GetProperty("Vaccine").GetString()
+        );
     }
 
     [DbFact]
@@ -49,14 +89,18 @@ public class PetsSpeciesTests(DbFixture fx)
         var name = "Rabbit-" + Tag();
         var record = await RecordFor("Rabbit", name, null);
         Assert.Equal("Rabbit", record.GetProperty("profile").GetProperty("Species").GetString());
-        Assert.Equal(JsonValueKind.Null, record.GetProperty("profile").GetProperty("SpeciesCode").ValueKind);
+        Assert.Equal(
+            JsonValueKind.Null,
+            record.GetProperty("profile").GetProperty("SpeciesCode").ValueKind
+        );
     }
 
     [DbFact]
     public async Task The_database_schema_needs_no_change_for_a_new_species()
     {
         // Species is a plain string column, so a new species is data. Migrations are also in step with the model.
-        await using var db = await fx.Get<IDbContextFactory<PetsDbContext>>().CreateDbContextAsync();
+        await using var db = await fx.Get<IDbContextFactory<PetsDbContext>>()
+            .CreateDbContextAsync();
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }

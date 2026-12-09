@@ -14,9 +14,11 @@ public static class SerilogSetup
     /// sign-in state. Those lines are dropped from every sink; the sign-in's own outcome is logged by the handler.
     /// </summary>
     public static bool CarriesSignInSecrets(LogEvent logEvent) =>
-        logEvent.Properties.TryGetValue("Path", out var path) && path is ScalarValue { Value: string p }
+        logEvent.Properties.TryGetValue("Path", out var path)
+        && path is ScalarValue { Value: string p }
         && p.StartsWith("/epic/callback", StringComparison.OrdinalIgnoreCase)
-        && logEvent.Properties.TryGetValue("QueryString", out var query) && query is ScalarValue { Value: string { Length: > 0 } };
+        && logEvent.Properties.TryGetValue("QueryString", out var query)
+        && query is ScalarValue { Value: string { Length: > 0 } };
 
     /// <summary>
     /// Builds and installs <see cref="Log.Logger">Log.Logger</see>.
@@ -26,23 +28,32 @@ public static class SerilogSetup
     /// <param name="path">The log file path.</param>
     /// <param name="serverUrl">The Seq server URL. If you don't have Seq installed, get it from
     /// https://datalust.co/download.</param>
-    public static void Configure(bool includeConsoleSink, string path, string serverUrl = "http://localhost:5341")
+    public static void Configure(
+        bool includeConsoleSink,
+        string path,
+        string serverUrl = "http://localhost:5341"
+    )
     {
-        string outputTemplate = @"[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
+        string outputTemplate =
+            @"[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
 
         var loggerConfiguration = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .Enrich.FromLogContext()
             .Filter.ByExcluding(CarriesSignInSecrets)
-            .WriteTo.File(formatter: new Serilog.Formatting.Compact.RenderedCompactJsonFormatter(),
-                          path,
-                          rollingInterval: RollingInterval.Day)
+            .WriteTo.File(
+                formatter: new Serilog.Formatting.Compact.RenderedCompactJsonFormatter(),
+                path,
+                rollingInterval: RollingInterval.Day
+            )
             .WriteTo.Seq(serverUrl);
 
         if (includeConsoleSink)
         {
-            loggerConfiguration = loggerConfiguration.WriteTo.Console(outputTemplate: outputTemplate,
-                             theme: Serilog.Sinks.SystemConsole.Themes.AnsiConsoleTheme.Code);
+            loggerConfiguration = loggerConfiguration.WriteTo.Console(
+                outputTemplate: outputTemplate,
+                theme: Serilog.Sinks.SystemConsole.Themes.AnsiConsoleTheme.Code
+            );
         }
 
         Log.Logger = loggerConfiguration.CreateLogger();

@@ -1,6 +1,6 @@
-using Microsoft.Extensions.Configuration;
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 
 namespace GuardianEye.Core.Configuration;
 
@@ -14,10 +14,12 @@ public record SecretMapping(string SecretId, string ConfigKey);
 /// <summary>
 /// Supplies configuration values by reading secrets out of Bitwarden Secrets Manager via the <c>bws</c> CLI.
 /// </summary>
-public class SecretsManagerConfigurationSource(IReadOnlyList<SecretMapping> secrets) : IConfigurationSource
+public class SecretsManagerConfigurationSource(IReadOnlyList<SecretMapping> secrets)
+    : IConfigurationSource
 {
     /// <inheritdoc/>
-    public IConfigurationProvider Build(IConfigurationBuilder builder) => new SecretsManagerConfigurationProvider(secrets);
+    public IConfigurationProvider Build(IConfigurationBuilder builder) =>
+        new SecretsManagerConfigurationProvider(secrets);
 }
 
 /// <remarks>Requires the <c>BWS_ACCESS_TOKEN</c> environment variable to already hold a valid Secrets Manager
@@ -25,7 +27,8 @@ public class SecretsManagerConfigurationSource(IReadOnlyList<SecretMapping> secr
 /// prompts for or handles that token itself. Any secret this provider can't read (CLI missing, token invalid,
 /// secret not found) is simply left unset, so another configuration source added earlier, such as User Secrets,
 /// can still supply a fallback value.</remarks>
-public class SecretsManagerConfigurationProvider(IReadOnlyList<SecretMapping> secrets) : ConfigurationProvider
+public class SecretsManagerConfigurationProvider(IReadOnlyList<SecretMapping> secrets)
+    : ConfigurationProvider
 {
     /// <inheritdoc/>
     public override void Load()
@@ -95,6 +98,8 @@ public static class SecretsManagerConfigurationExtensions
     /// <summary>
     /// Adds a configuration source that reads secrets from Bitwarden Secrets Manager.
     /// </summary>
-    public static IConfigurationBuilder AddSecretsManager(this IConfigurationBuilder builder, IReadOnlyList<SecretMapping> secrets) =>
-        builder.Add(new SecretsManagerConfigurationSource(secrets));
+    public static IConfigurationBuilder AddSecretsManager(
+        this IConfigurationBuilder builder,
+        IReadOnlyList<SecretMapping> secrets
+    ) => builder.Add(new SecretsManagerConfigurationSource(secrets));
 }

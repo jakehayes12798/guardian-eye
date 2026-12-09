@@ -22,9 +22,20 @@ public class BrandAssetsTests
     public void Embedded_files_are_real_images()
     {
         var png = new byte[] { 0x89, 0x50, 0x4E, 0x47 };
-        foreach (var name in new[] { "icon-256.png", "icon-256-light.png", "icon-512.png", "apple-touch-icon.png" })
+        foreach (
+            var name in new[]
+            {
+                "icon-256.png",
+                "icon-256-light.png",
+                "icon-512.png",
+                "apple-touch-icon.png",
+            }
+        )
             Assert.Equal(png, BrandAssets.Bytes(name).Take(4));
         Assert.Equal(new byte[] { 0, 0, 1, 0 }, BrandAssets.Bytes("favicon.ico").Take(4));
-        Assert.StartsWith("<svg", System.Text.Encoding.UTF8.GetString(BrandAssets.Bytes("icon.svg")));
+        Assert.StartsWith(
+            "<svg",
+            System.Text.Encoding.UTF8.GetString(BrandAssets.Bytes("icon.svg"))
+        );
     }
 }

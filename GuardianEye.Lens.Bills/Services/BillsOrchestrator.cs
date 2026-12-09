@@ -12,12 +12,20 @@ namespace GuardianEye.Lens.Bills.Services;
 public class BillsOrchestrator(
     IEnumerable<IBillSource> sources,
     ILogger<BillsOrchestrator> logger,
-    IConfiguration configuration)
+    IConfiguration configuration
+)
 {
     private readonly IEnumerable<IBillSource> _sources = sources;
     private readonly ILogger<BillsOrchestrator> _logger = logger;
-    private readonly bool _headless = configuration.GetValue("GuardianEye:Lens:Bills:Headless", true);
-    private readonly int _maxConcurrency = Math.Clamp(configuration.GetValue("GuardianEye:Lens:Bills:MaxConcurrency", 2), 1, 8);
+    private readonly bool _headless = configuration.GetValue(
+        "GuardianEye:Lens:Bills:Headless",
+        true
+    );
+    private readonly int _maxConcurrency = Math.Clamp(
+        configuration.GetValue("GuardianEye:Lens:Bills:MaxConcurrency", 2),
+        1,
+        8
+    );
 
     /// <summary>
     /// Runs every configured bill source concurrently and returns their results.
@@ -25,7 +33,9 @@ public class BillsOrchestrator(
     public async Task<List<BillReport>> RunAllAsync()
     {
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = _headless });
+        await using var browser = await playwright.Chromium.LaunchAsync(
+            new() { Headless = _headless }
+        );
         using var semaphore = new SemaphoreSlim(_maxConcurrency);
 
         var tasks = _sources.Select(async source =>
@@ -50,7 +60,7 @@ public class BillsOrchestrator(
                 {
                     Name = source.GetType().Name,
                     Success = false,
-                    Message = ex.Message
+                    Message = ex.Message,
                 };
             }
             finally

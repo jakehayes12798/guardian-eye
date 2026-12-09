@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using GuardianEye.Core.Configuration;
 using GuardianEye.Core.Logging;
 using GuardianEye.Lens.Bills.Interfaces;
@@ -8,8 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Serilog;
-using System;
-using System.Reflection;
 
 namespace GuardianEye.Lens.Bills;
 
@@ -46,7 +46,13 @@ internal static class Program
             Log.Information("--- RESULTS ---");
             foreach (var bill in results)
             {
-                Log.Information("Fetched bill {Name} due {DueDate:d} for {AmountDue:c}: {@Bill}", bill.Name, bill.DueDate, bill.AmountDue, bill);
+                Log.Information(
+                    "Fetched bill {Name} due {DueDate:d} for {AmountDue:c}: {@Bill}",
+                    bill.Name,
+                    bill.DueDate,
+                    bill.AmountDue,
+                    bill
+                );
             }
         }
         finally
@@ -58,25 +64,20 @@ internal static class Program
     private static ServiceProvider BuildServiceProvider()
     {
         var serviceProvider = new ServiceCollection()
-
             // --== CONFIG ==-- //
             .AddSingleton(BuildConfiguration())
-
             // --== LOGGING ==-- //
             .AddLogging(builder =>
             {
                 builder.ClearProviders();
                 builder.AddSerilog();
             })
-
             // --== ORCHESTRATOR ==-- //
             .AddSingleton<BillsOrchestrator>()
-
             // --== SOURCES ==-- //
             .AddSingleton<IBillSource, FirstEnergyBillSource>()
             .AddSingleton<IBillSource, ExampleBillSource>()
             .AddSingleton<IBillSource, FamilyMobileBillSource>()
-
             // --== FINALIZE ==-- //
             .BuildServiceProvider();
 
@@ -91,26 +92,23 @@ internal static class Program
         SerilogSetup.Configure(includeConsoleSink: false, path: LogPath);
 
         var builder = Host.CreateApplicationBuilder();
-        builder.Configuration
-            .AddUserSecrets(Assembly.GetExecutingAssembly())
+        builder
+            .Configuration.AddUserSecrets(Assembly.GetExecutingAssembly())
             .AddSecretsManager(LoadSecretMappings());
 
         builder.Logging.ClearProviders();
         builder.Logging.AddSerilog();
 
-        builder.Services
+        builder
+            .Services
             // --== ORCHESTRATOR ==-- //
             .AddSingleton<BillsOrchestrator>()
-
             // --== SOURCES ==-- //
             .AddSingleton<IBillSource, FirstEnergyBillSource>()
             .AddSingleton<IBillSource, ExampleBillSource>()
             .AddSingleton<IBillSource, FamilyMobileBillSource>();
 
-        builder.Services
-            .AddMcpServer()
-            .WithStdioServerTransport()
-            .WithToolsFromAssembly();
+        builder.Services.AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly();
 
         try
         {
@@ -136,7 +134,8 @@ internal static class Program
             .AddUserSecrets(Assembly.GetExecutingAssembly())
             .AddEnvironmentVariables()
             .Build();
-        return ids.GetSection("GuardianEye:Lens:Bills:SecretIds").GetChildren()
+        return ids.GetSection("GuardianEye:Lens:Bills:SecretIds")
+            .GetChildren()
             .Where(c => !string.IsNullOrWhiteSpace(c.Value))
             .Select(c => new SecretMapping(c.Value!, c.Key.Replace(".", ":")))
             .ToArray();

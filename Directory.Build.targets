@@ -5,9 +5,19 @@
     uncommitted changes). With no tag it is just the short SHA; with no git at all the SDK default (1.0.0) stays.
     Pass -p:InformationalVersion=... to override (for example in a release pipeline).
   -->
-  <Target Name="StampGitVersion" BeforeTargets="GetAssemblyVersion" Condition="'$(InformationalVersion)' == ''">
-    <Exec Command="git describe --tags --always --dirty --match v*" ConsoleToMSBuild="true" StandardOutputImportance="low"
-          StandardErrorImportance="low" IgnoreExitCode="true" WorkingDirectory="$(MSBuildProjectDirectory)">
+  <Target
+    Name="StampGitVersion"
+    BeforeTargets="GetAssemblyVersion"
+    Condition="'$(InformationalVersion)' == ''"
+  >
+    <Exec
+      Command="git describe --tags --always --dirty --match v*"
+      ConsoleToMSBuild="true"
+      StandardOutputImportance="low"
+      StandardErrorImportance="low"
+      IgnoreExitCode="true"
+      WorkingDirectory="$(MSBuildProjectDirectory)"
+    >
       <Output TaskParameter="ConsoleOutput" PropertyName="GitDescribeOutput" />
       <Output TaskParameter="ExitCode" PropertyName="GitDescribeExitCode" />
     </Exec>

@@ -27,6 +27,17 @@ The database tests run against a scratch database named by the `GUARDIANEYE_TEST
 connection string). `scripts\create-test-database.ps1 -Run` creates one and runs the tests; without the variable, those
 tests are skipped. CI runs the same tests against a PostgreSQL service on every pull request.
 
+## Formatting
+
+Restore the pinned CSharpier tool, then format before opening a pull request:
+
+```powershell
+dotnet tool restore
+dotnet csharpier format .
+```
+
+CI runs `dotnet csharpier check .` and fails if any supported file needs formatting.
+
 ## Pull requests
 
 - Branch from `main`; keep a PR to one logical change.

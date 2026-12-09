@@ -1,6 +1,6 @@
+using GuardianEye.Core.Configuration;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Services;
-using GuardianEye.Core.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,14 +10,25 @@ namespace GuardianEye.Lens.Health;
 public static class HealthServiceCollectionExtensions
 {
     /// <summary>Registers the database contexts, access service and importer the Health tools need.</summary>
-    public static IServiceCollection AddHealthLens(this IServiceCollection services, string connectionString, string documentRoot)
+    public static IServiceCollection AddHealthLens(
+        this IServiceCollection services,
+        string connectionString,
+        string documentRoot
+    )
     {
         if (!services.Any(d => d.ServiceType == typeof(IDbContextFactory<CoreDbContext>)))
-            services.AddDbContextFactory<CoreDbContext>(o => o.UseGuardianEyePostgres(connectionString, CoreModel.Schema));
-        services.AddDbContextFactory<HealthDbContext>(o => o.UseGuardianEyePostgres(connectionString, HealthDbContext.Schema));
+            services.AddDbContextFactory<CoreDbContext>(o =>
+                o.UseGuardianEyePostgres(connectionString, CoreModel.Schema)
+            );
+        services.AddDbContextFactory<HealthDbContext>(o =>
+            o.UseGuardianEyePostgres(connectionString, HealthDbContext.Schema)
+        );
         services.AddSingleton<AccessService>();
         services.AddSingleton<ProviderDirectory>();
-        services.AddSingleton(sp => new HealthImporter(sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(), documentRoot));
+        services.AddSingleton(sp => new HealthImporter(
+            sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
+            documentRoot
+        ));
         return services;
     }
 
@@ -25,20 +36,42 @@ public static class HealthServiceCollectionExtensions
     /// Registers connecting an Epic record from chat (ADR-0019). Only the gateway calls this: it serves the /epic/callback route the
     /// sign-in returns to, so a process without that route must not offer the tool. Needs <c>bws</c> and <c>BWS_ACCESS_TOKEN</c>.
     /// </summary>
-    public static IServiceCollection AddEpicWebSignIn(this IServiceCollection services, IConfiguration config, string documentRoot)
+    public static IServiceCollection AddEpicWebSignIn(
+        this IServiceCollection services,
+        IConfiguration config,
+        string documentRoot
+    )
     {
         // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.
-        if (config["GuardianEye:Epic:BwsAccessToken"] is { Length: > 0 } token && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN")))
+        if (
+            config["GuardianEye:Epic:BwsAccessToken"] is { Length: > 0 } token
+            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN"))
+        )
             Environment.SetEnvironmentVariable("BWS_ACCESS_TOKEN", token);
         var options = EpicWebOptions.From(config);
         services.AddSingleton(options);
         services.AddSingleton<EpicSignInStore>();
         services.AddSingleton<EpicSyncGate>();
-        services.AddSingleton(sp => new EpicConnector(sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(), sp.GetRequiredService<HealthImporter>(), documentRoot,
-            new BwsRefreshTokenStore(options.TokenProjectId ?? "")));
-        services.AddSingleton(sp => new EpicWebSignIn(options, sp.GetRequiredService<EpicSignInStore>(), sp.GetRequiredService<AccessService>(),
-            sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(), sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(), sp.GetRequiredService<EpicConnector>(),
-            new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) }, VaultSecrets.ReadAsync, sp.GetRequiredService<EpicSyncGate>()));
+        services.AddSingleton(sp => new EpicConnector(
+            sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
+            sp.GetRequiredService<HealthImporter>(),
+            documentRoot,
+            new BwsRefreshTokenStore(options.TokenProjectId ?? "")
+        ));
+        services.AddSingleton(sp => new EpicWebSignIn(
+            options,
+            sp.GetRequiredService<EpicSignInStore>(),
+            sp.GetRequiredService<AccessService>(),
+            sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
+            sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
+            sp.GetRequiredService<EpicConnector>(),
+            new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(60),
+            },
+            VaultSecrets.ReadAsync,
+            sp.GetRequiredService<EpicSyncGate>()
+        ));
         return services;
     }
 }

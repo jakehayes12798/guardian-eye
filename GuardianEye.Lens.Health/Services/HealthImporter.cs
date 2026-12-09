@@ -10,7 +10,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Lens.Health.Services;
 
-public sealed record ImportResult(Guid DocumentId, bool DocumentAlreadyImported, Guid IngestRunId, int Added, int Updated, int Skipped, int Unsupported, IReadOnlyList<string> Warnings);
+public sealed record ImportResult(
+    Guid DocumentId,
+    bool DocumentAlreadyImported,
+    Guid IngestRunId,
+    int Added,
+    int Updated,
+    int Skipped,
+    int Unsupported,
+    IReadOnlyList<string> Warnings
+);
 
 /// <summary>
 /// Imports a file from the Pending folder (ADR-0018). A FHIR R4 Bundle is parsed into versioned resources;
@@ -21,17 +30,36 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 {
     public const string MapperVersion = "fhir-bundle-1+ccda-1";
 
-    private static readonly Dictionary<string, string> AllowedTypes = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string> AllowedTypes = new(
+        StringComparer.OrdinalIgnoreCase
+    )
     {
-        [".json"] = "application/json", [".xml"] = "application/xml", [".pdf"] = "application/pdf",
-        [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".txt"] = "text/plain",
+        [".json"] = "application/json",
+        [".xml"] = "application/xml",
+        [".pdf"] = "application/pdf",
+        [".png"] = "image/png",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".txt"] = "text/plain",
     };
 
     private static readonly HashSet<string> SupportedTypes =
     [
-        "Observation", "DiagnosticReport", "Condition", "AllergyIntolerance", "MedicationRequest", "MedicationStatement",
-        "MedicationAdministration", "Encounter", "Procedure", "Immunization", "DocumentReference",
-        "Appointment", "Coverage", "ExplanationOfBenefit", "List",
+        "Observation",
+        "DiagnosticReport",
+        "Condition",
+        "AllergyIntolerance",
+        "MedicationRequest",
+        "MedicationStatement",
+        "MedicationAdministration",
+        "Encounter",
+        "Procedure",
+        "Immunization",
+        "DocumentReference",
+        "Appointment",
+        "Coverage",
+        "ExplanationOfBenefit",
+        "List",
     ];
 
     /// <summary>
@@ -42,16 +70,32 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
     {
         var actor = AuditContext.Current;
         await using var db = await dbFactory.CreateDbContextAsync();
-        var rows = await db.Resources.Where(r => FhirFields.MedicationTypes.Contains(r.ResourceType) && r.Sensitivity == Sensitivity.Standard).ToListAsync();
+        var rows = await db
+            .Resources.Where(r =>
+                FhirFields.MedicationTypes.Contains(r.ResourceType)
+                && r.Sensitivity == Sensitivity.Standard
+            )
+            .ToListAsync();
         var changed = 0;
-        foreach (var r in rows.Where(r => FhirFields.LooksSensitiveMedication(r.ResourceType, r.Display)))
+        foreach (
+            var r in rows.Where(r => FhirFields.LooksSensitiveMedication(r.ResourceType, r.Display))
+        )
         {
             r.Sensitivity = Sensitivity.Sensitive;
-            db.ChangeLog.Add(new HealthChangeLogEntry
-            {
-                Action = "reflag", Kind = "resource", RecordId = r.Id, SubjectId = r.SubjectId,
-                Before = JsonSerializer.Serialize(new { sensitivity = Sensitivity.Standard }), After = JsonSerializer.Serialize(new { sensitivity = Sensitivity.Sensitive }), Actor = actor.Actor, Origin = actor.Origin, RequestId = actor.RequestId,
-            });
+            db.ChangeLog.Add(
+                new HealthChangeLogEntry
+                {
+                    Action = "reflag",
+                    Kind = "resource",
+                    RecordId = r.Id,
+                    SubjectId = r.SubjectId,
+                    Before = JsonSerializer.Serialize(new { sensitivity = Sensitivity.Standard }),
+                    After = JsonSerializer.Serialize(new { sensitivity = Sensitivity.Sensitive }),
+                    Actor = actor.Actor,
+                    Origin = actor.Origin,
+                    RequestId = actor.RequestId,
+                }
+            );
             changed++;
         }
         await db.SaveChangesAsync();
@@ -66,36 +110,78 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
     public async Task<(int Documents, int Added, int Updated)> ReimportStoredXmlAsync()
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var docs = await db.SourceDocuments.AsNoTracking().Where(d => d.Domain == "health" && d.ContentType == "application/xml" && d.SubjectId != null).ToListAsync();
-        int n = 0, added = 0, updated = 0;
+        var docs = await db
+            .SourceDocuments.AsNoTracking()
+            .Where(d =>
+                d.Domain == "health" && d.ContentType == "application/xml" && d.SubjectId != null
+            )
+            .ToListAsync();
+        int n = 0,
+            added = 0,
+            updated = 0;
         foreach (var d in docs)
         {
-            var run = await db.IngestRuns.AsNoTracking().Where(r => r.SourceDocumentId == d.Id && r.ProviderId != null).OrderByDescending(r => r.StartedAt).FirstOrDefaultAsync();
-            var provider = run?.ProviderId is { } pid ? await db.Providers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid) : null;
-            if (provider is null) continue;
-            var stored = Path.Combine(root, d.StoragePath.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(stored)) continue;
+            var run = await db
+                .IngestRuns.AsNoTracking()
+                .Where(r => r.SourceDocumentId == d.Id && r.ProviderId != null)
+                .OrderByDescending(r => r.StartedAt)
+                .FirstOrDefaultAsync();
+            var provider = run?.ProviderId is { } pid
+                ? await db.Providers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid)
+                : null;
+            if (provider is null)
+                continue;
+            var stored = Path.Combine(
+                root,
+                d.StoragePath.Replace('/', Path.DirectorySeparatorChar)
+            );
+            if (!File.Exists(stored))
+                continue;
             var name = "reimport-" + d.Id.ToString("N")[..12] + ".xml";
             File.Copy(stored, Path.Combine(root, "Pending", name), overwrite: true);
-            var result = await ImportAsync(d.HouseholdId, d.SubjectId!.Value, provider, Sensitivity.Standard, name, null);
-            n++; added += result.Added; updated += result.Updated;
+            var result = await ImportAsync(
+                d.HouseholdId,
+                d.SubjectId!.Value,
+                provider,
+                Sensitivity.Standard,
+                name,
+                null
+            );
+            n++;
+            added += result.Added;
+            updated += result.Updated;
         }
         return (n, added, updated);
     }
 
-    private async Task MarkRunFailedAsync(Guid runId, int added, int updated, int skipped, int unsupported, List<string> warnings, Exception ex)
+    private async Task MarkRunFailedAsync(
+        Guid runId,
+        int added,
+        int updated,
+        int skipped,
+        int unsupported,
+        List<string> warnings,
+        Exception ex
+    )
     {
         try
         {
             // Only the exception type is recorded: its message can carry record content.
-            var warningsJson = JsonSerializer.Serialize(warnings.Append("Import stopped: " + ex.GetType().Name));
+            var warningsJson = JsonSerializer.Serialize(
+                warnings.Append("Import stopped: " + ex.GetType().Name)
+            );
             await using var db = await dbFactory.CreateDbContextAsync();
-            await db.IngestRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(u => u
-                .SetProperty(r => r.Outcome, "failed")
-                .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow)
-                .SetProperty(r => r.Added, added).SetProperty(r => r.Updated, updated)
-                .SetProperty(r => r.Skipped, skipped).SetProperty(r => r.Unsupported, unsupported)
-                .SetProperty(r => r.Warnings, warningsJson));
+            await db
+                .IngestRuns.Where(r => r.Id == runId)
+                .ExecuteUpdateAsync(u =>
+                    u.SetProperty(r => r.Outcome, "failed")
+                        .SetProperty(r => r.FinishedAt, DateTimeOffset.UtcNow)
+                        .SetProperty(r => r.Added, added)
+                        .SetProperty(r => r.Updated, updated)
+                        .SetProperty(r => r.Skipped, skipped)
+                        .SetProperty(r => r.Unsupported, unsupported)
+                        .SetProperty(r => r.Warnings, warningsJson)
+                );
         }
         catch (Exception)
         {
@@ -103,7 +189,14 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         }
     }
 
-    public async Task<ImportResult> ImportAsync(Guid householdId, Guid subjectId, Provider provider, string requestedSensitivity, string fileName, string? notes)
+    public async Task<ImportResult> ImportAsync(
+        Guid householdId,
+        Guid subjectId,
+        Provider provider,
+        string requestedSensitivity,
+        string fileName,
+        string? notes
+    )
     {
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
         var baseSensitivity = Sensitivity.Max(provider.DefaultSensitivity, requestedSensitivity);
@@ -113,10 +206,14 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         await using var db = await dbFactory.CreateDbContextAsync();
 
         // --== Source document (deduplicated per household; never shared across people) ==-- //
-        var doc = await db.SourceDocuments.FirstOrDefaultAsync(d => d.HouseholdId == householdId && d.Sha256 == file.Sha256);
+        var doc = await db.SourceDocuments.FirstOrDefaultAsync(d =>
+            d.HouseholdId == householdId && d.Sha256 == file.Sha256
+        );
         var alreadyImported = doc is not null;
         if (doc is not null && doc.SubjectId != subjectId)
-            throw new InvalidOperationException("This exact file was already imported for a different person. It was not imported again.");
+            throw new InvalidOperationException(
+                "This exact file was already imported for a different person. It was not imported again."
+            );
         if (doc is null)
         {
             var relative = Path.Combine("health", file.Sha256[..2], file.Sha256 + file.Extension);
@@ -125,34 +222,74 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             await File.WriteAllBytesAsync(destination, file.Bytes);
             doc = new SourceDocument
             {
-                HouseholdId = householdId, SubjectId = subjectId, Domain = AccessService.Domain, FileName = file.FileName,
-                ContentType = file.ContentType, Sha256 = file.Sha256, SizeBytes = file.Bytes.LongLength,
-                StoragePath = relative.Replace('\\', '/'), Notes = notes,
+                HouseholdId = householdId,
+                SubjectId = subjectId,
+                Domain = AccessService.Domain,
+                FileName = file.FileName,
+                ContentType = file.ContentType,
+                Sha256 = file.Sha256,
+                SizeBytes = file.Bytes.LongLength,
+                StoragePath = relative.Replace('\\', '/'),
+                Notes = notes,
             };
             db.SourceDocuments.Add(doc);
         }
 
         var run = new IngestRun
         {
-            HouseholdId = householdId, SubjectId = subjectId, ProviderId = provider.Id, SourceDocumentId = doc.Id,
-            MapperVersion = MapperVersion, Actor = actor.Actor,
+            HouseholdId = householdId,
+            SubjectId = subjectId,
+            ProviderId = provider.Id,
+            SourceDocumentId = doc.Id,
+            MapperVersion = MapperVersion,
+            Actor = actor.Actor,
         };
         db.IngestRuns.Add(run);
         await db.SaveChangesAsync(); // document and run exist before resources reference them
 
-        int added = 0, updated = 0, skipped = 0, unsupported = 0;
+        int added = 0,
+            updated = 0,
+            skipped = 0,
+            unsupported = 0;
         var seen = new HashSet<string>();
 
         async Task Upsert(JsonElement resource, string type, bool sensitiveHint = false)
         {
             var raw = resource.GetRawText();
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
-            if (!seen.Add(hash) || await db.Resources.AnyAsync(r => r.SubjectId == subjectId && r.ContentHash == hash)) { skipped++; return; }
+            var hash = Convert
+                .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))
+                .ToLowerInvariant();
+            if (
+                !seen.Add(hash)
+                || await db.Resources.AnyAsync(r =>
+                    r.SubjectId == subjectId && r.ContentHash == hash
+                )
+            )
+            {
+                skipped++;
+                return;
+            }
 
-            var fhirId = resource.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String && idEl.GetString() is { Length: > 0 } s ? s : "h-" + hash[..16];
+            var fhirId =
+                resource.TryGetProperty("id", out var idEl)
+                && idEl.ValueKind == JsonValueKind.String
+                && idEl.GetString() is { Length: > 0 } s
+                    ? s
+                    : "h-" + hash[..16];
             var (system, code, display) = FhirFields.Coding(resource, type);
-            var sensitivity = sensitiveHint || FhirFields.LooksSensitive(system, code) || FhirFields.LooksSensitiveMedication(type, display) ? Sensitivity.Sensitive : Sensitivity.Standard;
-            var current = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subjectId && r.ProviderId == provider.Id && r.FhirId == fhirId && r.IsCurrent && r.ResourceType == type);
+            var sensitivity =
+                sensitiveHint
+                || FhirFields.LooksSensitive(system, code)
+                || FhirFields.LooksSensitiveMedication(type, display)
+                    ? Sensitivity.Sensitive
+                    : Sensitivity.Standard;
+            var current = await db.Resources.FirstOrDefaultAsync(r =>
+                r.SubjectId == subjectId
+                && r.ProviderId == provider.Id
+                && r.FhirId == fhirId
+                && r.IsCurrent
+                && r.ResourceType == type
+            );
             var version = 1;
             var isUpdate = false;
             if (current is not null)
@@ -164,16 +301,34 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 isUpdate = true;
             }
 
-            db.Resources.Add(new HealthResource
-            {
-                HouseholdId = householdId, SubjectId = subjectId, ResourceType = type, FhirId = fhirId, Version = version, Resource = raw,
-                EffectiveAt = FhirFields.Effective(resource, type), CodeSystem = system, Code = code, Display = display,
-                Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity), ProviderId = provider.Id, SourceDocumentId = doc.Id,
-                IngestRunId = run.Id, SourceRecordId = fhirId, ContentHash = hash, MappingVersion = MapperVersion,
-            });
+            db.Resources.Add(
+                new HealthResource
+                {
+                    HouseholdId = householdId,
+                    SubjectId = subjectId,
+                    ResourceType = type,
+                    FhirId = fhirId,
+                    Version = version,
+                    Resource = raw,
+                    EffectiveAt = FhirFields.Effective(resource, type),
+                    CodeSystem = system,
+                    Code = code,
+                    Display = display,
+                    Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity),
+                    ProviderId = provider.Id,
+                    SourceDocumentId = doc.Id,
+                    IngestRunId = run.Id,
+                    SourceRecordId = fhirId,
+                    ContentHash = hash,
+                    MappingVersion = MapperVersion,
+                }
+            );
             await db.SaveChangesAsync();
             // Count only after the save succeeds, so a failed run reports what was actually kept.
-            if (isUpdate) updated++; else added++;
+            if (isUpdate)
+                updated++;
+            else
+                added++;
         }
 
         try
@@ -185,26 +340,58 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 {
                     using var json = JsonDocument.Parse(file.Bytes);
                     var rootEl = json.RootElement;
-                    if (rootEl.ValueKind == JsonValueKind.Object && rootEl.TryGetProperty("resourceType", out var rt) && rt.GetString() == "Bundle")
+                    if (
+                        rootEl.ValueKind == JsonValueKind.Object
+                        && rootEl.TryGetProperty("resourceType", out var rt)
+                        && rt.GetString() == "Bundle"
+                    )
                     {
                         isBundle = true;
                         var patients = 0;
-                        if (rootEl.TryGetProperty("entry", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                        if (
+                            rootEl.TryGetProperty("entry", out var entries)
+                            && entries.ValueKind == JsonValueKind.Array
+                        )
                         {
                             foreach (var entry in entries.EnumerateArray())
                             {
-                                if (!entry.TryGetProperty("resource", out var res) || res.ValueKind != JsonValueKind.Object ||
-                                    !res.TryGetProperty("resourceType", out var t) || t.GetString() is not { Length: > 0 } type)
-                                { unsupported++; continue; }
-                                if (type == "Patient") { patients++; unsupported++; continue; }
-                                if (!SupportedTypes.Contains(type)) { unsupported++; continue; }
+                                if (
+                                    !entry.TryGetProperty("resource", out var res)
+                                    || res.ValueKind != JsonValueKind.Object
+                                    || !res.TryGetProperty("resourceType", out var t)
+                                    || t.GetString() is not { Length: > 0 } type
+                                )
+                                {
+                                    unsupported++;
+                                    continue;
+                                }
+                                if (type == "Patient")
+                                {
+                                    patients++;
+                                    unsupported++;
+                                    continue;
+                                }
+                                if (!SupportedTypes.Contains(type))
+                                {
+                                    unsupported++;
+                                    continue;
+                                }
                                 await Upsert(res, type);
                             }
                         }
-                        if (patients > 1) warnings.Add($"The bundle contains {patients} Patient resources; everything was filed under the chosen person. Check that the file is for them.");
-                        if (unsupported > 0) warnings.Add($"{unsupported} entries were not stored (Patient, practitioner, organization or other types outside the supported set).");
+                        if (patients > 1)
+                            warnings.Add(
+                                $"The bundle contains {patients} Patient resources; everything was filed under the chosen person. Check that the file is for them."
+                            );
+                        if (unsupported > 0)
+                            warnings.Add(
+                                $"{unsupported} entries were not stored (Patient, practitioner, organization or other types outside the supported set)."
+                            );
                     }
-                    else warnings.Add("The JSON file is not a FHIR Bundle, so it was kept as a document only.");
+                    else
+                        warnings.Add(
+                            "The JSON file is not a FHIR Bundle, so it was kept as a document only."
+                        );
                 }
                 catch (JsonException)
                 {
@@ -225,9 +412,14 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                         }
                         unsupported += converted.SkippedEntries;
                         if (converted.SkippedEntries > 0)
-                            warnings.Add($"{converted.SkippedEntries} entries (notes, care team, insurance, plan of treatment or unrecognised codes) were left in the source document.");
+                            warnings.Add(
+                                $"{converted.SkippedEntries} entries (notes, care team, insurance, plan of treatment or unrecognised codes) were left in the source document."
+                            );
                     }
-                    else warnings.Add("The XML file is not a C-CDA document, so it was kept as a document only.");
+                    else
+                        warnings.Add(
+                            "The XML file is not a C-CDA document, so it was kept as a document only."
+                        );
                 }
                 catch (System.Xml.XmlException)
                 {
@@ -239,21 +431,45 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             {
                 // A DocumentReference so the file is findable alongside the record.
                 var title = JsonSerializer.Serialize(file.FileName);
-                var docRef = $"{{\"resourceType\":\"DocumentReference\",\"id\":\"{doc.Id}\",\"status\":\"current\",\"description\":{title},\"date\":\"{DateTimeOffset.UtcNow:O}\",\"content\":[{{\"attachment\":{{\"contentType\":\"{file.ContentType}\",\"title\":{title}}}}}]}}";
+                var docRef =
+                    $"{{\"resourceType\":\"DocumentReference\",\"id\":\"{doc.Id}\",\"status\":\"current\",\"description\":{title},\"date\":\"{DateTimeOffset.UtcNow:O}\",\"content\":[{{\"attachment\":{{\"contentType\":\"{file.ContentType}\",\"title\":{title}}}}}]}}";
                 using var parsed = JsonDocument.Parse(docRef);
                 await UpsertDocRef(parsed.RootElement.Clone());
             }
 
             async Task UpsertDocRef(JsonElement el)
             {
-                var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(doc.Sha256 + ":docref"))).ToLowerInvariant();
-                if (await db.Resources.AnyAsync(r => r.SubjectId == subjectId && r.ContentHash == hash)) { skipped++; return; }
-                db.Resources.Add(new HealthResource
+                var hash = Convert
+                    .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(doc.Sha256 + ":docref")))
+                    .ToLowerInvariant();
+                if (
+                    await db.Resources.AnyAsync(r =>
+                        r.SubjectId == subjectId && r.ContentHash == hash
+                    )
+                )
                 {
-                    HouseholdId = householdId, SubjectId = subjectId, ResourceType = "DocumentReference", FhirId = doc.Id.ToString(), Resource = el.GetRawText(),
-                    EffectiveAt = DateTimeOffset.UtcNow, Display = file.FileName, Sensitivity = baseSensitivity, ProviderId = provider.Id,
-                    SourceDocumentId = doc.Id, IngestRunId = run.Id, SourceRecordId = doc.Id.ToString(), ContentHash = hash, MappingVersion = MapperVersion,
-                });
+                    skipped++;
+                    return;
+                }
+                db.Resources.Add(
+                    new HealthResource
+                    {
+                        HouseholdId = householdId,
+                        SubjectId = subjectId,
+                        ResourceType = "DocumentReference",
+                        FhirId = doc.Id.ToString(),
+                        Resource = el.GetRawText(),
+                        EffectiveAt = DateTimeOffset.UtcNow,
+                        Display = file.FileName,
+                        Sensitivity = baseSensitivity,
+                        ProviderId = provider.Id,
+                        SourceDocumentId = doc.Id,
+                        IngestRunId = run.Id,
+                        SourceRecordId = doc.Id.ToString(),
+                        ContentHash = hash,
+                        MappingVersion = MapperVersion,
+                    }
+                );
                 await db.SaveChangesAsync();
                 added++;
             }
@@ -267,17 +483,48 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 
         run.FinishedAt = DateTimeOffset.UtcNow;
         run.Outcome = "completed";
-        run.Added = added; run.Updated = updated; run.Skipped = skipped; run.Unsupported = unsupported;
+        run.Added = added;
+        run.Updated = updated;
+        run.Skipped = skipped;
+        run.Unsupported = unsupported;
         run.Warnings = JsonSerializer.Serialize(warnings);
-        db.ChangeLog.Add(new HealthChangeLogEntry
-        {
-            Action = "import", Kind = "ingest_run", RecordId = run.Id, SubjectId = subjectId,
-            After = JsonSerializer.Serialize(new { run.Id, document = doc.Id, file = file.FileName, sha256 = file.Sha256, added, updated, skipped, unsupported }),
-            Actor = actor.Actor, Origin = actor.Origin, RequestId = actor.RequestId,
-        });
+        db.ChangeLog.Add(
+            new HealthChangeLogEntry
+            {
+                Action = "import",
+                Kind = "ingest_run",
+                RecordId = run.Id,
+                SubjectId = subjectId,
+                After = JsonSerializer.Serialize(
+                    new
+                    {
+                        run.Id,
+                        document = doc.Id,
+                        file = file.FileName,
+                        sha256 = file.Sha256,
+                        added,
+                        updated,
+                        skipped,
+                        unsupported,
+                    }
+                ),
+                Actor = actor.Actor,
+                Origin = actor.Origin,
+                RequestId = actor.RequestId,
+            }
+        );
         await db.SaveChangesAsync();
         PendingFolder.MoveToProcessed(file);
-        return new ImportResult(doc.Id, alreadyImported, run.Id, added, updated, skipped, unsupported, warnings);
+        return new ImportResult(
+            doc.Id,
+            alreadyImported,
+            run.Id,
+            added,
+            updated,
+            skipped,
+            unsupported,
+            warnings
+        );
     }
 }
 
@@ -288,20 +535,34 @@ public static class FhirFields
     {
         var path = type switch
         {
-            "MedicationRequest" or "MedicationStatement" or "MedicationAdministration" => "medicationCodeableConcept",
+            "MedicationRequest" or "MedicationStatement" or "MedicationAdministration" =>
+                "medicationCodeableConcept",
             "Immunization" => "vaccineCode",
             "Encounter" or "Coverage" or "ExplanationOfBenefit" => "type",
             "Appointment" => "serviceType",
             _ => "code",
         };
-        if (!r.TryGetProperty(path, out var concept)) return (null, null, null);
-        if (concept.ValueKind == JsonValueKind.Array) concept = concept.GetArrayLength() > 0 ? concept[0] : default;
-        if (concept.ValueKind != JsonValueKind.Object) return (null, null, null);
-        string? text = concept.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-        if (concept.TryGetProperty("coding", out var codings) && codings.ValueKind == JsonValueKind.Array && codings.GetArrayLength() > 0)
+        if (!r.TryGetProperty(path, out var concept))
+            return (null, null, null);
+        if (concept.ValueKind == JsonValueKind.Array)
+            concept = concept.GetArrayLength() > 0 ? concept[0] : default;
+        if (concept.ValueKind != JsonValueKind.Object)
+            return (null, null, null);
+        string? text =
+            concept.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String
+                ? t.GetString()
+                : null;
+        if (
+            concept.TryGetProperty("coding", out var codings)
+            && codings.ValueKind == JsonValueKind.Array
+            && codings.GetArrayLength() > 0
+        )
         {
             var c = codings[0];
-            string? Get(string n) => c.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            string? Get(string n) =>
+                c.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String
+                    ? v.GetString()
+                    : null;
             return (Get("system"), Get("code"), text ?? Get("display"));
         }
         return (null, null, text);
@@ -329,44 +590,131 @@ public static class FhirFields
         };
         foreach (var n in names)
         {
-            if (!r.TryGetProperty(n, out var v)) continue;
-            if (v.ValueKind == JsonValueKind.Object && v.TryGetProperty("start", out var start)) v = start;
-            if (v.ValueKind == JsonValueKind.String && ParseFhirDate(v.GetString()) is { } d) return d;
+            if (!r.TryGetProperty(n, out var v))
+                continue;
+            if (v.ValueKind == JsonValueKind.Object && v.TryGetProperty("start", out var start))
+                v = start;
+            if (v.ValueKind == JsonValueKind.String && ParseFhirDate(v.GetString()) is { } d)
+                return d;
         }
         return null;
     }
 
     public static DateTimeOffset? ParseFhirDate(string? s)
     {
-        if (string.IsNullOrWhiteSpace(s)) return null;
-        if (s.Length == 4) s += "-01-01";
-        else if (s.Length == 7) s += "-01";
-        return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d.ToUniversalTime() : null;
+        if (string.IsNullOrWhiteSpace(s))
+            return null;
+        if (s.Length == 4)
+            s += "-01-01";
+        else if (s.Length == 7)
+            s += "-01";
+        return DateTimeOffset.TryParse(
+            s,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out var d
+        )
+            ? d.ToUniversalTime()
+            : null;
     }
 
-    internal static readonly string[] MedicationTypes = ["MedicationStatement", "MedicationRequest", "MedicationAdministration"];
+    internal static readonly string[] MedicationTypes =
+    [
+        "MedicationStatement",
+        "MedicationRequest",
+        "MedicationAdministration",
+    ];
 
     // Generic and brand names of drugs used mainly for mental health, ADHD, sleep and addiction. A starting point to
     // review, not a clinical classification: the match is on the medication's display text, so a drug missing here
     // stays standard. Hydroxyzine is included because it is commonly prescribed for anxiety.
     private static readonly string[] SensitiveMedications =
     [
-        "citalopram", "escitalopram", "lexapro", "celexa", "sertraline", "zoloft", "fluoxetine", "prozac", "paroxetine", "paxil",
-        "fluvoxamine", "venlafaxine", "effexor", "desvenlafaxine", "pristiq", "duloxetine", "cymbalta", "bupropion", "wellbutrin",
-        "mirtazapine", "remeron", "trazodone", "vilazodone", "vortioxetine", "amitriptyline", "nortriptyline", "buspirone", "hydroxyzine",
-        "atarax", "vistaril", "amphetamine", "adderall", "dextroamphetamine", "lisdexamfetamine", "vyvanse", "methylphenidate",
-        "ritalin", "concerta", "atomoxetine", "strattera", "guanfacine", "lithium", "lamotrigine", "lamictal", "quetiapine", "seroquel",
-        "aripiprazole", "abilify", "olanzapine", "zyprexa", "risperidone", "risperdal", "ziprasidone", "lurasidone", "latuda",
-        "clozapine", "haloperidol", "alprazolam", "xanax", "lorazepam", "ativan", "clonazepam", "klonopin", "diazepam", "valium",
-        "zolpidem", "ambien", "eszopiclone", "lunesta", "naltrexone", "buprenorphine", "suboxone", "disulfiram", "acamprosate",
+        "citalopram",
+        "escitalopram",
+        "lexapro",
+        "celexa",
+        "sertraline",
+        "zoloft",
+        "fluoxetine",
+        "prozac",
+        "paroxetine",
+        "paxil",
+        "fluvoxamine",
+        "venlafaxine",
+        "effexor",
+        "desvenlafaxine",
+        "pristiq",
+        "duloxetine",
+        "cymbalta",
+        "bupropion",
+        "wellbutrin",
+        "mirtazapine",
+        "remeron",
+        "trazodone",
+        "vilazodone",
+        "vortioxetine",
+        "amitriptyline",
+        "nortriptyline",
+        "buspirone",
+        "hydroxyzine",
+        "atarax",
+        "vistaril",
+        "amphetamine",
+        "adderall",
+        "dextroamphetamine",
+        "lisdexamfetamine",
+        "vyvanse",
+        "methylphenidate",
+        "ritalin",
+        "concerta",
+        "atomoxetine",
+        "strattera",
+        "guanfacine",
+        "lithium",
+        "lamotrigine",
+        "lamictal",
+        "quetiapine",
+        "seroquel",
+        "aripiprazole",
+        "abilify",
+        "olanzapine",
+        "zyprexa",
+        "risperidone",
+        "risperdal",
+        "ziprasidone",
+        "lurasidone",
+        "latuda",
+        "clozapine",
+        "haloperidol",
+        "alprazolam",
+        "xanax",
+        "lorazepam",
+        "ativan",
+        "clonazepam",
+        "klonopin",
+        "diazepam",
+        "valium",
+        "zolpidem",
+        "ambien",
+        "eszopiclone",
+        "lunesta",
+        "naltrexone",
+        "buprenorphine",
+        "suboxone",
+        "disulfiram",
+        "acamprosate",
     ];
 
     public static bool LooksSensitiveMedication(string type, string? display) =>
-        MedicationTypes.Contains(type) && display is { Length: > 0 } &&
-        SensitiveMedications.Any(m => display.Contains(m, StringComparison.OrdinalIgnoreCase));
+        MedicationTypes.Contains(type)
+        && display is { Length: > 0 }
+        && SensitiveMedications.Any(m => display.Contains(m, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A conservative automatic flag: ICD-10 chapter F (mental and behavioural disorders). Providers can carry a broader default.</summary>
     public static bool LooksSensitive(string? system, string? code) =>
-        system is not null && system.Contains("icd-10", StringComparison.OrdinalIgnoreCase) &&
-        code is { Length: > 0 } && (code[0] == 'F' || code[0] == 'f');
+        system is not null
+        && system.Contains("icd-10", StringComparison.OrdinalIgnoreCase)
+        && code is { Length: > 0 }
+        && (code[0] == 'F' || code[0] == 'f');
 }
