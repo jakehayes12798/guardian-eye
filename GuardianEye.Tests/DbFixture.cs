@@ -1,11 +1,16 @@
 using GuardianEye.Core.Auditing;
 using GuardianEye.Data;
+using GuardianEye.Lens.Finance;
+using GuardianEye.Lens.Finance.Interfaces;
+using GuardianEye.Lens.Finance.Services;
+using GuardianEye.Lens.Finance.Tools;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
 using GuardianEye.Lens.Pets;
 using GuardianEye.Lens.Pets.Tools;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GuardianEye.Tests;
@@ -38,6 +43,18 @@ public sealed class DbFixture : IDisposable
         var services = new ServiceCollection();
         services.AddHealthLens(ConnectionString, DocumentRoot);
         services.AddSingleton<HealthTools>();
+        var plaidConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["GuardianEye:Plaid:ClientIdSecretId"] = "test-id", ["GuardianEye:Plaid:ClientSecretSecretId"] = "test-secret",
+            ["GuardianEye:Plaid:TokenProjectId"] = "test-project", ["GuardianEye:Plaid:PublicUrl"] = "https://gateway.test.example",
+        }).Build();
+        services.AddFinanceLens(ConnectionString, plaidConfig);
+        // No call ever reaches Plaid or Secrets Manager in tests: later registrations replace the real source and token store.
+        services.AddSingleton<FakeFinanceSource>();
+        services.AddSingleton<IFinanceSource>(sp => sp.GetRequiredService<FakeFinanceSource>());
+        services.AddSingleton<FakeTokenStore>();
+        services.AddSingleton<IPlaidTokenStore>(sp => sp.GetRequiredService<FakeTokenStore>());
+        services.AddSingleton<FinanceTools>();
         services.AddPetsLens(ConnectionString, DocumentRoot);
         services.AddSingleton<PetsTools>();
         Services = services.BuildServiceProvider();
@@ -46,6 +63,8 @@ public sealed class DbFixture : IDisposable
         core.Database.Migrate();
         using var health = Services.GetRequiredService<IDbContextFactory<HealthDbContext>>().CreateDbContext();
         health.Database.Migrate();
+        using var finance = Services.GetRequiredService<IDbContextFactory<FinanceDbContext>>().CreateDbContext();
+        finance.Database.Migrate();
         using var pets = Services.GetRequiredService<IDbContextFactory<PetsDbContext>>().CreateDbContext();
         pets.Database.Migrate();
         var hh = core.Households.FirstOrDefault() ?? core.Households.Add(new Household { Name = "Test household" }).Entity;
@@ -58,6 +77,7 @@ public sealed class DbFixture : IDisposable
     public T Get<T>() where T : notnull => Services!.GetRequiredService<T>();
     public CoreDbContext Core() => Get<IDbContextFactory<CoreDbContext>>().CreateDbContext();
     public HealthDbContext Health() => Get<IDbContextFactory<HealthDbContext>>().CreateDbContext();
+    public FinanceDbContext Finance() => Get<IDbContextFactory<FinanceDbContext>>().CreateDbContext();
     public PetsDbContext Pets() => Get<IDbContextFactory<PetsDbContext>>().CreateDbContext();
 
     /// <summary>Creates a person and a login for them; returns both.</summary>

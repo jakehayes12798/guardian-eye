@@ -1,0 +1,128 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
+using GuardianEye.Lens.Finance.Services;
+using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol.Server;
+
+namespace GuardianEye.Lens.Finance.Tools;
+
+/// <summary>
+/// Finance tools. Every call resolves the caller to a person and applies the ADR-0017 rules in <see cref="AccessService">AccessService</see>
+/// (own accounts, a child's accounts as active guardian, or accounts another person has shared with <c>Domain = "finance"</c>).
+/// No tool ever returns an access token, public token or secret. Tool descriptions are guidance for the assistant, not a security boundary.
+/// </summary>
+[McpServerToolType]
+public class FinanceTools(IDbContextFactory<FinanceDbContext> dbFactory, AccessService access, PlaidWebLink? link = null)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
+    private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
+
+    private static DateOnly? ParseDate(string? s) =>
+        string.IsNullOrWhiteSpace(s) ? null
+        : DateOnly.TryParseExact(s.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d
+        : throw new ArgumentException($"'{s}' is not a date. Use yyyy-MM-dd.");
+
+    [McpServerTool(Name = "list_plaid_connections", ReadOnly = true), Description("Use this to see which banks are linked for a person (person is a name or 'me'): each connection's institution, status, when it last synced and any error. A status of needs-reconnect means the bank needs a new sign-in: offer start_plaid_link with that connection's itemId. Only connections the signed-in person may see are listed. Never guess; say when nothing is linked.")]
+    public async Task<string> ListPlaidConnections(string? person = null)
+    {
+        var (subject, caller) = await access.ResolveAsync(person, "list_plaid_connections");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var items = await db.PlaidItems.AsNoTracking().Where(i => i.SubjectId == subject.Id).OrderBy(i => i.InstitutionName).ToListAsync();
+        await access.LogReadAsync(caller, subject.Id, "list_plaid_connections", items.Count);
+        return Ser(new
+        {
+            person = subject.Name,
+            connections = items.Select(i => new { itemId = i.ItemId, institution = i.InstitutionName, status = i.Status, connectedAt = i.ConnectedAt, lastSyncedAt = i.LastSyncedAt, lastError = i.LastError }),
+        });
+    }
+
+    [McpServerTool(Name = "list_finance_accounts", ReadOnly = true), Description("Use this to list a person's bank and card accounts (person is a name or 'me'), with each account's id, institution, type, last four digits and latest balance. Use account ids with get_transactions. Only accounts the signed-in person may see are returned.")]
+    public async Task<string> ListFinanceAccounts(string? person = null)
+    {
+        var (subject, caller) = await access.ResolveAsync(person, "list_finance_accounts");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var rows = await (from a in db.Accounts.AsNoTracking()
+                          join i in db.PlaidItems.AsNoTracking() on a.PlaidItemId equals i.Id
+                          where a.SubjectId == subject.Id
+                          orderby i.InstitutionName, a.Name
+                          select new { a, i.InstitutionName }).ToListAsync();
+        await access.LogReadAsync(caller, subject.Id, "list_finance_accounts", rows.Count);
+        return Ser(new
+        {
+            person = subject.Name,
+            accounts = rows.Select(r => new
+            {
+                id = r.a.Id, institution = r.InstitutionName, name = r.a.Name, officialName = r.a.OfficialName, mask = r.a.Mask, type = r.a.Type,
+                subtype = r.a.Subtype, currentBalance = r.a.CurrentBalance, availableBalance = r.a.AvailableBalance, currency = r.a.IsoCurrencyCode, asOf = r.a.UpdatedAt,
+            }),
+        });
+    }
+
+    [McpServerTool(Name = "get_account_balances", ReadOnly = true), Description("Use this for how much is in a person's accounts right now (person is a name or 'me'). Returns each account's current and available balance with the time it was last updated; report that as-of time. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned.")]
+    public async Task<string> GetAccountBalances(string? person = null)
+    {
+        var (subject, caller) = await access.ResolveAsync(person, "get_account_balances");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var rows = await db.Accounts.AsNoTracking().Where(a => a.SubjectId == subject.Id).OrderBy(a => a.Name).ToListAsync();
+        await access.LogReadAsync(caller, subject.Id, "get_account_balances", rows.Count);
+        return Ser(new
+        {
+            person = subject.Name,
+            balances = rows.Select(a => new { account = a.Name, mask = a.Mask, type = a.Type, currentBalance = a.CurrentBalance, availableBalance = a.AvailableBalance, currency = a.IsoCurrencyCode, asOf = a.UpdatedAt }),
+        });
+    }
+
+    [McpServerTool(Name = "get_transactions", ReadOnly = true), Description("Use this for any question about a person's spending or deposits (person is a name or 'me'). Filters: accountId (from list_finance_accounts), from and to (yyyy-MM-dd, on the transaction date), text (matches the merchant or description). Newest first, current transactions only (removed or corrected ones are not returned). Amounts: positive is money out, negative is money in. Returns up to limit rows (default 50, max 200); say so when the result may be truncated. Only transactions the signed-in person may see are returned.")]
+    public async Task<string> GetTransactions(string? person = null, string? accountId = null, [Description("yyyy-MM-dd")] string? from = null,
+        [Description("yyyy-MM-dd")] string? to = null, string? text = null, int limit = 50)
+    {
+        var (subject, caller) = await access.ResolveAsync(person, "get_transactions");
+        var fromDate = ParseDate(from);
+        var toDate = ParseDate(to);
+        limit = Math.Clamp(limit, 1, 200);
+        Guid? account = null;
+        if (!string.IsNullOrWhiteSpace(accountId))
+            account = Guid.TryParse(accountId, out var g) ? g : throw new ArgumentException("accountId must be an id from list_finance_accounts.");
+
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var q = db.Transactions.AsNoTracking().Where(t => t.SubjectId == subject.Id && t.IsCurrent);
+        if (account is { } a) q = q.Where(t => t.FinanceAccountId == a);
+        if (fromDate is { } f) q = q.Where(t => t.Date >= f);
+        if (toDate is { } e) q = q.Where(t => t.Date <= e);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var pattern = $"%{text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            q = q.Where(t => EF.Functions.ILike(t.Name, pattern) || (t.MerchantName != null && EF.Functions.ILike(t.MerchantName, pattern)));
+        }
+        var rows = await q.OrderByDescending(t => t.Date).ThenByDescending(t => t.IngestedAt).Take(limit + 1).ToListAsync();
+        var truncated = rows.Count > limit;
+        rows = rows.Take(limit).ToList();
+        await access.LogReadAsync(caller, subject.Id, "get_transactions", rows.Count);
+        return Ser(new
+        {
+            person = subject.Name, truncated,
+            transactions = rows.Select(t => new
+            {
+                accountId = t.FinanceAccountId, date = t.Date.ToString("yyyy-MM-dd"), amount = t.Amount, currency = t.IsoCurrencyCode, merchant = t.MerchantName,
+                description = t.Name, category = t.CategoryPrimary, categoryDetail = t.CategoryDetailed, pending = t.Pending,
+            }),
+        });
+    }
+
+    [McpServerTool(Name = "sync_finance_item"), Description("Use this to pull the latest transactions and balances now for a person's linked banks (person is a name or 'me'; institution optionally limits it to one bank). Banks also refresh on their own when Plaid reports new activity, so use this when data looks stale or the person asks to refresh. Reports how many transactions were added, changed and removed. Fails for a bank that needs a new sign-in: offer start_plaid_link.")]
+    public async Task<string> SyncFinanceItem(string? person = null, string? institution = null)
+    {
+        if (link is null) throw new InvalidOperationException("Syncing is not available on this server.");
+        var results = await link.SyncPersonAsync(person, institution);
+        return Ser(new { synced = results.Select(r => new { institution = r.Institution, added = r.Added, modified = r.Modified, removed = r.Removed, status = r.Status }) });
+    }
+
+    [McpServerTool(Name = "start_plaid_link"), Description("Use this to link a person's bank so their accounts and transactions refresh on their own, or to reconnect one that list_plaid_connections shows as needs-reconnect (pass that connection's itemId as reconnectItemId). person is a name or 'me'. Only the person themself, or a guardian of a child, can link. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their bank through Plaid, then sees a confirmation. The link works once and expires in about 10 minutes. You never see a bank password, token or secret. Afterwards list_plaid_connections shows the connection.")]
+    public async Task<string> StartPlaidLink(string? person = null, string? reconnectItemId = null)
+    {
+        if (link is null) throw new InvalidOperationException("Linking a bank from chat is not set up on this server (see docs/operations.md).");
+        var (url, name, expires) = await link.StartAsync(person, reconnectItemId);
+        return Ser(new { person = name, linkUrl = url, expiresAt = expires, note = "Give this link to the person. It works once and expires in about 10 minutes." });
+    }
+}

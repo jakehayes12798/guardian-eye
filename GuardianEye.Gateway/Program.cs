@@ -5,6 +5,9 @@ using System.Security.Claims;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
+using GuardianEye.Lens.Finance;
+using GuardianEye.Lens.Finance.Services;
+using GuardianEye.Lens.Finance.Tools;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
@@ -59,6 +62,7 @@ var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/De
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);
 builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
+builder.Services.AddFinanceLens(connectionString, builder.Configuration);
 var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
 
 // Which build each part is (git version stamped at build time), reported by the get_guardianeye_version tool and logged at startup.
@@ -67,6 +71,7 @@ var componentVersions = new List<ComponentVersion>
     new("gateway", BuildInfo.VersionOf<VersionTools>()),
     new("pets", BuildInfo.VersionOf<PetsTools>()),
     new("health", BuildInfo.VersionOf<HealthTools>()),
+    new("finance", BuildInfo.VersionOf<FinanceTools>()),
 };
 if (mediaEnabled) componentVersions.Add(new("media", BuildInfo.VersionOf<MediaTools>()));
 builder.Services.AddSingleton<IReadOnlyList<ComponentVersion>>(componentVersions);
@@ -77,6 +82,8 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("epic-callback", _ => RateLimitPartition.GetFixedWindowLimiter("all", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("plaid-link", _ => RateLimitPartition.GetFixedWindowLimiter("all", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("plaid-webhook", _ => RateLimitPartition.GetFixedWindowLimiter("all", _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IClaimsTransformation, HouseholdAccessClaims>();
@@ -124,10 +131,11 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
 
 var mcpServer = builder.Services
-    .AddMcpServer(o => { o.ServerInfo = BrandAssets.ServerInfo(options.PublicUrl); o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text + (mediaEnabled ? " " + MediaInstructions.Text : ""); })
+    .AddMcpServer(o => { o.ServerInfo = BrandAssets.ServerInfo(options.PublicUrl); o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text + " " + FinanceInstructions.Text + (mediaEnabled ? " " + MediaInstructions.Text : ""); })
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
     .WithTools<HealthTools>()
+    .WithTools<FinanceTools>()
     .WithTools<VersionTools>()
     .WithRequestFilters(f =>
     {
@@ -200,6 +208,34 @@ app.MapGet("/epic/callback", async (HttpContext c, EpicWebSignIn epic) =>
     return Results.Content($"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
         "text/html; charset=utf-8", statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400);
 }).AllowAnonymous().RequireRateLimiting("epic-callback");
+// Plaid Link: a link started from chat (start_plaid_link) is opened on this hosted page by a one-use state, and the page posts Plaid's
+// one-time public token back to /plaid/callback. /plaid/webhook is Plaid's own call, accepted only with a valid signed Plaid-Verification
+// header. All three are anonymous (the browser and Plaid carry no login) and rate limited; pages and replies carry no token, code or secret.
+app.MapGet("/plaid/link", (HttpContext c, PlaidWebLink plaid) =>
+{
+    c.Response.Headers.CacheControl = "no-store";
+    c.Response.Headers["Referrer-Policy"] = "no-referrer";
+    var state = c.Request.Query["state"].FirstOrDefault();
+    return plaid.LinkTokenFor(state) is { } token
+        ? Results.Content(PlaidLinkPage.Render(state!, token), "text/html; charset=utf-8")
+        : Results.Content("<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">This link has expired or was already used. Ask your assistant for a new one.</p>",
+            "text/html; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
+}).AllowAnonymous().RequireRateLimiting("plaid-link");
+app.MapPost("/plaid/callback", async (HttpContext c, PlaidWebLink plaid) =>
+{
+    c.Response.Headers.CacheControl = "no-store";
+    PlaidCallbackBody? body;
+    try { body = await c.Request.ReadFromJsonAsync<PlaidCallbackBody>(); }
+    catch (System.Text.Json.JsonException) { body = null; }
+    var result = await plaid.CompleteAsync(body?.State, body?.PublicToken, body?.InstitutionName);
+    return Results.Json(new { message = result.Message }, statusCode: result.Kind == PlaidCallbackKind.Connected ? 200 : 400);
+}).AllowAnonymous().RequireRateLimiting("plaid-link");
+app.MapPost("/plaid/webhook", async (HttpContext c, PlaidWebLink plaid) =>
+{
+    using var reader = new StreamReader(c.Request.Body, Encoding.UTF8);
+    var body = await reader.ReadToEndAsync();
+    return await plaid.HandleWebhookAsync(body, c.Request.Headers["Plaid-Verification"].FirstOrDefault()) ? Results.Ok() : Results.Unauthorized();
+}).AllowAnonymous().RequireRateLimiting("plaid-webhook");
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
 
@@ -213,5 +249,8 @@ try
     await app.WaitForShutdownAsync();
 }
 finally { await Log.CloseAndFlushAsync(); }
+
+/// <summary>The JSON the hosted Plaid Link page posts to /plaid/callback.</summary>
+public sealed record PlaidCallbackBody(string? State, string? PublicToken, string? InstitutionName);
 
 public partial class Program;
