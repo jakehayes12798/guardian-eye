@@ -353,6 +353,44 @@ public class FinanceTests(DbFixture fx)
     }
 
     [DbFact]
+    public async Task Every_sync_and_balance_change_is_written_to_the_append_only_change_log()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        using (DbFixture.As("tester"))
+        {
+            await Ingest(item, Page(added: [Txn(Uid("t"), acc)]), Account(acc));
+            var moved = new SourceAccount(
+                acc,
+                "Checking",
+                null,
+                "0000",
+                "depository",
+                "checking",
+                55m,
+                50m,
+                "USD"
+            );
+            await Ingest(item, Page(), moved);
+        }
+
+        await using var db = fx.Finance();
+        var log = await db
+            .ChangeLog.AsNoTracking()
+            .Where(c => c.SubjectId == person.Id)
+            .OrderBy(c => c.At)
+            .ToListAsync();
+        Assert.Equal(2, log.Count(c => c.Action == "sync"));
+        var balance = Assert.Single(log, c => c.Action == "balance");
+        Assert.Contains("100", balance.Before);
+        Assert.Contains("55", balance.After);
+        Assert.All(log, c => Assert.Equal("test", c.Origin));
+        // The table is append-only: the trigger refuses an edit.
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            db.Database.ExecuteSqlRawAsync("UPDATE finance.change_log SET \"Actor\" = 'x'")
+        );
+    }
+
+    [DbFact]
     public async Task A_restart_Plaid_asks_for_ends_with_the_restarted_content_not_the_first_read()
     {
         var (person, item, acc) = await LinkedPerson();

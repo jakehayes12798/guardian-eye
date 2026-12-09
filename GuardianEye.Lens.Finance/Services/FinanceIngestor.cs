@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GuardianEye.Core.Auditing;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
@@ -34,8 +35,9 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
         db.IngestRuns.Add(run);
         await db.SaveChangesAsync(ct);
 
+        var who = AuditContext.Current;
         foreach (var a in accounts)
-            await UpsertAccountAsync(db, householdId, subjectId, plaidItemId, a, ct);
+            await UpsertAccountAsync(db, householdId, subjectId, plaidItemId, a, actor, who, ct);
         await db.SaveChangesAsync(ct);
 
         var accountIdByPlaidId = await db
@@ -46,6 +48,30 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
 
         run.FinishedAt = DateTimeOffset.UtcNow;
         run.Outcome = "succeeded";
+        // Saved in the same step as the transaction changes it describes, so the append-only log and the data cannot disagree.
+        db.ChangeLog.Add(
+            new FinanceChangeLogEntry
+            {
+                Action = "sync",
+                Kind = "ingest_run",
+                RecordId = run.Id,
+                SubjectId = subjectId,
+                After = JsonSerializer.Serialize(
+                    new
+                    {
+                        run.Id,
+                        plaidItemId,
+                        run.Added,
+                        run.Modified,
+                        run.Removed,
+                        accounts = accounts.Count,
+                    }
+                ),
+                Actor = actor,
+                Origin = who.Origin,
+                RequestId = who.RequestId,
+            }
+        );
         await db.SaveChangesAsync(ct);
         return run;
     }
@@ -56,6 +82,8 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
         Guid subjectId,
         Guid plaidItemId,
         SourceAccount a,
+        string actor,
+        AuditContext.Identity who,
         CancellationToken ct
     )
     {
@@ -85,6 +113,29 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
         }
         else
         {
+            // Balances are overwritten in place, so each change is kept in the log with the figures it replaced.
+            if (
+                existing.CurrentBalance != a.CurrentBalance
+                || existing.AvailableBalance != a.AvailableBalance
+            )
+                db.ChangeLog.Add(
+                    new FinanceChangeLogEntry
+                    {
+                        Action = "balance",
+                        Kind = "account",
+                        RecordId = existing.Id,
+                        SubjectId = subjectId,
+                        Before = JsonSerializer.Serialize(
+                            new { existing.CurrentBalance, existing.AvailableBalance }
+                        ),
+                        After = JsonSerializer.Serialize(
+                            new { a.CurrentBalance, a.AvailableBalance }
+                        ),
+                        Actor = actor,
+                        Origin = who.Origin,
+                        RequestId = who.RequestId,
+                    }
+                );
             existing.Name = a.Name;
             existing.OfficialName = a.OfficialName;
             existing.Mask = a.Mask;
