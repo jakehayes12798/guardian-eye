@@ -20,7 +20,7 @@
 
 .PARAMETER PostgresAdmin
   A Postgres superuser (default 'postgres') used only to create the gateway role. The script asks for its password
-  once and does not store it. The application's own login cannot create roles, by design.
+  once, first thing, so the rest runs unattended, and does not store it. The application's own login cannot create roles, by design.
 .PARAMETER DryRun
   Reads the secrets and shows which settings it would write (values hidden), changing nothing. Needs no elevation.
 .PARAMETER SkipPublish
@@ -67,6 +67,11 @@ if ($Uninstall) {
         Write-Host "Service removed. Left in place: $ConfigFile, the '$DbRole' Postgres role, and $InstallDir."
     } else { Write-Host 'Service is not installed.' }
     return
+}
+
+# --== Ask for the Postgres admin password up front, so the rest runs unattended ==-- #
+if (-not $DryRun) {
+    $adminSecure = Read-Host "Password for the Postgres superuser '$PostgresAdmin' (used only to create the role; not stored)" -AsSecureString
 }
 
 # --== Read the gateway's User Secrets ==-- #
@@ -204,7 +209,6 @@ END $$;
 GRANT DELETE ON pets.pet_alias TO __ROLE__;
 '@
 $sql = $sql.Replace('__ROLE__', $DbRole).Replace('__PASSWORD__', $newPassword).Replace('__DB__', $dbName)
-$adminSecure = Read-Host "Password for the Postgres superuser '$PostgresAdmin' (used only to create the role; not stored)" -AsSecureString
 $adminPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminSecure))
 $env:PGPASSWORD = $adminPlain
 try {
