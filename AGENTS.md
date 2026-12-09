@@ -1,5 +1,9 @@
 # Agent instructions
 
+## Branches
+
+Create a branch from the latest `main` before starting new work. Work directly on `main` only when the repository owner explicitly requests it. When the work has a clear related issue, include its number in the branch name (for example, `codex/123-short-description`). Use a separate worktree when the current checkout contains another agent's work.
+
 ## GuardianEye roadmap
 
 Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehayes12798/projects/1/views/2). Keep the project Status current as work moves through Todo, Ready, In Progress, Testing, and Done.
