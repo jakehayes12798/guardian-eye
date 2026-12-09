@@ -177,6 +177,8 @@ Start-Sleep -Seconds 2
 # --== Publish ==-- #
 if (-not $SkipPublish) {
     Write-Step "Publishing the gateway to $InstallDir"
+    # dotnet publish only overwrites a file when the new one is newer, so clear the old publish first or a stale dependency (such as an older database provider) survives.
+    if (Test-Path (Join-Path $InstallDir 'GuardianEye.Gateway.exe')) { Get-ChildItem $InstallDir -Force | Remove-Item -Recurse -Force }
     & $dotnet publish $Project -c Release -o $InstallDir --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 }
