@@ -8,7 +8,14 @@ namespace GuardianEye.Lens.Finance.Services;
 /// Epic's OAuth redirect, Plaid Link calls back to the browser directly (<c>onSuccess</c>), so the page needs the real
 /// link token served to it; this is the one place it is held before that happens.
 /// </summary>
-public sealed record PendingPlaidLink(string State, string LinkToken, Guid CallerPersonId, string Login, Guid SubjectId, DateTimeOffset ExpiresAt);
+public sealed record PendingPlaidLink(
+    string State,
+    string LinkToken,
+    Guid CallerPersonId,
+    string Login,
+    Guid SubjectId,
+    DateTimeOffset ExpiresAt
+);
 
 /// <summary>
 /// Plaid Link sessions waiting to be opened, held in memory (lost on a restart, which only means asking for a new link).
@@ -23,14 +30,31 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
     private readonly ConcurrentDictionary<string, PendingPlaidLink> _pending = new();
 
     /// <summary>Starts a link session and returns it. Any earlier one for the same person is dropped. Fails when too many are waiting.</summary>
-    public PendingPlaidLink Add(string linkToken, Guid callerPersonId, string login, Guid subjectId, DateTimeOffset expiresAt)
+    public PendingPlaidLink Add(
+        string linkToken,
+        Guid callerPersonId,
+        string login,
+        Guid subjectId,
+        DateTimeOffset expiresAt
+    )
     {
         var now = _clock.GetUtcNow();
         Purge(now);
-        foreach (var old in _pending.Values.Where(p => p.SubjectId == subjectId)) _pending.TryRemove(old.State, out _);
-        if (_pending.Count >= capacity) throw new InvalidOperationException("Too many links are waiting. Try again in a few minutes.");
+        foreach (var old in _pending.Values.Where(p => p.SubjectId == subjectId))
+            _pending.TryRemove(old.State, out _);
+        if (_pending.Count >= capacity)
+            throw new InvalidOperationException(
+                "Too many links are waiting. Try again in a few minutes."
+            );
         var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        var entry = new PendingPlaidLink(state, linkToken, callerPersonId, login, subjectId, expiresAt);
+        var entry = new PendingPlaidLink(
+            state,
+            linkToken,
+            callerPersonId,
+            login,
+            subjectId,
+            expiresAt
+        );
         _pending[state] = entry;
         return entry;
     }
@@ -38,19 +62,23 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
     /// <summary>Looks up a session by state without consuming it (the hosted page may be loaded more than once before Link completes).</summary>
     public PendingPlaidLink? Peek(string? state)
     {
-        if (string.IsNullOrEmpty(state) || !_pending.TryGetValue(state, out var entry)) return null;
+        if (string.IsNullOrEmpty(state) || !_pending.TryGetValue(state, out var entry))
+            return null;
         return entry.ExpiresAt > _clock.GetUtcNow() ? entry : null;
     }
 
     /// <summary>Consumes a state once, on a successful callback. Null when it is unknown, already used or expired.</summary>
     public PendingPlaidLink? Take(string? state)
     {
-        if (string.IsNullOrEmpty(state) || !_pending.TryRemove(state, out var entry)) return null;
+        if (string.IsNullOrEmpty(state) || !_pending.TryRemove(state, out var entry))
+            return null;
         return entry.ExpiresAt > _clock.GetUtcNow() ? entry : null;
     }
 
     private void Purge(DateTimeOffset now)
     {
-        foreach (var (state, p) in _pending) if (p.ExpiresAt <= now) _pending.TryRemove(state, out _);
+        foreach (var (state, p) in _pending)
+            if (p.ExpiresAt <= now)
+                _pending.TryRemove(state, out _);
     }
 }

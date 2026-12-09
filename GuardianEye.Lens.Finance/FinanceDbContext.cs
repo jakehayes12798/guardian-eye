@@ -29,11 +29,20 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
             e.Property(x => x.ItemId).IsRequired().HasMaxLength(100);
             e.Property(x => x.AccessTokenSecretId).IsRequired().HasMaxLength(100);
             e.Property(x => x.InstitutionName).IsRequired().HasMaxLength(200);
-            e.Property(x => x.Status).IsRequired().HasMaxLength(20).HasDefaultValue(PlaidItem.Active);
+            e.Property(x => x.Status)
+                .IsRequired()
+                .HasMaxLength(20)
+                .HasDefaultValue(PlaidItem.Active);
             e.Property(x => x.Cursor).HasMaxLength(2000);
             e.Property(x => x.LastError).HasMaxLength(1000);
-            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.ItemId).IsUnique();
         });
 
@@ -50,9 +59,18 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
             e.Property(x => x.CurrentBalance).HasColumnType("numeric(18,2)");
             e.Property(x => x.AvailableBalance).HasColumnType("numeric(18,2)");
             e.Property(x => x.IsoCurrencyCode).HasMaxLength(10);
-            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<PlaidItem>().WithMany().HasForeignKey(x => x.PlaidItemId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PlaidItem>()
+                .WithMany()
+                .HasForeignKey(x => x.PlaidItemId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.PlaidAccountId).IsUnique();
         });
 
@@ -67,11 +85,25 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
             e.Property(x => x.Name).IsRequired().HasMaxLength(200);
             e.Property(x => x.CategoryPrimary).HasMaxLength(100);
             e.Property(x => x.CategoryDetailed).HasMaxLength(100);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<FinanceAccount>().WithMany().HasForeignKey(x => x.FinanceAccountId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<IngestRun>().WithMany().HasForeignKey(x => x.IngestRunId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FinanceAccount>()
+                .WithMany()
+                .HasForeignKey(x => x.FinanceAccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<IngestRun>()
+                .WithMany()
+                .HasForeignKey(x => x.IngestRunId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.PlaidTransactionId, x.Version }).IsUnique();
-            e.HasIndex(x => new { x.FinanceAccountId, x.IsCurrent, x.Date });
+            e.HasIndex(x => new
+            {
+                x.FinanceAccountId,
+                x.IsCurrent,
+                x.Date,
+            });
         });
 
         b.Entity<IngestRun>(e =>
@@ -81,8 +113,14 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
             e.Property(x => x.Outcome).IsRequired().HasMaxLength(20);
             e.Property(x => x.Warnings).IsRequired().HasColumnType("jsonb");
             e.Property(x => x.Actor).IsRequired().HasMaxLength(400);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<PlaidItem>().WithMany().HasForeignKey(x => x.PlaidItemId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PlaidItem>()
+                .WithMany()
+                .HasForeignKey(x => x.PlaidItemId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.PlaidItemId, x.StartedAt });
         });
 
@@ -106,8 +144,10 @@ public class FinanceDesignTimeFactory : IDesignTimeDbContextFactory<FinanceDbCon
 {
     public FinanceDbContext CreateDbContext(string[] args)
     {
-        var o = new DbContextOptionsBuilder<FinanceDbContext>()
-            .UseGuardianEyePostgres(DatabaseConfig.DesignTimeConnectionString(), FinanceDbContext.Schema);
+        var o = new DbContextOptionsBuilder<FinanceDbContext>().UseGuardianEyePostgres(
+            DatabaseConfig.DesignTimeConnectionString(),
+            FinanceDbContext.Schema
+        );
         return new FinanceDbContext(o.Options);
     }
 }

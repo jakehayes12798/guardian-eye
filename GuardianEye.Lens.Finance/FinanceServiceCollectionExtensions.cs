@@ -16,21 +16,36 @@ public static class FinanceServiceCollectionExtensions
     /// <c>bws</c> and <c>BWS_ACCESS_TOKEN</c> (the Plaid client id and secret and each access token live in Secrets Manager) and the
     /// gateway's /plaid routes; without <c>GuardianEye:Plaid</c> configured the read tools still work and the link tool says it is not set up.
     /// </summary>
-    public static IServiceCollection AddFinanceLens(this IServiceCollection services, string connectionString, IConfiguration config)
+    public static IServiceCollection AddFinanceLens(
+        this IServiceCollection services,
+        string connectionString,
+        IConfiguration config
+    )
     {
         if (!services.Any(d => d.ServiceType == typeof(IDbContextFactory<CoreDbContext>)))
-            services.AddDbContextFactory<CoreDbContext>(o => o.UseGuardianEyePostgres(connectionString, CoreModel.Schema));
-        services.AddDbContextFactory<FinanceDbContext>(o => o.UseGuardianEyePostgres(connectionString, FinanceDbContext.Schema));
+            services.AddDbContextFactory<CoreDbContext>(o =>
+                o.UseGuardianEyePostgres(connectionString, CoreModel.Schema)
+            );
+        services.AddDbContextFactory<FinanceDbContext>(o =>
+            o.UseGuardianEyePostgres(connectionString, FinanceDbContext.Schema)
+        );
         services.AddSingleton<AccessService>();
 
         // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.
-        if (config["GuardianEye:Plaid:BwsAccessToken"] is { Length: > 0 } token && string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN")))
+        if (
+            config["GuardianEye:Plaid:BwsAccessToken"] is { Length: > 0 } token
+            && string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN"))
+        )
             System.Environment.SetEnvironmentVariable("BWS_ACCESS_TOKEN", token);
         var options = PlaidLinkOptions.From(config);
         services.AddSingleton(options);
         services.AddSingleton<PlaidLinkStore>();
-        services.AddSingleton<IPlaidTokenStore>(_ => new BwsPlaidTokenStore(options.TokenProjectId ?? ""));
-        services.AddSingleton<IFinanceSource>(_ => new PlaidFinanceSource(new Lazy<PlaidClient>(() => CreateClient(options))));
+        services.AddSingleton<IPlaidTokenStore>(_ => new BwsPlaidTokenStore(
+            options.TokenProjectId ?? ""
+        ));
+        services.AddSingleton<IFinanceSource>(_ => new PlaidFinanceSource(
+            new Lazy<PlaidClient>(() => CreateClient(options))
+        ));
         services.AddSingleton<FinanceIngestor>();
         services.AddSingleton<PlaidWebhookVerifier>();
         services.AddSingleton<PlaidWebLink>();
@@ -41,8 +56,13 @@ public static class FinanceServiceCollectionExtensions
     {
         var clientId = PlaidSecrets.Read(options.ClientIdSecretId, "Plaid client id");
         var secret = PlaidSecrets.Read(options.ClientSecretSecretId, "Plaid client secret");
-        var environment = string.Equals(options.Environment, "Production", StringComparison.OrdinalIgnoreCase)
-            ? Going.Plaid.Environment.Production : Going.Plaid.Environment.Sandbox;
+        var environment = string.Equals(
+            options.Environment,
+            "Production",
+            StringComparison.OrdinalIgnoreCase
+        )
+            ? Going.Plaid.Environment.Production
+            : Going.Plaid.Environment.Sandbox;
         return new PlaidClient(environment, secret: secret, clientId: clientId);
     }
 }
@@ -52,8 +72,16 @@ public static class PlaidSecrets
 {
     public static string Read(string? secretId, string what)
     {
-        if (secretId is not { Length: > 0 }) throw new InvalidOperationException($"No Secrets Manager id is configured for the {what}.");
-        var fromVault = new ConfigurationBuilder().AddSecretsManager([new SecretMapping(secretId, "Secret")]).Build();
-        return fromVault["Secret"]?.Trim() ?? throw new InvalidOperationException($"Could not read the {what} from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?).");
+        if (secretId is not { Length: > 0 })
+            throw new InvalidOperationException(
+                $"No Secrets Manager id is configured for the {what}."
+            );
+        var fromVault = new ConfigurationBuilder()
+            .AddSecretsManager([new SecretMapping(secretId, "Secret")])
+            .Build();
+        return fromVault["Secret"]?.Trim()
+            ?? throw new InvalidOperationException(
+                $"Could not read the {what} from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?)."
+            );
     }
 }

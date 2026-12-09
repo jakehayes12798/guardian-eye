@@ -19,8 +19,10 @@ public sealed class PlaidLinkOptions
     public string Environment { get; set; } = "Sandbox";
     public string? ClientIdSecretId { get; set; }
     public string? ClientSecretSecretId { get; set; }
+
     /// <summary>The Secrets Manager project new access-token secrets are created in.</summary>
     public string? TokenProjectId { get; set; }
+
     /// <summary>The gateway's public https address; the hosted link page and the webhook are served under it.</summary>
     public string? PublicUrl { get; set; }
 
@@ -33,25 +35,49 @@ public sealed class PlaidLinkOptions
     }
 
     /// <summary>True when everything needed to link an account and receive webhooks is set.</summary>
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientIdSecretId) && !string.IsNullOrWhiteSpace(ClientSecretSecretId)
-        && !string.IsNullOrWhiteSpace(TokenProjectId) && Uri.TryCreate(PublicUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps;
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(ClientIdSecretId)
+        && !string.IsNullOrWhiteSpace(ClientSecretSecretId)
+        && !string.IsNullOrWhiteSpace(TokenProjectId)
+        && Uri.TryCreate(PublicUrl, UriKind.Absolute, out var u)
+        && u.Scheme == Uri.UriSchemeHttps;
 }
 
 /// <summary>What the callback did, in terms the gateway turns into a response.</summary>
-public enum PlaidCallbackKind { Connected, Expired, Failed }
+public enum PlaidCallbackKind
+{
+    Connected,
+    Expired,
+    Failed,
+}
 
 public sealed record PlaidCallbackResult(PlaidCallbackKind Kind, string Message);
 
 /// <summary>What one sync did.</summary>
-public sealed record SyncSummary(string Institution, int Added, int Modified, int Removed, string Status);
+public sealed record SyncSummary(
+    string Institution,
+    int Added,
+    int Modified,
+    int Removed,
+    string Status
+);
 
 /// <summary>
 /// Linking a person's bank from chat and keeping it synced, mirroring ADR-0019. <see cref="StartAsync"/> (a tool call) checks the caller
 /// may link that person and returns a link to the gateway's hosted page; <see cref="CompleteAsync"/> (the page's POST) consumes the state,
 /// exchanges Plaid's one-time public token and stores the access token in Secrets Manager. The assistant never sees a token or secret.
 /// </summary>
-public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store, AccessService access, IFinanceSource source, IPlaidTokenStore tokens,
-    FinanceIngestor ingestor, PlaidWebhookVerifier verifier, IDbContextFactory<FinanceDbContext> financeFactory, IDbContextFactory<CoreDbContext> coreFactory)
+public sealed class PlaidWebLink(
+    PlaidLinkOptions options,
+    PlaidLinkStore store,
+    AccessService access,
+    IFinanceSource source,
+    IPlaidTokenStore tokens,
+    FinanceIngestor ingestor,
+    PlaidWebhookVerifier verifier,
+    IDbContextFactory<FinanceDbContext> financeFactory,
+    IDbContextFactory<CoreDbContext> coreFactory
+)
 {
     public bool IsConfigured => options.IsConfigured;
 
@@ -60,34 +86,70 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
     /// <summary>
     /// Starts linking (or, with <paramref name="reconnectItemId"/>, re-signing-in) for a person the caller may manage, and returns the address to open.
     /// </summary>
-    public async Task<(string Url, string Person, DateTimeOffset ExpiresAt)> StartAsync(string? person, string? reconnectItemId, CancellationToken ct = default)
+    public async Task<(string Url, string Person, DateTimeOffset ExpiresAt)> StartAsync(
+        string? person,
+        string? reconnectItemId,
+        CancellationToken ct = default
+    )
     {
-        if (!options.IsConfigured) throw new InvalidOperationException("Linking a bank from chat is not set up on this server (see docs/operations.md).");
+        if (!options.IsConfigured)
+            throw new InvalidOperationException(
+                "Linking a bank from chat is not set up on this server (see docs/operations.md)."
+            );
         var (subject, caller) = await access.ResolveAsync(person, "start_plaid_link");
         await using (var core = await coreFactory.CreateDbContextAsync(ct))
-            if (caller.PersonId is not { } me || !await AccessService.CanManageAsync(core, me, subject.Id))
+            if (
+                caller.PersonId is not { } me
+                || !await AccessService.CanManageAsync(core, me, subject.Id)
+            )
             {
                 await access.LogAsync(caller, subject.Id, "start_plaid_link", "denied", 0);
-                throw new UnauthorizedAccessException("Only a person, or their guardian, can link their accounts.");
+                throw new UnauthorizedAccessException(
+                    "Only a person, or their guardian, can link their accounts."
+                );
             }
 
         string? updateToken = null;
         if (reconnectItemId is { Length: > 0 })
         {
             await using var db = await financeFactory.CreateDbContextAsync(ct);
-            var item = await db.PlaidItems.AsNoTracking().FirstOrDefaultAsync(i => i.SubjectId == subject.Id && i.ItemId == reconnectItemId, ct)
-                ?? throw new InvalidOperationException("No such connection for that person. List connections with list_plaid_connections.");
+            var item =
+                await db
+                    .PlaidItems.AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        i => i.SubjectId == subject.Id && i.ItemId == reconnectItemId,
+                        ct
+                    )
+                ?? throw new InvalidOperationException(
+                    "No such connection for that person. List connections with list_plaid_connections."
+                );
             updateToken = await tokens.ReadAsync(item.AccessTokenSecretId, ct);
         }
 
         LinkTokenResult link;
-        try { link = await source.CreateLinkTokenAsync(subject.Id.ToString(), Base + "/plaid/webhook", updateToken, ct); }
+        try
+        {
+            link = await source.CreateLinkTokenAsync(
+                subject.Id.ToString(),
+                Base + "/plaid/webhook",
+                updateToken,
+                ct
+            );
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warning("Plaid link token could not be created: {Reason}", ex.Message);
-            throw new InvalidOperationException("Could not start linking with Plaid. Try again later.");
+            throw new InvalidOperationException(
+                "Could not start linking with Plaid. Try again later."
+            );
         }
-        var pending = store.Add(link.LinkToken, caller.PersonId!.Value, caller.Login, subject.Id, DateTimeOffset.UtcNow + PlaidLinkStore.Lifetime);
+        var pending = store.Add(
+            link.LinkToken,
+            caller.PersonId!.Value,
+            caller.Login,
+            subject.Id,
+            DateTimeOffset.UtcNow + PlaidLinkStore.Lifetime
+        );
         await access.LogAsync(caller, subject.Id, "start_plaid_link", "allowed", 0);
         return ($"{Base}/plaid/link?state={pending.State}", subject.Name, pending.ExpiresAt);
     }
@@ -96,30 +158,64 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
     public string? LinkTokenFor(string? state) => store.Peek(state)?.LinkToken;
 
     /// <summary>Finishes a Link session the browser reports as successful. Never puts a token or secret in the message.</summary>
-    public async Task<PlaidCallbackResult> CompleteAsync(string? state, string? publicToken, string? institutionName, CancellationToken ct = default)
+    public async Task<PlaidCallbackResult> CompleteAsync(
+        string? state,
+        string? publicToken,
+        string? institutionName,
+        CancellationToken ct = default
+    )
     {
         var pending = store.Take(state);
-        if (pending is null) return new PlaidCallbackResult(PlaidCallbackKind.Expired, "This link has expired or was already used. Ask your assistant for a new one.");
-        if (string.IsNullOrWhiteSpace(publicToken)) return new PlaidCallbackResult(PlaidCallbackKind.Failed, "Linking did not complete. Ask your assistant to start again.");
+        if (pending is null)
+            return new PlaidCallbackResult(
+                PlaidCallbackKind.Expired,
+                "This link has expired or was already used. Ask your assistant for a new one."
+            );
+        if (string.IsNullOrWhiteSpace(publicToken))
+            return new PlaidCallbackResult(
+                PlaidCallbackKind.Failed,
+                "Linking did not complete. Ask your assistant to start again."
+            );
 
         using var scope = AuditContext.Begin(pending.Login, "remote", Guid.NewGuid().ToString("N"));
         try
         {
             await using (var core = await coreFactory.CreateDbContextAsync(ct))
-                if (!await AccessService.CanManageAsync(core, pending.CallerPersonId, pending.SubjectId))
-                    return new PlaidCallbackResult(PlaidCallbackKind.Failed, "That link is no longer allowed. Ask your assistant to start again.");
+                if (
+                    !await AccessService.CanManageAsync(
+                        core,
+                        pending.CallerPersonId,
+                        pending.SubjectId
+                    )
+                )
+                    return new PlaidCallbackResult(
+                        PlaidCallbackKind.Failed,
+                        "That link is no longer allowed. Ask your assistant to start again."
+                    );
 
             var exchanged = await source.ExchangePublicTokenAsync(publicToken, ct);
             var householdId = await access.HouseholdIdAsync();
             await using var db = await financeFactory.CreateDbContextAsync(ct);
-            var item = await db.PlaidItems.FirstOrDefaultAsync(i => i.ItemId == exchanged.ItemId, ct);
+            var item = await db.PlaidItems.FirstOrDefaultAsync(
+                i => i.ItemId == exchanged.ItemId,
+                ct
+            );
             if (item is null)
             {
-                var secretId = await tokens.CreateAsync($"Plaid:Item:{exchanged.ItemId}", exchanged.AccessToken, ct);
+                var secretId = await tokens.CreateAsync(
+                    $"Plaid:Item:{exchanged.ItemId}",
+                    exchanged.AccessToken,
+                    ct
+                );
                 item = new PlaidItem
                 {
-                    HouseholdId = householdId, SubjectId = pending.SubjectId, ItemId = exchanged.ItemId, AccessTokenSecretId = secretId,
-                    InstitutionName = string.IsNullOrWhiteSpace(institutionName) ? "Bank" : institutionName.Trim(),
+                    HouseholdId = householdId,
+                    SubjectId = pending.SubjectId,
+                    ItemId = exchanged.ItemId,
+                    AccessTokenSecretId = secretId,
+                    InstitutionName = string.IsNullOrWhiteSpace(institutionName)
+                        ? "Bank"
+                        : institutionName.Trim(),
                 };
                 db.PlaidItems.Add(item);
             }
@@ -130,12 +226,18 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
             }
             await db.SaveChangesAsync(ct);
             await SyncAsync(item.Id, ct);
-            return new PlaidCallbackResult(PlaidCallbackKind.Connected, "Your bank is linked. You can close this tab.");
+            return new PlaidCallbackResult(
+                PlaidCallbackKind.Connected,
+                "Your bank is linked. You can close this tab."
+            );
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warning("Plaid link could not be completed: {Reason}", ex.Message);
-            return new PlaidCallbackResult(PlaidCallbackKind.Failed, "Linking did not finish. Ask your assistant to check the connection.");
+            return new PlaidCallbackResult(
+                PlaidCallbackKind.Failed,
+                "Linking did not finish. Ask your assistant to check the connection."
+            );
         }
     }
 
@@ -145,7 +247,9 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
         await using var db = await financeFactory.CreateDbContextAsync(ct);
         var item = await db.PlaidItems.FirstAsync(i => i.Id == plaidItemId, ct);
         var actor = AuditContext.Current.Actor;
-        int added = 0, modified = 0, removed = 0;
+        int added = 0,
+            modified = 0,
+            removed = 0;
         try
         {
             var accessToken = await tokens.ReadAsync(item.AccessTokenSecretId, ct);
@@ -159,16 +263,35 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
                     while (true)
                     {
                         var page = await source.SyncTransactionsAsync(accessToken, cursor, ct);
-                        var run = await ingestor.RunAsync(item.HouseholdId, item.SubjectId, item.Id, page, accounts, actor, ct);
-                        (added, modified, removed) = (added + run.Added, modified + run.Modified, removed + run.Removed);
+                        var run = await ingestor.RunAsync(
+                            item.HouseholdId,
+                            item.SubjectId,
+                            item.Id,
+                            page,
+                            accounts,
+                            actor,
+                            ct
+                        );
+                        (added, modified, removed) = (
+                            added + run.Added,
+                            modified + run.Modified,
+                            removed + run.Removed
+                        );
                         cursor = page.NextCursor;
-                        if (!page.HasMore) break;
+                        if (!page.HasMore)
+                            break;
                     }
                     item.Cursor = cursor;
                     break;
                 }
                 // Plaid asks for a restart from the cursor the loop began with; replaying pages is safe because the merge is idempotent.
-                catch (Exception ex) when (attempt == 0 && ex.Message.Contains("TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION", StringComparison.Ordinal)) { }
+                catch (Exception ex)
+                    when (attempt == 0
+                        && ex.Message.Contains(
+                            "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+                            StringComparison.Ordinal
+                        )
+                    ) { }
             }
             item.Status = PlaidItem.Active;
             item.LastError = null;
@@ -179,7 +302,8 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warning("Plaid sync failed for item {ItemId}: {Reason}", item.ItemId, ex.Message);
-            if (ex.Message.Contains("ITEM_LOGIN_REQUIRED", StringComparison.Ordinal)) item.Status = PlaidItem.NeedsReconnect;
+            if (ex.Message.Contains("ITEM_LOGIN_REQUIRED", StringComparison.Ordinal))
+                item.Status = PlaidItem.NeedsReconnect;
             item.LastError = ex.Message.Length > 900 ? ex.Message[..900] : ex.Message;
             await db.SaveChangesAsync(CancellationToken.None);
             throw;
@@ -187,14 +311,27 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
     }
 
     /// <summary>Syncs every active item belonging to a person the caller may read (the sync_finance_item tool).</summary>
-    public async Task<List<SyncSummary>> SyncPersonAsync(string? person, string? institution, CancellationToken ct = default)
+    public async Task<List<SyncSummary>> SyncPersonAsync(
+        string? person,
+        string? institution,
+        CancellationToken ct = default
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "sync_finance_item");
         await using var db = await financeFactory.CreateDbContextAsync(ct);
-        var items = await db.PlaidItems.AsNoTracking().Where(i => i.SubjectId == subject.Id).ToListAsync(ct);
-        if (institution is { Length: > 0 }) items = items.Where(i => i.InstitutionName.Contains(institution, StringComparison.OrdinalIgnoreCase)).ToList();
+        var items = await db
+            .PlaidItems.AsNoTracking()
+            .Where(i => i.SubjectId == subject.Id)
+            .ToListAsync(ct);
+        if (institution is { Length: > 0 })
+            items = items
+                .Where(i =>
+                    i.InstitutionName.Contains(institution, StringComparison.OrdinalIgnoreCase)
+                )
+                .ToList();
         var results = new List<SyncSummary>();
-        foreach (var item in items) results.Add(await SyncAsync(item.Id, ct));
+        foreach (var item in items)
+            results.Add(await SyncAsync(item.Id, ct));
         await access.LogReadAsync(caller, subject.Id, "sync_finance_item", results.Count);
         return results;
     }
@@ -203,9 +340,14 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
     /// Handles a Plaid webhook. Returns false (and does nothing) when the signature is not Plaid's. A SYNC_UPDATES_AVAILABLE starts a
     /// sync in the background so Plaid's request returns quickly; a login-required error marks the item for reconnecting.
     /// </summary>
-    public async Task<bool> HandleWebhookAsync(string body, string? verificationJwt, CancellationToken ct = default)
+    public async Task<bool> HandleWebhookAsync(
+        string body,
+        string? verificationJwt,
+        CancellationToken ct = default
+    )
     {
-        if (!await verifier.VerifyAsync(verificationJwt, body, ct)) return false;
+        if (!await verifier.VerifyAsync(verificationJwt, body, ct))
+            return false;
         try
         {
             using var doc = JsonDocument.Parse(body);
@@ -213,26 +355,55 @@ public sealed class PlaidWebLink(PlaidLinkOptions options, PlaidLinkStore store,
             var type = root.TryGetProperty("webhook_type", out var t) ? t.GetString() : null;
             var code = root.TryGetProperty("webhook_code", out var c) ? c.GetString() : null;
             var itemId = root.TryGetProperty("item_id", out var i) ? i.GetString() : null;
-            if (itemId is null) return true;
+            if (itemId is null)
+                return true;
 
             await using var db = await financeFactory.CreateDbContextAsync(ct);
             var item = await db.PlaidItems.FirstOrDefaultAsync(x => x.ItemId == itemId, ct);
-            if (item is null) return true;
+            if (item is null)
+                return true;
 
             if (type == "TRANSACTIONS" && code == "SYNC_UPDATES_AVAILABLE")
             {
                 var id = item.Id;
                 _ = Task.Run(async () =>
                 {
-                    using var scope = AuditContext.Begin("plaid-webhook", "remote", Guid.NewGuid().ToString("N"));
-                    try { await SyncAsync(id, CancellationToken.None); }
-                    catch (Exception ex) { Log.Warning("Webhook-triggered sync failed for item {ItemId}: {Reason}", itemId, ex.Message); }
+                    using var scope = AuditContext.Begin(
+                        "plaid-webhook",
+                        "remote",
+                        Guid.NewGuid().ToString("N")
+                    );
+                    try
+                    {
+                        await SyncAsync(id, CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warning(
+                            "Webhook-triggered sync failed for item {ItemId}: {Reason}",
+                            itemId,
+                            ex.Message
+                        );
+                    }
                 });
             }
-            else if (type == "ITEM" && (code == "PENDING_EXPIRATION" || code == "PENDING_DISCONNECT" || code == "LOGIN_REPAIRED" || code == "ERROR"))
+            else if (
+                type == "ITEM"
+                && (
+                    code == "PENDING_EXPIRATION"
+                    || code == "PENDING_DISCONNECT"
+                    || code == "LOGIN_REPAIRED"
+                    || code == "ERROR"
+                )
+            )
             {
-                if (code == "LOGIN_REPAIRED") { item.Status = PlaidItem.Active; item.LastError = null; }
-                else item.Status = PlaidItem.NeedsReconnect;
+                if (code == "LOGIN_REPAIRED")
+                {
+                    item.Status = PlaidItem.Active;
+                    item.LastError = null;
+                }
+                else
+                    item.Status = PlaidItem.NeedsReconnect;
                 await db.SaveChangesAsync(ct);
             }
         }

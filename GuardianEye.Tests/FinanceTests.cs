@@ -20,22 +20,50 @@ public sealed class FakeFinanceSource : IFinanceSource
     public Exception? SyncFailure { get; set; }
     public WebhookKey? Key { get; set; }
 
-    public Task<LinkTokenResult> CreateLinkTokenAsync(string clientUserId, string webhookUrl, string? updateModeAccessToken, CancellationToken ct) =>
-        Task.FromResult(new LinkTokenResult("link-sandbox-" + Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow.AddMinutes(30)));
+    public Task<LinkTokenResult> CreateLinkTokenAsync(
+        string clientUserId,
+        string webhookUrl,
+        string? updateModeAccessToken,
+        CancellationToken ct
+    ) =>
+        Task.FromResult(
+            new LinkTokenResult(
+                "link-sandbox-" + Guid.NewGuid().ToString("N"),
+                DateTimeOffset.UtcNow.AddMinutes(30)
+            )
+        );
 
-    public Task<ExchangeResult> ExchangePublicTokenAsync(string publicToken, CancellationToken ct) =>
-        Task.FromResult(new ExchangeResult("access-sandbox-" + Guid.NewGuid().ToString("N"), "item-" + Guid.NewGuid().ToString("N")[..10], null));
+    public Task<ExchangeResult> ExchangePublicTokenAsync(
+        string publicToken,
+        CancellationToken ct
+    ) =>
+        Task.FromResult(
+            new ExchangeResult(
+                "access-sandbox-" + Guid.NewGuid().ToString("N"),
+                "item-" + Guid.NewGuid().ToString("N")[..10],
+                null
+            )
+        );
 
-    public Task<IReadOnlyList<SourceAccount>> GetAccountsAsync(string accessToken, CancellationToken ct) => Task.FromResult<IReadOnlyList<SourceAccount>>(Accounts.ToList());
+    public Task<IReadOnlyList<SourceAccount>> GetAccountsAsync(
+        string accessToken,
+        CancellationToken ct
+    ) => Task.FromResult<IReadOnlyList<SourceAccount>>(Accounts.ToList());
 
-    public Task<SyncPage> SyncTransactionsAsync(string accessToken, string? cursor, CancellationToken ct)
+    public Task<SyncPage> SyncTransactionsAsync(
+        string accessToken,
+        string? cursor,
+        CancellationToken ct
+    )
     {
         CursorsSeen.Add(cursor);
-        if (SyncFailure is { } failure) throw failure;
+        if (SyncFailure is { } failure)
+            throw failure;
         return Task.FromResult(Pages.Dequeue());
     }
 
-    public Task<WebhookKey> GetWebhookKeyAsync(string keyId, CancellationToken ct) => Task.FromResult(Key ?? throw new InvalidOperationException("no key"));
+    public Task<WebhookKey> GetWebhookKeyAsync(string keyId, CancellationToken ct) =>
+        Task.FromResult(Key ?? throw new InvalidOperationException("no key"));
 }
 
 public sealed class FakeTokenStore : IPlaidTokenStore
@@ -49,7 +77,8 @@ public sealed class FakeTokenStore : IPlaidTokenStore
         return Task.FromResult(id);
     }
 
-    public Task<string> ReadAsync(string secretId, CancellationToken ct) => Task.FromResult(_secrets[secretId]);
+    public Task<string> ReadAsync(string secretId, CancellationToken ct) =>
+        Task.FromResult(_secrets[secretId]);
 }
 
 /// <summary>Finance Lens: idempotent sync (ADR-0009), cursor handling, access isolation (ADR-0017) and webhook verification. Fixtures are synthetic.</summary>
@@ -58,29 +87,75 @@ public class FinanceTests(DbFixture fx)
 {
     private static string Uid(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..10];
 
-    private static SourceTransaction Txn(string id, string accountId, decimal amount = 12.34m, string name = "Coffee", bool pending = false) =>
-        new(id, accountId, amount, "USD", new DateOnly(2026, 12, 1), null, name, name, "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", pending);
+    private static SourceTransaction Txn(
+        string id,
+        string accountId,
+        decimal amount = 12.34m,
+        string name = "Coffee",
+        bool pending = false
+    ) =>
+        new(
+            id,
+            accountId,
+            amount,
+            "USD",
+            new DateOnly(2026, 12, 1),
+            null,
+            name,
+            name,
+            "FOOD_AND_DRINK",
+            "FOOD_AND_DRINK_COFFEE",
+            pending
+        );
 
-    private static SourceAccount Account(string id) => new(id, "Checking " + id, null, "0000", "depository", "checking", 100m, 90m, "USD");
+    private static SourceAccount Account(string id) =>
+        new(id, "Checking " + id, null, "0000", "depository", "checking", 100m, 90m, "USD");
 
-    private static SyncPage Page(IEnumerable<SourceTransaction>? added = null, IEnumerable<SourceTransaction>? modified = null,
-        IEnumerable<string>? removed = null, string next = "cursor-1", bool more = false) =>
-        new((added ?? []).ToList(), (modified ?? []).ToList(), (removed ?? []).ToList(), next, more);
+    private static SyncPage Page(
+        IEnumerable<SourceTransaction>? added = null,
+        IEnumerable<SourceTransaction>? modified = null,
+        IEnumerable<string>? removed = null,
+        string next = "cursor-1",
+        bool more = false
+    ) =>
+        new(
+            (added ?? []).ToList(),
+            (modified ?? []).ToList(),
+            (removed ?? []).ToList(),
+            next,
+            more
+        );
 
     /// <summary>A person with one linked item whose access token is in the fake vault.</summary>
-    private async Task<((Guid Id, string Login, string Name) Person, PlaidItem Item, string AccountId)> LinkedPerson()
+    private async Task<(
+        (Guid Id, string Login, string Name) Person,
+        PlaidItem Item,
+        string AccountId
+    )> LinkedPerson()
     {
         var person = fx.NewPerson();
         var secretId = await fx.Get<FakeTokenStore>().CreateAsync("t", "access-token", default);
         await using var db = fx.Finance();
-        var item = new PlaidItem { HouseholdId = fx.HouseholdId, SubjectId = person.Id, ItemId = Uid("item"), AccessTokenSecretId = secretId, InstitutionName = Uid("Bank") };
+        var item = new PlaidItem
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            ItemId = Uid("item"),
+            AccessTokenSecretId = secretId,
+            InstitutionName = Uid("Bank"),
+        };
         db.PlaidItems.Add(item);
         await db.SaveChangesAsync();
         return (person, item, Uid("acc"));
     }
 
-    private async Task<IngestRun> Ingest(PlaidItem item, SyncPage page, params SourceAccount[] accounts) =>
-        await fx.Get<FinanceIngestor>().RunAsync(item.HouseholdId, item.SubjectId, item.Id, page, accounts, "test", default);
+    private async Task<IngestRun> Ingest(
+        PlaidItem item,
+        SyncPage page,
+        params SourceAccount[] accounts
+    ) =>
+        await fx.Get<FinanceIngestor>()
+            .RunAsync(item.HouseholdId, item.SubjectId, item.Id, page, accounts, "test", default);
 
     [DbFact]
     public async Task Replaying_the_same_page_adds_nothing()
@@ -111,7 +186,10 @@ public class FinanceTests(DbFixture fx)
         Assert.Equal(1, first.Modified);
         Assert.Equal(0, replay.Modified);
         await using var db = fx.Finance();
-        var rows = await db.Transactions.Where(t => t.PlaidTransactionId == id).OrderBy(t => t.Version).ToListAsync();
+        var rows = await db
+            .Transactions.Where(t => t.PlaidTransactionId == id)
+            .OrderBy(t => t.Version)
+            .ToListAsync();
         Assert.Equal(2, rows.Count);
         Assert.False(rows[0].IsCurrent);
         Assert.NotNull(rows[0].SupersededAt);
@@ -151,7 +229,11 @@ public class FinanceTests(DbFixture fx)
         source.Pages.Enqueue(Page(added: [Txn(Uid("t1"), acc)], next: "c1", more: true));
         source.Pages.Enqueue(Page(added: [Txn(Uid("t2"), acc)], next: "c2", more: false));
 
-        using (DbFixture.As("local")) { var summary = await fx.Get<PlaidWebLink>().SyncAsync(item.Id); Assert.Equal(2, summary.Added); }
+        using (DbFixture.As("local"))
+        {
+            var summary = await fx.Get<PlaidWebLink>().SyncAsync(item.Id);
+            Assert.Equal(2, summary.Added);
+        }
 
         await using (var db = fx.Finance())
         {
@@ -163,7 +245,8 @@ public class FinanceTests(DbFixture fx)
 
         source.CursorsSeen.Clear();
         source.Pages.Enqueue(Page(next: "c3"));
-        using (DbFixture.As("local")) await fx.Get<PlaidWebLink>().SyncAsync(item.Id);
+        using (DbFixture.As("local"))
+            await fx.Get<PlaidWebLink>().SyncAsync(item.Id);
         Assert.Equal(new string?[] { "c2" }, source.CursorsSeen);
     }
 
@@ -175,16 +258,27 @@ public class FinanceTests(DbFixture fx)
         var source = fx.Get<FakeFinanceSource>();
         source.Accounts.Clear();
         source.Accounts.Add(Account(acc));
-        source.SyncFailure = new InvalidOperationException("ITEM_LOGIN_REQUIRED: the login details of this item have changed");
+        source.SyncFailure = new InvalidOperationException(
+            "ITEM_LOGIN_REQUIRED: the login details of this item have changed"
+        );
 
         try
         {
-            using (DbFixture.As("local")) await Assert.ThrowsAsync<InvalidOperationException>(() => fx.Get<PlaidWebLink>().SyncAsync(item.Id));
+            using (DbFixture.As("local"))
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    fx.Get<PlaidWebLink>().SyncAsync(item.Id)
+                );
         }
-        finally { source.SyncFailure = null; }
+        finally
+        {
+            source.SyncFailure = null;
+        }
 
         await using var db = fx.Finance();
-        Assert.Equal(1, await db.Transactions.CountAsync(t => t.SubjectId == person.Id && t.IsCurrent));
+        Assert.Equal(
+            1,
+            await db.Transactions.CountAsync(t => t.SubjectId == person.Id && t.IsCurrent)
+        );
         var saved = await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
         Assert.Equal(PlaidItem.NeedsReconnect, saved.Status);
         Assert.Contains("ITEM_LOGIN_REQUIRED", saved.LastError);
@@ -194,47 +288,105 @@ public class FinanceTests(DbFixture fx)
     public async Task A_member_with_no_grant_is_refused_by_every_tool_that_names_another_person()
     {
         var (owner, item, acc) = await LinkedPerson();
-        await Ingest(item, Page(added: [Txn(Uid("t"), acc, name: "Secret Merchant")]), Account(acc));
+        await Ingest(
+            item,
+            Page(added: [Txn(Uid("t"), acc, name: "Secret Merchant")]),
+            Account(acc)
+        );
         var stranger = fx.NewPerson();
         var tools = fx.Get<FinanceTools>();
 
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.ListFinanceAccounts(owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.GetAccountBalances(owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.GetTransactions(owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.ListPlaidConnections(owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.SyncFinanceItem(owner.Name));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.StartPlaidLink(owner.Name));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.ListFinanceAccounts(owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.GetAccountBalances(owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.GetTransactions(owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.ListPlaidConnections(owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.SyncFinanceItem(owner.Name)
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.StartPlaidLink(owner.Name)
+            );
             Assert.DoesNotContain("Secret Merchant", await tools.GetTransactions("me"));
         }
 
         await using var core = fx.Core();
-        Assert.True(await core.AccessLog.CountAsync(l => l.CallerPersonId == stranger.Id && l.Domain == "finance" && l.Outcome == "denied") >= 6);
+        Assert.True(
+            await core.AccessLog.CountAsync(l =>
+                l.CallerPersonId == stranger.Id && l.Domain == "finance" && l.Outcome == "denied"
+            ) >= 6
+        );
     }
 
     [DbFact]
     public async Task A_finance_grant_or_an_active_guardian_can_read_but_a_health_grant_cannot()
     {
         var (owner, item, acc) = await LinkedPerson();
-        await Ingest(item, Page(added: [Txn(Uid("t"), acc, name: "Shared Merchant")]), Account(acc));
+        await Ingest(
+            item,
+            Page(added: [Txn(Uid("t"), acc, name: "Shared Merchant")]),
+            Account(acc)
+        );
         var tools = fx.Get<FinanceTools>();
         var healthOnly = fx.NewPerson();
         var financeGrantee = fx.NewPerson();
         var guardian = fx.NewPerson();
         await using (var core = fx.Core())
         {
-            core.AccessGrants.Add(new AccessGrant { HouseholdId = fx.HouseholdId, SubjectId = owner.Id, GranteeId = healthOnly.Id, Domain = "health", CreatedBy = owner.Id });
-            core.AccessGrants.Add(new AccessGrant { HouseholdId = fx.HouseholdId, SubjectId = owner.Id, GranteeId = financeGrantee.Id, Domain = "finance", CreatedBy = owner.Id });
-            core.Guardianships.Add(new Guardianship { HouseholdId = fx.HouseholdId, GuardianId = guardian.Id, ChildId = owner.Id, StartsOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1) });
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = healthOnly.Id,
+                    Domain = "health",
+                    CreatedBy = owner.Id,
+                }
+            );
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = financeGrantee.Id,
+                    Domain = "finance",
+                    CreatedBy = owner.Id,
+                }
+            );
+            core.Guardianships.Add(
+                new Guardianship
+                {
+                    HouseholdId = fx.HouseholdId,
+                    GuardianId = guardian.Id,
+                    ChildId = owner.Id,
+                    StartsOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1),
+                }
+            );
             await core.SaveChangesAsync();
         }
 
-        using (DbFixture.As(healthOnly.Login)) await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.GetTransactions(owner.Name));
-        using (DbFixture.As(financeGrantee.Login)) Assert.Contains("Shared Merchant", await tools.GetTransactions(owner.Name));
-        using (DbFixture.As(guardian.Login)) Assert.Contains("Shared Merchant", await tools.GetTransactions(owner.Name));
+        using (DbFixture.As(healthOnly.Login))
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.GetTransactions(owner.Name)
+            );
+        using (DbFixture.As(financeGrantee.Login))
+            Assert.Contains("Shared Merchant", await tools.GetTransactions(owner.Name));
+        using (DbFixture.As(guardian.Login))
+            Assert.Contains("Shared Merchant", await tools.GetTransactions(owner.Name));
         // A grantee can read but cannot link or reconnect someone else's bank.
-        using (DbFixture.As(financeGrantee.Login)) await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.StartPlaidLink(owner.Name));
+        using (DbFixture.As(financeGrantee.Login))
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.StartPlaidLink(owner.Name)
+            );
     }
 
     [DbFact]
@@ -243,7 +395,8 @@ public class FinanceTests(DbFixture fx)
         var person = fx.NewPerson();
         var plaid = fx.Get<PlaidWebLink>();
         string url;
-        using (DbFixture.As(person.Login)) (url, _, _) = await plaid.StartAsync("me", null);
+        using (DbFixture.As(person.Login))
+            (url, _, _) = await plaid.StartAsync("me", null);
 
         Assert.StartsWith("https://gateway.test.example/plaid/link?state=", url);
         Assert.DoesNotContain("link-sandbox", url);
@@ -267,13 +420,25 @@ public class FinanceTests(DbFixture fx)
         var clock = new ManualClock(DateTimeOffset.UtcNow);
         var store = new PlaidLinkStore(clock);
         var subject = Guid.NewGuid();
-        var pending = store.Add("link-token", Guid.NewGuid(), "login", subject, clock.GetUtcNow() + PlaidLinkStore.Lifetime);
+        var pending = store.Add(
+            "link-token",
+            Guid.NewGuid(),
+            "login",
+            subject,
+            clock.GetUtcNow() + PlaidLinkStore.Lifetime
+        );
 
         Assert.NotNull(store.Peek(pending.State));
         Assert.NotNull(store.Take(pending.State));
         Assert.Null(store.Take(pending.State));
 
-        var later = store.Add("link-token", Guid.NewGuid(), "login", subject, clock.GetUtcNow() + PlaidLinkStore.Lifetime);
+        var later = store.Add(
+            "link-token",
+            Guid.NewGuid(),
+            "login",
+            subject,
+            clock.GetUtcNow() + PlaidLinkStore.Lifetime
+        );
         clock.Now += PlaidLinkStore.Lifetime + TimeSpan.FromSeconds(1);
         Assert.Null(store.Take(later.State));
     }
@@ -286,33 +451,60 @@ public class FinanceTests(DbFixture fx)
         var source = new FakeFinanceSource { Key = new WebhookKey(B64(p.Q.X!), B64(p.Q.Y!)) };
         var clock = new ManualClock(DateTimeOffset.UtcNow);
         var verifier = new PlaidWebhookVerifier(source, clock);
-        const string body = "{\"webhook_type\":\"TRANSACTIONS\",\"webhook_code\":\"SYNC_UPDATES_AVAILABLE\",\"item_id\":\"x\"}";
+        const string body =
+            "{\"webhook_type\":\"TRANSACTIONS\",\"webhook_code\":\"SYNC_UPDATES_AVAILABLE\",\"item_id\":\"x\"}";
 
         string Jwt(string payloadBody, DateTimeOffset issued)
         {
-            var header = B64(Encoding.UTF8.GetBytes("{\"alg\":\"ES256\",\"kid\":\"key-1\",\"typ\":\"JWT\"}"));
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payloadBody))).ToLowerInvariant();
-            var claims = B64(Encoding.UTF8.GetBytes($"{{\"iat\":{issued.ToUnixTimeSeconds()},\"request_body_sha256\":\"{hash}\"}}"));
-            var sig = ecdsa.SignData(Encoding.ASCII.GetBytes(header + "." + claims), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            var header = B64(
+                Encoding.UTF8.GetBytes("{\"alg\":\"ES256\",\"kid\":\"key-1\",\"typ\":\"JWT\"}")
+            );
+            var hash = Convert
+                .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payloadBody)))
+                .ToLowerInvariant();
+            var claims = B64(
+                Encoding.UTF8.GetBytes(
+                    $"{{\"iat\":{issued.ToUnixTimeSeconds()},\"request_body_sha256\":\"{hash}\"}}"
+                )
+            );
+            var sig = ecdsa.SignData(
+                Encoding.ASCII.GetBytes(header + "." + claims),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation
+            );
             return header + "." + claims + "." + B64(sig);
         }
 
         Assert.True(await verifier.VerifyAsync(Jwt(body, clock.GetUtcNow()), body, default));
         Assert.False(await verifier.VerifyAsync(Jwt(body, clock.GetUtcNow()), body + " ", default));
-        Assert.False(await verifier.VerifyAsync(Jwt(body, clock.GetUtcNow().AddMinutes(-10)), body, default));
+        Assert.False(
+            await verifier.VerifyAsync(Jwt(body, clock.GetUtcNow().AddMinutes(-10)), body, default)
+        );
         Assert.False(await verifier.VerifyAsync(null, body, default));
         Assert.False(await verifier.VerifyAsync("not.a.jwt", body, default));
         using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var forged = Jwt(body, clock.GetUtcNow()).Split('.');
-        var forgedSig = other.SignData(Encoding.ASCII.GetBytes(forged[0] + "." + forged[1]), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-        Assert.False(await verifier.VerifyAsync(forged[0] + "." + forged[1] + "." + B64(forgedSig), body, default));
+        var forgedSig = other.SignData(
+            Encoding.ASCII.GetBytes(forged[0] + "." + forged[1]),
+            HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation
+        );
+        Assert.False(
+            await verifier.VerifyAsync(
+                forged[0] + "." + forged[1] + "." + B64(forgedSig),
+                body,
+                default
+            )
+        );
     }
 
-    private static string B64(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    private static string B64(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = start;
+
         public override DateTimeOffset GetUtcNow() => Now;
     }
 }

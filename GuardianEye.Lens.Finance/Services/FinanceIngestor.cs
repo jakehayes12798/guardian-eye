@@ -13,18 +13,33 @@ namespace GuardianEye.Lens.Finance.Services;
 /// </summary>
 public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
 {
-    public async Task<IngestRun> RunAsync(Guid householdId, Guid subjectId, Guid plaidItemId, SyncPage page,
-        IReadOnlyList<SourceAccount> accounts, string actor, CancellationToken ct)
+    public async Task<IngestRun> RunAsync(
+        Guid householdId,
+        Guid subjectId,
+        Guid plaidItemId,
+        SyncPage page,
+        IReadOnlyList<SourceAccount> accounts,
+        string actor,
+        CancellationToken ct
+    )
     {
         await using var db = await factory.CreateDbContextAsync(ct);
-        var run = new IngestRun { HouseholdId = householdId, SubjectId = subjectId, PlaidItemId = plaidItemId, Actor = actor };
+        var run = new IngestRun
+        {
+            HouseholdId = householdId,
+            SubjectId = subjectId,
+            PlaidItemId = plaidItemId,
+            Actor = actor,
+        };
         db.IngestRuns.Add(run);
         await db.SaveChangesAsync(ct);
 
-        foreach (var a in accounts) await UpsertAccountAsync(db, householdId, subjectId, plaidItemId, a, ct);
+        foreach (var a in accounts)
+            await UpsertAccountAsync(db, householdId, subjectId, plaidItemId, a, ct);
         await db.SaveChangesAsync(ct);
 
-        var accountIdByPlaidId = await db.Accounts.Where(a => a.PlaidItemId == plaidItemId)
+        var accountIdByPlaidId = await db
+            .Accounts.Where(a => a.PlaidItemId == plaidItemId)
             .ToDictionaryAsync(a => a.PlaidAccountId, a => a.Id, ct);
 
         await MergeTransactionsAsync(db, householdId, subjectId, run, accountIdByPlaidId, page, ct);
@@ -35,17 +50,38 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
         return run;
     }
 
-    private static async Task UpsertAccountAsync(FinanceDbContext db, Guid householdId, Guid subjectId, Guid plaidItemId, SourceAccount a, CancellationToken ct)
+    private static async Task UpsertAccountAsync(
+        FinanceDbContext db,
+        Guid householdId,
+        Guid subjectId,
+        Guid plaidItemId,
+        SourceAccount a,
+        CancellationToken ct
+    )
     {
-        var existing = await db.Accounts.FirstOrDefaultAsync(x => x.PlaidAccountId == a.AccountId, ct);
+        var existing = await db.Accounts.FirstOrDefaultAsync(
+            x => x.PlaidAccountId == a.AccountId,
+            ct
+        );
         if (existing is null)
         {
-            db.Accounts.Add(new FinanceAccount
-            {
-                HouseholdId = householdId, SubjectId = subjectId, PlaidItemId = plaidItemId, PlaidAccountId = a.AccountId,
-                Name = a.Name, OfficialName = a.OfficialName, Mask = a.Mask, Type = a.Type, Subtype = a.Subtype,
-                CurrentBalance = a.CurrentBalance, AvailableBalance = a.AvailableBalance, IsoCurrencyCode = a.IsoCurrencyCode,
-            });
+            db.Accounts.Add(
+                new FinanceAccount
+                {
+                    HouseholdId = householdId,
+                    SubjectId = subjectId,
+                    PlaidItemId = plaidItemId,
+                    PlaidAccountId = a.AccountId,
+                    Name = a.Name,
+                    OfficialName = a.OfficialName,
+                    Mask = a.Mask,
+                    Type = a.Type,
+                    Subtype = a.Subtype,
+                    CurrentBalance = a.CurrentBalance,
+                    AvailableBalance = a.AvailableBalance,
+                    IsoCurrencyCode = a.IsoCurrencyCode,
+                }
+            );
         }
         else
         {
@@ -67,11 +103,25 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
     /// ADR-0009: "preserve corrections instead of silently overwriting"). Increments <paramref name="run"/>'s
     /// Added/Modified/Removed counters as it goes.
     /// </summary>
-    private static async Task MergeTransactionsAsync(FinanceDbContext db, Guid householdId, Guid subjectId, IngestRun run,
-        IReadOnlyDictionary<string, Guid> accountIdByPlaidId, SyncPage page, CancellationToken ct)
+    private static async Task MergeTransactionsAsync(
+        FinanceDbContext db,
+        Guid householdId,
+        Guid subjectId,
+        IngestRun run,
+        IReadOnlyDictionary<string, Guid> accountIdByPlaidId,
+        SyncPage page,
+        CancellationToken ct
+    )
     {
-        var ids = page.Added.Concat(page.Modified).Select(t => t.TransactionId).Concat(page.RemovedTransactionIds).Distinct().ToList();
-        var existing = await db.Transactions.Where(t => ids.Contains(t.PlaidTransactionId)).ToListAsync(ct);
+        var ids = page
+            .Added.Concat(page.Modified)
+            .Select(t => t.TransactionId)
+            .Concat(page.RemovedTransactionIds)
+            .Distinct()
+            .ToList();
+        var existing = await db
+            .Transactions.Where(t => ids.Contains(t.PlaidTransactionId))
+            .ToListAsync(ct);
         var seen = existing.Select(t => t.PlaidTransactionId).ToHashSet();
         var current = existing.Where(t => t.IsCurrent).ToDictionary(t => t.PlaidTransactionId);
         var warnings = new List<string>();
@@ -81,15 +131,30 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
         {
             if (!accountIdByPlaidId.TryGetValue(s.AccountId, out var accountId))
             {
-                warnings.Add($"Skipped transaction {s.TransactionId}: unknown account {s.AccountId}.");
+                warnings.Add(
+                    $"Skipped transaction {s.TransactionId}: unknown account {s.AccountId}."
+                );
                 return null;
             }
             return new FinanceTransaction
             {
-                HouseholdId = householdId, SubjectId = subjectId, FinanceAccountId = accountId, PlaidTransactionId = s.TransactionId,
-                Version = version, IsCurrent = true, Amount = s.Amount, IsoCurrencyCode = s.IsoCurrencyCode, Date = s.Date,
-                AuthorizedDate = s.AuthorizedDate, MerchantName = s.MerchantName, Name = s.Name, CategoryPrimary = s.CategoryPrimary,
-                CategoryDetailed = s.CategoryDetailed, Pending = s.Pending, IngestRunId = run.Id, IngestedAt = now,
+                HouseholdId = householdId,
+                SubjectId = subjectId,
+                FinanceAccountId = accountId,
+                PlaidTransactionId = s.TransactionId,
+                Version = version,
+                IsCurrent = true,
+                Amount = s.Amount,
+                IsoCurrencyCode = s.IsoCurrencyCode,
+                Date = s.Date,
+                AuthorizedDate = s.AuthorizedDate,
+                MerchantName = s.MerchantName,
+                Name = s.Name,
+                CategoryPrimary = s.CategoryPrimary,
+                CategoryDetailed = s.CategoryDetailed,
+                Pending = s.Pending,
+                IngestRunId = run.Id,
+                IngestedAt = now,
             };
         }
 
@@ -103,8 +168,13 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
         foreach (var s in page.Added)
         {
             // A transaction we already hold (current, superseded or removed) means this page is a replay, not a new transaction.
-            if (seen.Contains(s.TransactionId)) continue;
-            if (Build(s, 1) is { } row) { Insert(row); run.Added++; }
+            if (seen.Contains(s.TransactionId))
+                continue;
+            if (Build(s, 1) is { } row)
+            {
+                Insert(row);
+                run.Added++;
+            }
         }
 
         foreach (var s in page.Modified)
@@ -112,11 +182,17 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
             if (!current.TryGetValue(s.TransactionId, out var old))
             {
                 // Modified for a transaction we never held as current: only insert it when it was never seen at all.
-                if (!seen.Contains(s.TransactionId) && Build(s, 1) is { } fresh) { Insert(fresh); run.Added++; }
+                if (!seen.Contains(s.TransactionId) && Build(s, 1) is { } fresh)
+                {
+                    Insert(fresh);
+                    run.Added++;
+                }
                 continue;
             }
-            if (Build(s, old.Version + 1) is not { } next) continue;
-            if (SameContent(old, next)) continue;
+            if (Build(s, old.Version + 1) is not { } next)
+                continue;
+            if (SameContent(old, next))
+                continue;
             old.IsCurrent = false;
             old.SupersededAt = now;
             Insert(next);
@@ -125,7 +201,8 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
 
         foreach (var id in page.RemovedTransactionIds)
         {
-            if (!current.TryGetValue(id, out var old)) continue;
+            if (!current.TryGetValue(id, out var old))
+                continue;
             old.IsCurrent = false;
             old.SupersededAt = now;
             current.Remove(id);
@@ -136,7 +213,14 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
     }
 
     private static bool SameContent(FinanceTransaction a, FinanceTransaction b) =>
-        a.FinanceAccountId == b.FinanceAccountId && a.Amount == b.Amount && a.IsoCurrencyCode == b.IsoCurrencyCode && a.Date == b.Date
-        && a.AuthorizedDate == b.AuthorizedDate && a.MerchantName == b.MerchantName && a.Name == b.Name
-        && a.CategoryPrimary == b.CategoryPrimary && a.CategoryDetailed == b.CategoryDetailed && a.Pending == b.Pending;
+        a.FinanceAccountId == b.FinanceAccountId
+        && a.Amount == b.Amount
+        && a.IsoCurrencyCode == b.IsoCurrencyCode
+        && a.Date == b.Date
+        && a.AuthorizedDate == b.AuthorizedDate
+        && a.MerchantName == b.MerchantName
+        && a.Name == b.Name
+        && a.CategoryPrimary == b.CategoryPrimary
+        && a.CategoryDetailed == b.CategoryDetailed
+        && a.Pending == b.Pending;
 }

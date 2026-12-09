@@ -13,11 +13,13 @@ public class PlaidItem
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid HouseholdId { get; set; }
     public Guid SubjectId { get; set; }
+
     /// <summary>Plaid's own id for this Item.</summary>
     public string ItemId { get; set; } = "";
     public string AccessTokenSecretId { get; set; } = "";
     public string InstitutionName { get; set; } = "";
     public string Status { get; set; } = Active;
+
     /// <summary>The <c>/transactions/sync</c> cursor; null means no successful sync has run yet.</summary>
     public string? Cursor { get; set; }
     public DateTimeOffset ConnectedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -32,6 +34,7 @@ public class FinanceAccount
     public Guid HouseholdId { get; set; }
     public Guid SubjectId { get; set; }
     public Guid PlaidItemId { get; set; }
+
     /// <summary>Plaid's own id for this account; stable for the life of the Item.</summary>
     public string PlaidAccountId { get; set; } = "";
     public string Name { get; set; } = "";
@@ -60,6 +63,7 @@ public class FinanceTransaction
     public string PlaidTransactionId { get; set; } = "";
     public int Version { get; set; } = 1;
     public bool IsCurrent { get; set; } = true;
+
     /// <summary>Positive for money out, negative for money in (Plaid's convention).</summary>
     public decimal Amount { get; set; }
     public string? IsoCurrencyCode { get; set; }
@@ -88,6 +92,7 @@ public class IngestRun
     public int Added { get; set; }
     public int Modified { get; set; }
     public int Removed { get; set; }
+
     /// <summary>JSON array of warning strings.</summary>
     public string Warnings { get; set; } = "[]";
     public string Actor { get; set; } = "";
