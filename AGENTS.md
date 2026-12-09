@@ -1,0 +1,24 @@
+# Agent instructions
+
+## Branches
+
+Create a branch from the latest `main` before starting new work. Work directly on `main` only when the repository owner explicitly requests it. When the work has a clear related issue, include its number in the branch name (for example, `codex/123-short-description`). Use a separate worktree when the current checkout contains another agent's work.
+
+## Private data
+
+This repository and its Issues and PRs are public. Never commit or publish real personal information, PII, health or financial information, credentials, or secrets in code, tests, documentation, notes, logs, screenshots, attachments, PR descriptions, issues, or comments. Use synthetic examples and redact excerpts before sharing. Inspect the staged diff and all text or files about to be posted for these data.
+
+## Change requests
+
+For every user-requested change, follow [GitHub Issue intake](docs/issue-intake.md) to find existing coverage, split distinct deliverables, settle intent, and get approval for proposed Issues and relationships before creating them.
+
+## GuardianEye roadmap
+
+Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehayes12798/projects/1/views/2). Keep the project Status current as work moves through Todo, Ready, In Progress, Testing, and Done.
+
+- Move a Todo issue to Ready when its prerequisites are complete and its next action is clear enough to pick up now. Move it to In Progress when implementation starts.
+- If an issue needs post-merge verification, keep it open when opening the implementing PR. Refer to it in the PR description with `Related to #<issue>`, list the verification needed, and include a post-merge handoff to move the issue to Testing. GitHub's `Fixes`, `Closes`, and `Resolves` keywords, and a closing link in the PR Development sidebar, close the issue on merge. `Moves #<issue> into Testing` is only text; it does not change the project Status.
+- After that PR merges, move the issue to Testing. Move it to Done only after the intended behavior is confirmed, and record the verification on the issue. If no post-merge verification is needed, the normal closing link may be used.
+- Whenever you move an issue to Done, check the other open roadmap issues for work that this completion unblocks. Move each newly actionable issue to Ready only after confirming all of its prerequisites are complete and its next action is clear. Leave uncertain cases in Todo and report what still blocks them.
+
+If project access prevents a status update, report the issue number and the needed status change in the handoff.
