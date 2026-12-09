@@ -7,8 +7,20 @@ public static class AccessModel
 {
     public static void Configure(ModelBuilder b, bool excludeFromMigrations)
     {
-        void Table<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e, string name) where T : class =>
-            e.ToTable(name, CoreModel.Schema, t => { if (excludeFromMigrations) t.ExcludeFromMigrations(); });
+        void Table<T>(
+            Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e,
+            string name
+        )
+            where T : class =>
+            e.ToTable(
+                name,
+                CoreModel.Schema,
+                t =>
+                {
+                    if (excludeFromMigrations)
+                        t.ExcludeFromMigrations();
+                }
+            );
 
         b.Entity<PersonAccount>(e =>
         {
@@ -16,15 +28,24 @@ public static class AccessModel
             e.HasKey(x => x.Id);
             e.Property(x => x.Login).IsRequired().HasMaxLength(400);
             e.HasIndex(x => new { x.HouseholdId, x.Login }).IsUnique();
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.PersonId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Guardianship>(e =>
         {
             Table(e, "guardianship");
             e.HasKey(x => x.Id);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.GuardianId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.ChildId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.GuardianId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.ChildId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.ChildId);
         });
 
@@ -35,8 +56,14 @@ public static class AccessModel
             e.Property(x => x.Domain).IsRequired().HasMaxLength(50);
             e.Property(x => x.Level).IsRequired().HasMaxLength(20);
             e.Property(x => x.Note).HasMaxLength(1000);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.GranteeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.GranteeId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.GranteeId, x.Domain });
             e.HasIndex(x => x.SubjectId);
         });

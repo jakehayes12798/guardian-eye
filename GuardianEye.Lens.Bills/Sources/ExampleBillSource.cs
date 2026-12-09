@@ -33,7 +33,7 @@ public class ExampleBillSource(ILogger<ExampleBillSource> logger) : BillSourceBa
             DueDate = DateTime.Now.AddDays(5),
             PaymentUrl = "https://example.com/pay",
             Success = true,
-            Message = "Fetched successfully"
+            Message = "Fetched successfully",
         };
     }
 }

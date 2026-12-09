@@ -1,7 +1,9 @@
+using System.Security.Claims;
+using System.Text;
+using System.Threading.RateLimiting;
 using GuardianEye.Core;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Configuration;
-using System.Security.Claims;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
@@ -11,10 +13,12 @@ using GuardianEye.Lens.Health.Tools;
 using GuardianEye.Lens.Media;
 using GuardianEye.Lens.Media.Tools;
 using GuardianEye.Lens.Pets;
-using GuardianEye.Lens.Pets.Tools;
 using GuardianEye.Lens.Pets.Services;
+using GuardianEye.Lens.Pets.Tools;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.AspNetCore.Authentication;
@@ -22,17 +26,17 @@ using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Serilog;
-using System.Threading.RateLimiting;
-using System.Text;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 
 // --== Dev helper: mint a local test token (Development only, loopback only) ==-- //
 if (args.Contains("--mint-dev-token"))
 {
-    var cfg = new ConfigurationBuilder().AddUserSecrets<GatewayOptions>().AddEnvironmentVariables().Build();
+    var cfg = new ConfigurationBuilder()
+        .AddUserSecrets<GatewayOptions>()
+        .AddEnvironmentVariables()
+        .Build();
     var opts = GatewayOptions.From(cfg);
-    var subject = args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
+    var subject =
+        args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
     Console.WriteLine(DevTokens.Mint(opts, subject));
     return;
 }
@@ -41,10 +45,15 @@ SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+
 // Run as a Windows service when installed as one (a no-op when run from a console).
 builder.Host.UseWindowsService();
+
 // The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
-if (Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is { Length: > 0 } serviceConfigPath)
+if (
+    Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is
+    { Length: > 0 } serviceConfigPath
+)
     builder.Configuration.AddJsonFile(serviceConfigPath, optional: false, reloadOnChange: false);
 builder.Host.UseSerilog();
 
@@ -55,7 +64,8 @@ builder.WebHost.UseUrls(options.ListenUrl);
 // The installed service carries its own least-privilege role as an explicit connection string in its protected settings file; a local run
 // reads the shared connection string from Secrets Manager using the id in the GuardianEye__Database__ConnectionStringSecretId environment variable (or the gateway's User Secrets).
 var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
-var documentRoot = builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+var documentRoot =
+    builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
 builder.Services.AddPetsLens(connectionString, documentRoot);
 builder.Services.AddHealthLens(connectionString, documentRoot);
 builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
@@ -68,21 +78,35 @@ var componentVersions = new List<ComponentVersion>
     new("pets", BuildInfo.VersionOf<PetsTools>()),
     new("health", BuildInfo.VersionOf<HealthTools>()),
 };
-if (mediaEnabled) componentVersions.Add(new("media", BuildInfo.VersionOf<MediaTools>()));
+if (mediaEnabled)
+    componentVersions.Add(new("media", BuildInfo.VersionOf<MediaTools>()));
 builder.Services.AddSingleton<IReadOnlyList<ComponentVersion>>(componentVersions);
 
 builder.Services.AddSingleton(options);
+
 // /epic/callback is anonymous (Epic's redirect carries no login), so it is capped for the whole gateway: a flood of guesses cannot use up the host.
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.AddPolicy("epic-callback", _ => RateLimitPartition.GetFixedWindowLimiter("all", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(
+        "epic-callback",
+        _ =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                "all",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }
+            )
+    );
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IClaimsTransformation, HouseholdAccessClaims>();
 
-builder.Services
-    .AddAuthentication(o =>
+builder
+    .Services.AddAuthentication(o =>
     {
         o.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
         o.DefaultChallengeScheme = McpAuthenticationDefaults.AuthenticationScheme;
@@ -107,7 +131,13 @@ builder.Services
         {
             o.Authority = options.Authority;
             o.Audience = options.Audience;
-            o.TokenValidationParameters = new TokenValidationParameters { ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true, NameClaimType = "sub" };
+            o.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                NameClaimType = "sub",
+            };
         }
     })
     .AddMcp(o =>
@@ -120,98 +150,195 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(GatewayPolicy.KnownUser, p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim));
+builder
+    .Services.AddAuthorizationBuilder()
+    .AddPolicy(
+        GatewayPolicy.KnownUser,
+        p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim)
+    );
 
-var mcpServer = builder.Services
-    .AddMcpServer(o => { o.ServerInfo = BrandAssets.ServerInfo(options.PublicUrl); o.ServerInstructions = PetsInstructions.Text + " " + HealthInstructions.Text + (mediaEnabled ? " " + MediaInstructions.Text : ""); })
+var mcpServer = builder
+    .Services.AddMcpServer(o =>
+    {
+        o.ServerInfo = BrandAssets.ServerInfo(options.PublicUrl);
+        o.ServerInstructions =
+            PetsInstructions.Text
+            + " "
+            + HealthInstructions.Text
+            + (mediaEnabled ? " " + MediaInstructions.Text : "");
+    })
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
     .WithTools<HealthTools>()
     .WithTools<VersionTools>()
     .WithRequestFilters(f =>
     {
-        f.AddListToolsFilter(next => async (ctx, ct) =>
-        {
-            var result = await next(ctx, ct);
-            var access = GatewayPolicy.AccessOf(ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext?.User);
-            result.Tools = result.Tools.Where(t => GatewayPolicy.Allows(access, t.Name)).ToList();
-            return result;
-        });
-        f.AddCallToolFilter(next => async (ctx, ct) =>
-        {
-            var http = ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext;
-            var access = GatewayPolicy.AccessOf(http?.User);
-            var tool = ctx.Params?.Name ?? "";
-            var issuer = http?.User.FindFirstValue("iss");
-            var subject = http?.User.FindFirstValue("sub");
-            var who = !string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject) ? $"{issuer}|{subject}" : "unknown";
-            if (!GatewayPolicy.Allows(access, tool))
+        f.AddListToolsFilter(next =>
+            async (ctx, ct) =>
             {
-                Log.Warning("DENIED tool {Tool} for {Subject} (access {Access})", tool, who, access ?? "none");
-                return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = $"Not permitted: '{tool}' is not available to this account over the remote connection." }] };
+                var result = await next(ctx, ct);
+                var access = GatewayPolicy.AccessOf(
+                    ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext?.User
+                );
+                result.Tools = result
+                    .Tools.Where(t => GatewayPolicy.Allows(access, t.Name))
+                    .ToList();
+                return result;
             }
-            using var auditScope = AuditContext.Begin(who, "remote", http?.TraceIdentifier ?? Guid.NewGuid().ToString("N"));
-            var outcome = await next(ctx, ct);
-            // Audit: who called what and whether it worked. Arguments and results are deliberately not logged.
-            Log.Information("AUDIT tool {Tool} by {Subject} error={IsError}", tool, who, outcome.IsError == true);
-            return outcome;
-        });
+        );
+        f.AddCallToolFilter(next =>
+            async (ctx, ct) =>
+            {
+                var http = ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext;
+                var access = GatewayPolicy.AccessOf(http?.User);
+                var tool = ctx.Params?.Name ?? "";
+                var issuer = http?.User.FindFirstValue("iss");
+                var subject = http?.User.FindFirstValue("sub");
+                var who =
+                    !string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject)
+                        ? $"{issuer}|{subject}"
+                        : "unknown";
+                if (!GatewayPolicy.Allows(access, tool))
+                {
+                    Log.Warning(
+                        "DENIED tool {Tool} for {Subject} (access {Access})",
+                        tool,
+                        who,
+                        access ?? "none"
+                    );
+                    return new CallToolResult
+                    {
+                        IsError = true,
+                        Content =
+                        [
+                            new TextContentBlock
+                            {
+                                Text =
+                                    $"Not permitted: '{tool}' is not available to this account over the remote connection.",
+                            },
+                        ],
+                    };
+                }
+                using var auditScope = AuditContext.Begin(
+                    who,
+                    "remote",
+                    http?.TraceIdentifier ?? Guid.NewGuid().ToString("N")
+                );
+                var outcome = await next(ctx, ct);
+                // Audit: who called what and whether it worked. Arguments and results are deliberately not logged.
+                Log.Information(
+                    "AUDIT tool {Tool} by {Subject} error={IsError}",
+                    tool,
+                    who,
+                    outcome.IsError == true
+                );
+                return outcome;
+            }
+        );
     });
 
 if (mediaEnabled)
     mcpServer.WithTools<MediaTools>();
 
 var app = builder.Build();
-Log.Information("GuardianEye starting: {Components} on {Runtime}", string.Join(", ", componentVersions.Select(c => $"{c.Component} {c.Version}")), System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+Log.Information(
+    "GuardianEye starting: {Components} on {Runtime}",
+    string.Join(", ", componentVersions.Select(c => $"{c.Component} {c.Version}")),
+    System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription
+);
 var boundAddressesValidated = false;
-app.Use(async (context, next) =>
-{
-    if (!Volatile.Read(ref boundAddressesValidated))
+app.Use(
+    async (context, next) =>
     {
-        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        return;
+        if (!Volatile.Read(ref boundAddressesValidated))
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+        await next();
     }
-    await next();
-});
+);
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
 // Brand assets: public and static, so browsers and connector lists can show the mark.
 var brandCache = "public, max-age=86400";
-IResult Asset(string file, string mime) => Results.Bytes(BrandAssets.Bytes(file), mime, null, false, null, null);
-app.MapGet("/", () => Results.Content(BrandAssets.LandingPage, "text/html; charset=utf-8")).AllowAnonymous();
-foreach (var (route, file, mime) in new[]
-{
-    ("/favicon.svg", "icon.svg", "image/svg+xml"), ("/favicon.ico", "favicon.ico", "image/x-icon"),
-    ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png"), ("/icon-512.png", "icon-512.png", "image/png"),
-})
-    app.MapGet(route, (HttpContext c) => { c.Response.Headers.CacheControl = brandCache; return Asset(file, mime); }).AllowAnonymous();
+IResult Asset(string file, string mime) =>
+    Results.Bytes(BrandAssets.Bytes(file), mime, null, false, null, null);
+app.MapGet("/", () => Results.Content(BrandAssets.LandingPage, "text/html; charset=utf-8"))
+    .AllowAnonymous();
+foreach (
+    var (route, file, mime) in new[]
+    {
+        ("/favicon.svg", "icon.svg", "image/svg+xml"),
+        ("/favicon.ico", "favicon.ico", "image/x-icon"),
+        ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png"),
+        ("/icon-512.png", "icon-512.png", "image/png"),
+    }
+)
+    app.MapGet(
+            route,
+            (HttpContext c) =>
+            {
+                c.Response.Headers.CacheControl = brandCache;
+                return Asset(file, mime);
+            }
+        )
+        .AllowAnonymous();
+
 // Epic's production apps need an https redirect. A sign-in started from chat (start_epic_connection) is finished here, and only when the
 // state is one the server issued, once, before it expires. Anything else is the local --epic-connect sign-in: the browser (on the same PC) is
 // handed on to its listener. The target is fixed, so it cannot be used to redirect anywhere else; the code in the query is useless without the
 // sign-in's PKCE verifier. Pages carry no token, code or secret, and an unknown state gets the same answer as before.
-app.MapGet("/epic/callback", async (HttpContext c, EpicWebSignIn epic) =>
-{
-    var result = await epic.CompleteAsync(c.Request.Query["state"], c.Request.Query["code"], c.Request.Query["error"].FirstOrDefault());
-    if (result.Kind == EpicCallbackKind.NotOurs) return Results.Redirect("http://localhost:8765/callback" + c.Request.QueryString.Value);
-    c.Response.Headers.CacheControl = "no-store";
-    c.Response.Headers["Referrer-Policy"] = "no-referrer";
-    return Results.Content($"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
-        "text/html; charset=utf-8", statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400);
-}).AllowAnonymous().RequireRateLimiting("epic-callback");
+app.MapGet(
+        "/epic/callback",
+        async (HttpContext c, EpicWebSignIn epic) =>
+        {
+            var result = await epic.CompleteAsync(
+                c.Request.Query["state"],
+                c.Request.Query["code"],
+                c.Request.Query["error"].FirstOrDefault()
+            );
+            if (result.Kind == EpicCallbackKind.NotOurs)
+                return Results.Redirect(
+                    "http://localhost:8765/callback" + c.Request.QueryString.Value
+                );
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            return Results.Content(
+                $"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
+                "text/html; charset=utf-8",
+                statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400
+            );
+        }
+    )
+    .AllowAnonymous()
+    .RequireRateLimiting("epic-callback");
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
 
 try
 {
     await app.StartAsync();
-    var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses
-        ?? throw new InvalidOperationException("Kestrel did not expose its effective bound addresses.");
-    GatewayOptions.ValidateBoundAddresses(addresses, options.PublicUrl, app.Environment.IsDevelopment());
+    var addresses =
+        app.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()
+            ?.Addresses
+        ?? throw new InvalidOperationException(
+            "Kestrel did not expose its effective bound addresses."
+        );
+    GatewayOptions.ValidateBoundAddresses(
+        addresses,
+        options.PublicUrl,
+        app.Environment.IsDevelopment()
+    );
     Volatile.Write(ref boundAddressesValidated, true);
     await app.WaitForShutdownAsync();
 }
-finally { await Log.CloseAndFlushAsync(); }
+finally
+{
+    await Log.CloseAndFlushAsync();
+}
 
 public partial class Program;

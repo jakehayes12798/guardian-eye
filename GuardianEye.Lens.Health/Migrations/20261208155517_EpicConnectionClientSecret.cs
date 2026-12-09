@@ -16,7 +16,8 @@ namespace GuardianEye.Lens.Health.Migrations
                 table: "epic_connection",
                 type: "character varying(100)",
                 maxLength: 100,
-                nullable: true);
+                nullable: true
+            );
         }
 
         /// <inheritdoc />
@@ -25,7 +26,8 @@ namespace GuardianEye.Lens.Health.Migrations
             migrationBuilder.DropColumn(
                 name: "ClientSecretId",
                 schema: "health",
-                table: "epic_connection");
+                table: "epic_connection"
+            );
         }
     }
 }

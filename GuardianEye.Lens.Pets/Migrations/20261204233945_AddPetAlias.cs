@@ -18,8 +18,17 @@ namespace GuardianEye.Lens.Pets.Migrations
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     PetId = table.Column<Guid>(type: "uuid", nullable: false),
-                    Alias = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
-                    AliasKey = table.Column<string>(type: "text", nullable: false, computedColumnSql: "lower(\"Alias\")", stored: true)
+                    Alias = table.Column<string>(
+                        type: "character varying(200)",
+                        maxLength: 200,
+                        nullable: false
+                    ),
+                    AliasKey = table.Column<string>(
+                        type: "text",
+                        nullable: false,
+                        computedColumnSql: "lower(\"Alias\")",
+                        stored: true
+                    ),
                 },
                 constraints: table =>
                 {
@@ -30,29 +39,31 @@ namespace GuardianEye.Lens.Pets.Migrations
                         principalSchema: "pets",
                         principalTable: "pet",
                         principalColumn: "SubjectId",
-                        onDelete: ReferentialAction.Cascade);
-                });
+                        onDelete: ReferentialAction.Cascade
+                    );
+                }
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_pet_alias_AliasKey",
                 schema: "pets",
                 table: "pet_alias",
                 column: "AliasKey",
-                unique: true);
+                unique: true
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_pet_alias_PetId",
                 schema: "pets",
                 table: "pet_alias",
-                column: "PetId");
+                column: "PetId"
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "pet_alias",
-                schema: "pets");
+            migrationBuilder.DropTable(name: "pet_alias", schema: "pets");
         }
     }
 }

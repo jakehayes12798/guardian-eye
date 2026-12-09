@@ -8,7 +8,12 @@ public class Household
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
-public enum DataSubjectKind { Person, Pet, Household }
+public enum DataSubjectKind
+{
+    Person,
+    Pet,
+    Household,
+}
 
 /// <summary>
 /// The person, pet, or household a record belongs to (ADR-0007). Domain Lenses hang their own
@@ -38,6 +43,7 @@ public class SourceDocument
     public string ContentType { get; set; } = "";
     public string Sha256 { get; set; } = "";
     public long SizeBytes { get; set; }
+
     /// <summary>Path relative to the configured document-store root.</summary>
     public string StoragePath { get; set; } = "";
     public DateTimeOffset ImportedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -82,7 +88,9 @@ public class AccessGrant
     public DateTimeOffset? RevokedAt { get; set; }
     public Guid? RevokedBy { get; set; }
     public string? Note { get; set; }
-    public bool IsActive(DateTimeOffset now) => RevokedAt is null && (ExpiresAt is null || ExpiresAt > now);
+
+    public bool IsActive(DateTimeOffset now) =>
+        RevokedAt is null && (ExpiresAt is null || ExpiresAt > now);
 }
 
 /// <summary>Append-only: one row per grant created or revoked.</summary>

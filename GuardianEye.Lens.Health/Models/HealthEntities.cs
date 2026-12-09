@@ -4,9 +4,12 @@ public static class Sensitivity
 {
     public const string Standard = "standard";
     public const string Sensitive = "sensitive";
+
     public static bool IsValid(string? s) => s is Standard or Sensitive;
+
     /// <summary>The more sensitive of two tiers, so a record is never silently downgraded.</summary>
-    public static string Max(string a, string b) => a == Sensitive || b == Sensitive ? Sensitive : Standard;
+    public static string Max(string a, string b) =>
+        a == Sensitive || b == Sensitive ? Sensitive : Standard;
 }
 
 /// <summary>An organization that produced records. Its default sensitivity applies to what it supplies.</summary>
@@ -37,6 +40,7 @@ public class EpicConnection
     public string FhirBase { get; set; } = "";
     public string PatientFhirId { get; set; } = "";
     public string RefreshTokenSecretId { get; set; } = "";
+
     /// <summary>The Secrets Manager id of this health system's client secret (Epic issues one per organization and environment). Null means the default one in configuration.</summary>
     public string? ClientSecretId { get; set; }
     public string Status { get; set; } = Active;
@@ -55,6 +59,7 @@ public class HealthResource
     public string FhirId { get; set; } = "";
     public int Version { get; set; } = 1;
     public bool IsCurrent { get; set; } = true;
+
     /// <summary>The resource exactly as the source sent it (jsonb).</summary>
     public string Resource { get; set; } = "{}";
     public DateTimeOffset? EffectiveAt { get; set; }
@@ -86,6 +91,7 @@ public class IngestRun
     public int Updated { get; set; }
     public int Skipped { get; set; }
     public int Unsupported { get; set; }
+
     /// <summary>JSON array of warning strings.</summary>
     public string Warnings { get; set; } = "[]";
     public string MapperVersion { get; set; } = "";
