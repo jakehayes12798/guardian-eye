@@ -7,6 +7,7 @@ Create a branch from the latest `main` before starting new work. Work directly o
 ## Private data
 
 This repository and its Issues and PRs are public. Never commit or publish real personal information, PII, health or financial information, credentials, or secrets in code, tests, documentation, notes, logs, screenshots, attachments, PR descriptions, issues, or comments. Use synthetic examples and redact excerpts before sharing. Inspect the staged diff and all text or files about to be posted for these data.
+
 ## GuardianEye roadmap
 
 Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehayes12798/projects/1/views/2). Keep the project Status current as work moves through Todo, Ready, In Progress, Testing, and Done.
