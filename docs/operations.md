@@ -32,13 +32,15 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 |---|---|---|
 | `setup-pets-database.ps1` | Once, on a new machine: creates the database and the `guardianeye` role, saves its connection string in Bitwarden Secrets Manager, applies migrations | The `postgres` password, a configured BWS machine account and CLI, and browser access to the GuardianEye Bitwarden project |
 | `install-gateway-service.ps1` | After changing gateway code, after changing Gateway User Secrets, or after any new migration. Add `-SkipPublish` if only settings or grants changed. `-DryRun` previews. `-Uninstall` removes the service only | An elevated terminal, `BWS_ACCESS_TOKEN`, `bws` on PATH, the shared database secret ID in Pets or Gateway User Secrets, and the `postgres` password |
-| `republish-all.ps1` | After code changes, to update everything at once. Stops any running Lens process, publishes the Pets and Health Lenses, then runs the gateway installer (which stops and restarts the gateway itself). `-SkipGateway` or `-SkipLenses` limit it. Bills Lens not covered | An elevated terminal and everything `install-gateway-service.ps1` needs; reconnect the Lenses with `/mcp` afterwards |
+| `republish-all.ps1` | One-command release: checks prerequisites and builds, stops the gateway and local Lenses, applies core/pets/health/finance migrations, publishes the Pets and Health Lenses, then publishes and restarts the gateway with refreshed database grants. A failed migration stops the release; inspect the database before restarting because some schemas may already have migrated. `-SkipGateway` or `-SkipLenses` does a partial republish without migrations. Bills Lens not covered | An elevated terminal and everything `install-gateway-service.ps1` needs; reconnect the Lenses with `/mcp` afterwards |
 | `publish-pets-lens.ps1` | After changing Pets Lens code, so Claude Code gets the new tools | Stop the running Lens first (see section 6) |
 | `publish-health-lens.ps1` | After changing Health Lens code; then `claude mcp add guardianeye-health -- dotnet C:/Dev/guardianeye/health-lens/GuardianEye.Lens.Health.dll` once | Stop the running Lens first |
 | `create-test-database.ps1` | Once, to create the scratch database the tests use; `-Run` also runs the tests | The `postgres` password |
 | `backup-guardianeye.ps1` | Runs nightly. Run by hand any time. `-SkipUpload` makes a local dump only. `-Register` creates the nightly task, `-Unregister` removes it | rclone configured (section 4) |
 | `restore-test.ps1` | Monthly, and after big changes. Proves the newest off-site backup restores | The `postgres` password |
 | `setup-bitwarden-secrets-manager.sh` | Only if Bitwarden Secrets Manager is adopted (ADR-0005) | Not in use today |
+
+The full `republish-all.ps1` run interrupts the gateway and local Lenses while migrations and publishing finish. It uses the installer's database secret ID and rejects direct connection-string overrides, which could target a different database. Confirm a usable backup before a migration that changes or removes existing data. If a migration fails, leave the gateway stopped until the schema and recovery plan are checked; earlier schemas in the same run may already have migrated.
 
 ## 3. Secrets: where each one lives
 

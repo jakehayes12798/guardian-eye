@@ -1,45 +1,108 @@
 <#
 .SYNOPSIS
-  Stops the gateway service and every running Lens, then republishes the gateway and the Pets and Health Lenses.
+  Applies migrations and republishes the gateway and local Pets and Health Lenses.
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks once for the postgres password).
-  1. Stops any running Pets Lens or Health Lens process (matched by program name on the command line).
-  2. Runs publish-pets-lens.ps1 and publish-health-lens.ps1.
-  3. Runs install-gateway-service.ps1, which validates its prerequisites, stops the gateway service and any hand-started gateway, publishes, refreshes settings and database grants, and restarts the service.
-  The gateway is stopped only by the installer, so a failed Lens publish leaves the running gateway up.
+  A full run checks the gateway configuration and builds the solution before stopping anything.
+  The migrator uses the same database secret id as the installer (Gateway User Secrets, then
+  environment, then Pets User Secrets). Direct connection-string overrides are rejected.
+  It then stops the gateway and local Lenses, applies core, pets, health and finance migrations,
+  publishes the local Lenses, and runs install-gateway-service.ps1 to publish the gateway,
+  refresh its database grants, and restart the service.
+  A migration failure stops the release before publishing. Inspect and repair the database before
+  restarting the old service: some schemas may already have migrated.
   Stopped Lenses are not restarted here: Claude Code starts them again when you reconnect with /mcp (or restart Claude).
   The Bills Lens has no publish script yet, so it is not covered.
 .PARAMETER SkipGateway
-  Republish only the Lenses.
+  Republish only the Lenses. Partial runs do not apply migrations.
 .PARAMETER SkipLenses
-  Republish only the gateway.
+  Republish only the gateway. Partial runs do not apply migrations.
 #>
 [CmdletBinding()]
 param([switch]$SkipGateway, [switch]$SkipLenses)
 
 $ErrorActionPreference = 'Stop'
+if ($SkipGateway -and $SkipLenses) { throw 'Choose at least one component to republish.' }
 
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this from an elevated (Run as administrator) PowerShell prompt.' }
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
-# The gateway is deliberately not stopped here: install-gateway-service.ps1 stops it itself, after it has validated its prerequisites, so a failed Lens
-# publish or a missing secret never leaves a healthy gateway down.
+$fullRelease = -not $SkipGateway -and -not $SkipLenses
+$gatewayInstaller = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
+
+if ($fullRelease) {
+    Write-Step 'Checking gateway prerequisites'
+    & $gatewayInstaller -DryRun
+    if ($LASTEXITCODE -ne 0) { throw 'Gateway prerequisite check failed. Nothing was stopped.' }
+    $psql = Get-Command psql -ErrorAction SilentlyContinue
+    if (-not $psql) { $psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (-not $psql) { throw 'psql.exe was not found. Nothing was stopped.' }
+
+    $repo = Split-Path -Parent $PSScriptRoot
+    $gatewayProject = Join-Path $repo 'GuardianEye.Gateway'
+    $gatewaySecretId = $null
+    $gatewayDirectConnection = $false
+    foreach ($line in (& dotnet user-secrets list --project $gatewayProject)) {
+        if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<id>.*)$') { $gatewaySecretId = $Matches.id }
+        if ($line -match '^GuardianEye:Database:ConnectionString = ') { $gatewayDirectConnection = $true }
+    }
+    if ($gatewayDirectConnection -or $env:GuardianEye__Database__ConnectionString) {
+        throw 'A direct database connection string could point the migrator at a different database than the gateway installer. Remove that override before a full release. Nothing was stopped.'
+    }
+    $databaseSecretId = $gatewaySecretId
+    if (-not $databaseSecretId) { $databaseSecretId = $env:GuardianEye__Database__ConnectionStringSecretId }
+    if (-not $databaseSecretId) {
+        foreach ($line in (& dotnet user-secrets list --project (Join-Path $repo 'GuardianEye.Lens.Pets'))) {
+            if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<id>.*)$') { $databaseSecretId = $Matches.id; break }
+        }
+    }
+    if (-not $databaseSecretId) { throw 'No database secret id was found for migrations. Nothing was stopped.' }
+
+    Write-Step 'Building the release before stopping services'
+    & dotnet build (Join-Path $repo 'GuardianEye.slnx') -c Release --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'Release build failed. Nothing was stopped.' }
+}
+
 $targets = @()
 if (-not $SkipLenses) { $targets += 'GuardianEye.Lens.Pets', 'GuardianEye.Lens.Health' }
 
-Write-Step 'Stopping running Lens processes'
-foreach ($process in (Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine })) {
-    foreach ($name in $targets) {
-        if ($process.CommandLine -match [regex]::Escape($name)) {
-            Write-Host "  stopping $($process.Name) ($($process.ProcessId)): $name"
-            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-            break
+if ($targets.Count -gt 0) {
+    Write-Step 'Stopping running Lens processes'
+    foreach ($process in (Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine })) {
+        foreach ($name in $targets) {
+            if ($process.CommandLine -match [regex]::Escape($name)) {
+                Write-Host "  stopping $($process.Name) ($($process.ProcessId)): $name"
+                Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+                break
+            }
         }
     }
 }
-Start-Sleep -Seconds 2
+
+if ($fullRelease) {
+    Write-Step 'Stopping the gateway before migrations'
+    if (Get-Service GuardianEyeGateway -ErrorAction SilentlyContinue) { Stop-Service GuardianEyeGateway }
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'GuardianEye\.Gateway' -and $_.ProcessId -ne $PID } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+
+    Write-Step 'Applying core, pets, health and finance migrations'
+    $previousSecretId = $env:GuardianEye__Database__ConnectionStringSecretId
+    try {
+        $env:GuardianEye__Database__ConnectionStringSecretId = $databaseSecretId
+        & dotnet run --project $gatewayProject -c Release --no-build -- --migrate
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Migration failed. Nothing was published or restarted. Inspect the database before restarting the gateway; some schemas may already have migrated.'
+        }
+    } finally {
+        if ($previousSecretId) { $env:GuardianEye__Database__ConnectionStringSecretId = $previousSecretId }
+        else { Remove-Item Env:GuardianEye__Database__ConnectionStringSecretId -ErrorAction SilentlyContinue }
+    }
+} elseif (-not $SkipLenses) {
+    Start-Sleep -Seconds 2
+}
 
 if (-not $SkipLenses) {
     Write-Step 'Publishing the Pets Lens'
@@ -50,7 +113,8 @@ if (-not $SkipLenses) {
 
 if (-not $SkipGateway) {
     Write-Step 'Publishing and restarting the gateway'
-    & (Join-Path $PSScriptRoot 'install-gateway-service.ps1')
+    & $gatewayInstaller
+    if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 
 Write-Host 'Done. Reconnect the Lenses in Claude Code with /mcp, then ask "what version of GuardianEye is running?".' -ForegroundColor Green
