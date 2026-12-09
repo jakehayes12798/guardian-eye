@@ -3,9 +3,10 @@
   Stops the gateway service and every running Lens, then republishes the gateway and the Pets and Health Lenses.
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks once for the postgres password).
-  1. Stops the GuardianEyeGateway service and any gateway, Pets Lens or Health Lens process (matched by their program name on the command line).
+  1. Stops any running Pets Lens or Health Lens process (matched by program name on the command line).
   2. Runs publish-pets-lens.ps1 and publish-health-lens.ps1.
-  3. Runs install-gateway-service.ps1, which publishes the gateway, refreshes its settings and database grants, and restarts the service.
+  3. Runs install-gateway-service.ps1, which validates its prerequisites, stops the gateway service and any hand-started gateway, publishes, refreshes settings and database grants, and restarts the service.
+  The gateway is stopped only by the installer, so a failed Lens publish leaves the running gateway up.
   Stopped Lenses are not restarted here: Claude Code starts them again when you reconnect with /mcp (or restart Claude).
   The Bills Lens has no publish script yet, so it is not covered.
 .PARAMETER SkipGateway
@@ -23,16 +24,12 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
+# The gateway is deliberately not stopped here: install-gateway-service.ps1 stops it itself, after it has validated its prerequisites, so a failed Lens
+# publish or a missing secret never leaves a healthy gateway down.
 $targets = @()
-if (-not $SkipGateway) { $targets += 'GuardianEye.Gateway' }
 if (-not $SkipLenses) { $targets += 'GuardianEye.Lens.Pets', 'GuardianEye.Lens.Health' }
 
-if (-not $SkipGateway -and (Get-Service GuardianEyeGateway -ErrorAction SilentlyContinue)) {
-    Write-Step 'Stopping the GuardianEyeGateway service'
-    Stop-Service GuardianEyeGateway -ErrorAction SilentlyContinue
-}
-
-Write-Step 'Stopping running GuardianEye processes'
+Write-Step 'Stopping running Lens processes'
 foreach ($process in (Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine })) {
     foreach ($name in $targets) {
         if ($process.CommandLine -match [regex]::Escape($name)) {
