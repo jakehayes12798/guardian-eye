@@ -1,3 +1,4 @@
+# The NuGet updater needs a .NET 11 SDK to read the net11.0 projects; global.json tells it which one to install.
 version: 2
 updates:
   - package-ecosystem: nuget
