@@ -40,7 +40,7 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | `restore-test.ps1` | Monthly, and after big changes. Proves the newest off-site backup restores | The `postgres` password |
 | `setup-bitwarden-secrets-manager.sh` | Only if Bitwarden Secrets Manager is adopted (ADR-0005) | Not in use today |
 
-The full `republish-all.ps1` run interrupts the gateway and local Lenses while migrations and publishing finish. Confirm a usable backup before a migration that changes or removes existing data. If a migration fails, leave the gateway stopped until the schema and recovery plan are checked; earlier schemas in the same run may already have migrated.
+The full `republish-all.ps1` run interrupts the gateway and local Lenses while migrations and publishing finish. It uses the installer's database secret ID and rejects direct connection-string overrides, which could target a different database. Confirm a usable backup before a migration that changes or removes existing data. If a migration fails, leave the gateway stopped until the schema and recovery plan are checked; earlier schemas in the same run may already have migrated.
 
 ## 3. Secrets: where each one lives
 

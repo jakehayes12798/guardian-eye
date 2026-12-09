@@ -4,6 +4,8 @@
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both, and asks once for the postgres password).
   A full run checks the gateway configuration and builds the solution before stopping anything.
+  The migrator uses the same database secret id as the installer (Gateway User Secrets, then
+  environment, then Pets User Secrets). Direct connection-string overrides are rejected.
   It then stops the gateway and local Lenses, applies core, pets, health and finance migrations,
   publishes the local Lenses, and runs install-gateway-service.ps1 to publish the gateway,
   refresh its database grants, and restart the service.
@@ -38,8 +40,27 @@ if ($fullRelease) {
     if (-not $psql) { $psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $psql) { throw 'psql.exe was not found. Nothing was stopped.' }
 
-    Write-Step 'Building the release before stopping services'
     $repo = Split-Path -Parent $PSScriptRoot
+    $gatewayProject = Join-Path $repo 'GuardianEye.Gateway'
+    $gatewaySecretId = $null
+    $gatewayDirectConnection = $false
+    foreach ($line in (& dotnet user-secrets list --project $gatewayProject)) {
+        if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<id>.*)$') { $gatewaySecretId = $Matches.id }
+        if ($line -match '^GuardianEye:Database:ConnectionString = ') { $gatewayDirectConnection = $true }
+    }
+    if ($gatewayDirectConnection -or $env:GuardianEye__Database__ConnectionString) {
+        throw 'A direct database connection string could point the migrator at a different database than the gateway installer. Remove that override before a full release. Nothing was stopped.'
+    }
+    $databaseSecretId = $gatewaySecretId
+    if (-not $databaseSecretId) { $databaseSecretId = $env:GuardianEye__Database__ConnectionStringSecretId }
+    if (-not $databaseSecretId) {
+        foreach ($line in (& dotnet user-secrets list --project (Join-Path $repo 'GuardianEye.Lens.Pets'))) {
+            if ($line -match '^GuardianEye:Database:ConnectionStringSecretId = (?<id>.*)$') { $databaseSecretId = $Matches.id; break }
+        }
+    }
+    if (-not $databaseSecretId) { throw 'No database secret id was found for migrations. Nothing was stopped.' }
+
+    Write-Step 'Building the release before stopping services'
     & dotnet build (Join-Path $repo 'GuardianEye.slnx') -c Release --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed. Nothing was stopped.' }
 }
@@ -68,9 +89,16 @@ if ($fullRelease) {
     Start-Sleep -Seconds 2
 
     Write-Step 'Applying core, pets, health and finance migrations'
-    & dotnet run --project (Join-Path $repo 'GuardianEye.Gateway') -c Release --no-build -- --migrate
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Migration failed. Nothing was published or restarted. Inspect the database before restarting the gateway; some schemas may already have migrated.'
+    $previousSecretId = $env:GuardianEye__Database__ConnectionStringSecretId
+    try {
+        $env:GuardianEye__Database__ConnectionStringSecretId = $databaseSecretId
+        & dotnet run --project $gatewayProject -c Release --no-build -- --migrate
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Migration failed. Nothing was published or restarted. Inspect the database before restarting the gateway; some schemas may already have migrated.'
+        }
+    } finally {
+        if ($previousSecretId) { $env:GuardianEye__Database__ConnectionStringSecretId = $previousSecretId }
+        else { Remove-Item Env:GuardianEye__Database__ConnectionStringSecretId -ErrorAction SilentlyContinue }
     }
 } elseif (-not $SkipLenses) {
     Start-Sleep -Seconds 2
