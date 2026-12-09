@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.AspNetCore.Authentication;
@@ -42,6 +43,45 @@ if (args.Contains("--mint-dev-token"))
         args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
     Console.WriteLine(DevTokens.Mint(opts, subject));
     return;
+}
+
+// --== Administrative: bring every schema up to date (run on the PC, like the Lenses' own --migrate) ==-- //
+// Needs no gateway sign-in settings. Connects the way a local run does (the Secrets Manager id in GuardianEye__Database__ConnectionStringSecretId, or an
+// explicit GuardianEye__Database__ConnectionString) and applies the core, pets, health and finance migrations, which are safe to repeat.
+if (args.Contains("--migrate"))
+{
+    SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-gateway.log");
+    var migrateConfig = new ConfigurationBuilder()
+        .AddUserSecrets<GatewayOptions>(optional: true)
+        .AddEnvironmentVariables()
+        .Build();
+    var migrateConnection = DatabaseConnection.Resolve(migrateConfig, "GuardianEye.Gateway");
+    var migrateDocuments =
+        migrateConfig["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+    var migrateServices = new ServiceCollection();
+    migrateServices.AddPetsLens(migrateConnection, migrateDocuments);
+    migrateServices.AddHealthLens(migrateConnection, migrateDocuments);
+    migrateServices.AddFinanceLens(migrateConnection, migrateConfig);
+    await using var migrateProvider = migrateServices.BuildServiceProvider();
+
+    // Core first: the other schemas refer to people and households in it.
+    await MigrateAsync<CoreDbContext>("core");
+    await MigrateAsync<PetsDbContext>("pets");
+    await MigrateAsync<HealthDbContext>("health");
+    await MigrateAsync<FinanceDbContext>("finance");
+    Console.WriteLine("Database is up to date.");
+    await Log.CloseAndFlushAsync();
+    return;
+
+    async Task MigrateAsync<TContext>(string name)
+        where TContext : DbContext
+    {
+        await using var db = await migrateProvider
+            .GetRequiredService<IDbContextFactory<TContext>>()
+            .CreateDbContextAsync();
+        await db.Database.MigrateAsync();
+        Console.WriteLine($"  {name}: migrated");
+    }
 }
 
 SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-gateway.log");
