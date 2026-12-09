@@ -49,6 +49,10 @@ public static class FinanceServiceCollectionExtensions
         services.AddSingleton<FinanceIngestor>();
         services.AddSingleton<PlaidWebhookVerifier>();
         services.AddSingleton<PlaidWebLink>();
+        services.AddSingleton<PlaidSyncRetryService>();
+        // A webhook is acknowledged before its sync runs; this retries failures and catches missed notifications. Only where Plaid is set up.
+        if (options.IsConfigured)
+            services.AddHostedService(sp => sp.GetRequiredService<PlaidSyncRetryService>());
         return services;
     }
 

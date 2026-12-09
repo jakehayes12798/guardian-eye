@@ -466,6 +466,7 @@ public sealed class PlaidWebLink(
                     }
                     catch (Exception ex)
                     {
+                        // The webhook is already acknowledged. The failure is on the item (LastError) and PlaidSyncRetryService retries it.
                         Log.Warning(
                             "Webhook-triggered sync failed for item {ItemId}: {Reason}",
                             itemId,

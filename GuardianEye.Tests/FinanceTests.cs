@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GuardianEye.Data;
+using GuardianEye.Lens.Finance;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
 using GuardianEye.Lens.Finance.Services;
@@ -388,6 +389,56 @@ public class FinanceTests(DbFixture fx)
         await Assert.ThrowsAnyAsync<Exception>(() =>
             db.Database.ExecuteSqlRawAsync("UPDATE finance.change_log SET \"Actor\" = 'x'")
         );
+    }
+
+    [DbFact]
+    public async Task The_scheduled_pass_retries_a_failed_item_with_backoff_and_catches_a_stale_one()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        var retry = new PlaidSyncRetryService(
+            fx.Get<PlaidWebLink>(),
+            fx.Get<IDbContextFactory<FinanceDbContext>>(),
+            clock
+        );
+
+        // Never synced: due. The first attempt fails, so the item is flagged and backed off.
+        source.FailOnCall = 1;
+        source.FailOnCallWith = new InvalidOperationException("the network dropped");
+        using (DbFixture.As("local"))
+        {
+            Assert.Equal(1, await retry.RunOnceAsync(item.Id));
+            Assert.Equal(0, await retry.RunOnceAsync(item.Id));
+        }
+        await using (var db = fx.Finance())
+            Assert.NotNull(
+                (await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).LastError
+            );
+
+        // After the backoff it is tried again and, succeeding, is healthy and not due.
+        clock.Now += PlaidSyncRetryService.Interval + TimeSpan.FromSeconds(1);
+        source.Pages.Enqueue(Page(added: [Txn(Uid("t"), acc)], next: "c1"));
+        using (DbFixture.As("local"))
+        {
+            Assert.Equal(1, await retry.RunOnceAsync(item.Id));
+            Assert.Equal(0, await retry.RunOnceAsync(item.Id));
+        }
+        await using (var db = fx.Finance())
+        {
+            var saved = await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
+            Assert.Null(saved.LastError);
+            Assert.Equal("c1", saved.Cursor);
+            Assert.Equal(1, await db.Transactions.CountAsync(t => t.SubjectId == person.Id));
+        }
+
+        // A day later with no webhook in between it is synced anyway.
+        clock.Now += PlaidSyncRetryService.StaleAfter + TimeSpan.FromMinutes(1);
+        source.Pages.Enqueue(Page(next: "c2"));
+        using (DbFixture.As("local"))
+            Assert.Equal(1, await retry.RunOnceAsync(item.Id));
+        source.Reset();
     }
 
     [DbFact]
