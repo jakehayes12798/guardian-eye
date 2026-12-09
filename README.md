@@ -56,6 +56,10 @@ MCP tools over stdio: `list_pets`, `get_pet_record`, `get_measurement_history`, 
 [`scripts/setup-pets-database.ps1`](scripts/setup-pets-database.ps1) after installing PostgreSQL. It runs
 locally only, without authentication, until the access work in ADR-0012 is done.
 
+### Finance Lens (`GuardianEye.Lens.Finance`)
+
+Links bank accounts through Plaid and keeps balances and transactions in the `finance` schema, hosted in-process by the Gateway (ADR-0016). `start_plaid_link` (remote, like Epic's `start_epic_connection`, ADR-0019) returns a one-use link to the Gateway's hosted Plaid Link page; the Gateway exchanges Plaid's public token server-side, stores the access token in Secrets Manager (the database keeps only its id) and runs the first sync. Plaid's `SYNC_UPDATES_AVAILABLE` webhook (signature-verified) and `sync_finance_item` run `/transactions/sync`; the merge is idempotent and keeps superseded and removed transactions as history (ADR-0009). Read tools: `list_plaid_connections`, `list_finance_accounts`, `get_account_balances`, `get_transactions`. Access reuses the ADR-0017 model with `Domain = "finance"`. `IFinanceSource` is the Source seam named in ADR-0004; `PlaidFinanceSource` is its one implementation. Setup is in [the operations guide](docs/operations.md). Spending analysis (#42) and a separate Finance process (#65) are not built.
+
 ### Media Lens (`GuardianEye.Lens.Media`)
 
 The Media Lens adds optional, read-only Immich search tools to the authenticated Gateway. When configured, `search_media` uses the caller's own Immich API key (with `asset.read`) for natural-language search and returns compact metadata; `get_media_link` returns a signed-in Immich viewer URL. It never sends media bytes through MCP. Immich is not required to run the Gateway unless `GuardianEye:Media:Immich:BaseUrl` is configured. See [the media architecture](docs/architecture/household-media-library-and-sharing.md) for per-user key setup and prototype boundaries.

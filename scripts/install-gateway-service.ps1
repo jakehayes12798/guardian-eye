@@ -117,7 +117,7 @@ function Set-Nested($root, [string]$path, $value) {
 $EpicKeys = 'GuardianEye:Epic:ClientId', 'GuardianEye:Epic:ClientSecretId', 'GuardianEye:Epic:RedirectUri', 'GuardianEye:Epic:TokenProjectId'
 function Test-Copied([string]$key) {
     $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName' -or
-        $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*'
+        $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*' -or $key -like 'GuardianEye:Plaid:*'
 }
 $pwBytes = New-Object byte[] 32
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($pwBytes); $rng.Dispose()
@@ -131,6 +131,9 @@ foreach ($key in ($secrets.Keys | Sort-Object)) {
 # the same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. Only when Epic is set up.
 $bwsToken = $env:BWS_ACCESS_TOKEN
 $epicOn = $secrets.ContainsKey('GuardianEye:Epic:ClientId') -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
+$plaidOn = $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
+if ($plaidOn -and $bwsToken) { Set-Nested $settings 'GuardianEye:Plaid:BwsAccessToken' $bwsToken }
+if ($plaidOn -and -not $bwsToken) { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Plaid keys: linking a bank from chat will fail until you set it and re-run with -SkipPublish.' }
 if ($epicOn) {
     if ($bwsToken) { Set-Nested $settings 'GuardianEye:Epic:BwsAccessToken' $bwsToken }
     else { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Epic client secret: connecting from chat will fail until you set it and re-run with -SkipPublish.' }
@@ -186,9 +189,9 @@ DO $$ BEGIN
 END $$;
 ALTER ROLE __ROLE__ PASSWORD '__PASSWORD__';
 GRANT CONNECT ON DATABASE "__DB__" TO __ROLE__;
-GRANT USAGE ON SCHEMA core, pets, health TO __ROLE__;
+GRANT USAGE ON SCHEMA core, pets, health, finance TO __ROLE__;
 DO $$ DECLARE t record; BEGIN
-  FOR t IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('core', 'pets', 'health') LOOP
+  FOR t IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('core', 'pets', 'health', 'finance') LOOP
     EXECUTE format('REVOKE ALL ON %I.%I FROM __ROLE__', t.schemaname, t.tablename);
     IF t.tablename LIKE '\_\_ef\_migrations%' THEN CONTINUE; END IF;
     IF t.tablename IN ('change_log', 'grant_event', 'access_log') THEN
