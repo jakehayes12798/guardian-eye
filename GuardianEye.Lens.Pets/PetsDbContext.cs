@@ -30,7 +30,10 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
         {
             e.ToTable("pet", Schema);
             e.HasKey(x => x.SubjectId);
-            e.HasOne(x => x.Subject).WithOne().HasForeignKey<Pet>(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Subject)
+                .WithOne()
+                .HasForeignKey<Pet>(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Species).IsRequired().HasMaxLength(50);
             e.Property(x => x.SpeciesCode).HasMaxLength(50);
             e.Property(x => x.Breed).HasMaxLength(100);
@@ -50,7 +53,10 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Alias).IsRequired().HasMaxLength(200);
             e.Property(x => x.AliasKey).HasComputedColumnSql("lower(\"Alias\")", stored: true);
             e.HasIndex(x => x.AliasKey).IsUnique();
-            e.HasOne<Pet>().WithMany(p => p.Aliases).HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Pet>()
+                .WithMany(p => p.Aliases)
+                .HasForeignKey(x => x.PetId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ChangeLogEntry>(e =>
@@ -67,44 +73,79 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.HasIndex(x => x.At);
         });
 
-        Child<Visit>(b, "visit", e =>
-        {
-            e.Property(x => x.Clinic).HasMaxLength(200);
-            e.Property(x => x.Veterinarian).HasMaxLength(200);
-            e.Property(x => x.Cost).HasPrecision(10, 2);
-            e.HasIndex(x => new { x.PetId, x.Date });
-        });
-        Child<Vaccination>(b, "vaccination", e =>
-        {
-            e.Property(x => x.Vaccine).IsRequired().HasMaxLength(200);
-            e.HasIndex(x => new { x.PetId, x.AdministeredOn });
-            e.HasOne<Visit>().WithMany().HasForeignKey(x => x.VisitId).OnDelete(DeleteBehavior.SetNull);
-        });
-        Child<Medication>(b, "medication", e => e.Property(x => x.Name).IsRequired().HasMaxLength(200));
-        Child<Condition>(b, "condition", e =>
-        {
-            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
-            e.Property(x => x.Status).IsRequired().HasMaxLength(20);
-        });
-        Child<Measurement>(b, "measurement", e =>
-        {
-            e.Property(x => x.Kind).IsRequired().HasMaxLength(100);
-            e.Property(x => x.Value).HasPrecision(14, 4);
-            e.Property(x => x.Unit).HasMaxLength(30);
-            e.Property(x => x.Code).HasMaxLength(50);
-            e.HasIndex(x => new { x.PetId, x.Kind, x.ObservedOn });
-            e.HasOne<Visit>().WithMany().HasForeignKey(x => x.VisitId).OnDelete(DeleteBehavior.SetNull);
-        });
+        Child<Visit>(
+            b,
+            "visit",
+            e =>
+            {
+                e.Property(x => x.Clinic).HasMaxLength(200);
+                e.Property(x => x.Veterinarian).HasMaxLength(200);
+                e.Property(x => x.Cost).HasPrecision(10, 2);
+                e.HasIndex(x => new { x.PetId, x.Date });
+            }
+        );
+        Child<Vaccination>(
+            b,
+            "vaccination",
+            e =>
+            {
+                e.Property(x => x.Vaccine).IsRequired().HasMaxLength(200);
+                e.HasIndex(x => new { x.PetId, x.AdministeredOn });
+                e.HasOne<Visit>()
+                    .WithMany()
+                    .HasForeignKey(x => x.VisitId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            }
+        );
+        Child<Medication>(
+            b,
+            "medication",
+            e => e.Property(x => x.Name).IsRequired().HasMaxLength(200)
+        );
+        Child<Condition>(
+            b,
+            "condition",
+            e =>
+            {
+                e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+                e.Property(x => x.Status).IsRequired().HasMaxLength(20);
+            }
+        );
+        Child<Measurement>(
+            b,
+            "measurement",
+            e =>
+            {
+                e.Property(x => x.Kind).IsRequired().HasMaxLength(100);
+                e.Property(x => x.Value).HasPrecision(14, 4);
+                e.Property(x => x.Unit).HasMaxLength(30);
+                e.Property(x => x.Code).HasMaxLength(50);
+                e.HasIndex(x => new
+                {
+                    x.PetId,
+                    x.Kind,
+                    x.ObservedOn,
+                });
+                e.HasOne<Visit>()
+                    .WithMany()
+                    .HasForeignKey(x => x.VisitId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            }
+        );
     }
 
-    private static void Child<T>(ModelBuilder b, string table, Action<EntityTypeBuilder<T>> more) where T : class
+    private static void Child<T>(ModelBuilder b, string table, Action<EntityTypeBuilder<T>> more)
+        where T : class
     {
         b.Entity<T>(e =>
         {
             e.ToTable(table, Schema);
             e.HasKey("Id");
             e.HasOne<Pet>().WithMany().HasForeignKey("PetId").OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<SourceDocument>().WithMany().HasForeignKey("SourceDocumentId").OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<SourceDocument>()
+                .WithMany()
+                .HasForeignKey("SourceDocumentId")
+                .OnDelete(DeleteBehavior.SetNull);
             more(e);
         });
     }
@@ -114,8 +155,10 @@ public class PetsDesignTimeFactory : IDesignTimeDbContextFactory<PetsDbContext>
 {
     public PetsDbContext CreateDbContext(string[] args)
     {
-        var o = new DbContextOptionsBuilder<PetsDbContext>()
-            .UseGuardianEyePostgres(DatabaseConfig.DesignTimeConnectionString(), PetsDbContext.Schema);
+        var o = new DbContextOptionsBuilder<PetsDbContext>().UseGuardianEyePostgres(
+            DatabaseConfig.DesignTimeConnectionString(),
+            PetsDbContext.Schema
+        );
         return new PetsDbContext(o.Options);
     }
 }

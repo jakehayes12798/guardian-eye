@@ -8,7 +8,9 @@ public static class BuildInfo
     /// <summary>The assembly's informational version (for example "v2026.12.08" or "v2026.12.08-3-g1a2b3c4"), or its plain version if none was stamped.</summary>
     public static string VersionOf(Assembly assembly)
     {
-        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var informational = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
         if (!string.IsNullOrWhiteSpace(informational))
         {
             // A "+" suffix is build metadata the SDK adds (a source-control hash); the git describe string already carries it.

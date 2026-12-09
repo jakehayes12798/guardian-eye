@@ -29,10 +29,16 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).IsRequired().HasMaxLength(200);
             e.Property(x => x.Kind).HasMaxLength(50);
-            e.Property(x => x.DefaultSensitivity).IsRequired().HasMaxLength(20).HasDefaultValue(Sensitivity.Standard);
+            e.Property(x => x.DefaultSensitivity)
+                .IsRequired()
+                .HasMaxLength(20)
+                .HasDefaultValue(Sensitivity.Standard);
             e.Property(x => x.Notes).HasMaxLength(2000);
             e.HasIndex(x => new { x.HouseholdId, x.Name }).IsUnique();
-            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<EpicConnection>(e =>
@@ -43,11 +49,23 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.Property(x => x.PatientFhirId).IsRequired().HasMaxLength(200);
             e.Property(x => x.RefreshTokenSecretId).IsRequired().HasMaxLength(100);
             e.Property(x => x.ClientSecretId).HasMaxLength(100);
-            e.Property(x => x.Status).IsRequired().HasMaxLength(20).HasDefaultValue(EpicConnection.Active);
+            e.Property(x => x.Status)
+                .IsRequired()
+                .HasMaxLength(20)
+                .HasDefaultValue(EpicConnection.Active);
             e.Property(x => x.LastError).HasMaxLength(1000);
-            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<Provider>().WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Provider>()
+                .WithMany()
+                .HasForeignKey(x => x.ProviderId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.SubjectId, x.ProviderId }).IsUnique();
         });
 
@@ -61,17 +79,43 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.Property(x => x.CodeSystem).HasMaxLength(300);
             e.Property(x => x.Code).HasMaxLength(100);
             e.Property(x => x.Display).HasMaxLength(500);
-            e.Property(x => x.Sensitivity).IsRequired().HasMaxLength(20).HasDefaultValue(Models.Sensitivity.Standard);
+            e.Property(x => x.Sensitivity)
+                .IsRequired()
+                .HasMaxLength(20)
+                .HasDefaultValue(Models.Sensitivity.Standard);
             e.Property(x => x.SourceRecordId).HasMaxLength(200);
             e.Property(x => x.ContentHash).IsRequired().HasMaxLength(64);
             e.Property(x => x.MappingVersion).IsRequired().HasMaxLength(50);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<Provider>().WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<SourceDocument>().WithMany().HasForeignKey(x => x.SourceDocumentId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<IngestRun>().WithMany().HasForeignKey(x => x.IngestRunId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Provider>()
+                .WithMany()
+                .HasForeignKey(x => x.ProviderId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<SourceDocument>()
+                .WithMany()
+                .HasForeignKey(x => x.SourceDocumentId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<IngestRun>()
+                .WithMany()
+                .HasForeignKey(x => x.IngestRunId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.SubjectId, x.ContentHash }).IsUnique();
-            e.HasIndex(x => new { x.SubjectId, x.ResourceType, x.EffectiveAt });
-            e.HasIndex(x => new { x.SubjectId, x.ProviderId, x.FhirId, x.Version });
+            e.HasIndex(x => new
+            {
+                x.SubjectId,
+                x.ResourceType,
+                x.EffectiveAt,
+            });
+            e.HasIndex(x => new
+            {
+                x.SubjectId,
+                x.ProviderId,
+                x.FhirId,
+                x.Version,
+            });
         });
 
         b.Entity<IngestRun>(e =>
@@ -82,7 +126,10 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.Property(x => x.Warnings).IsRequired().HasColumnType("jsonb");
             e.Property(x => x.MapperVersion).IsRequired().HasMaxLength(50);
             e.Property(x => x.Actor).IsRequired().HasMaxLength(400);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.SubjectId, x.StartedAt });
         });
 
@@ -106,8 +153,10 @@ public class HealthDesignTimeFactory : IDesignTimeDbContextFactory<HealthDbConte
 {
     public HealthDbContext CreateDbContext(string[] args)
     {
-        var o = new DbContextOptionsBuilder<HealthDbContext>()
-            .UseGuardianEyePostgres(DatabaseConfig.DesignTimeConnectionString(), HealthDbContext.Schema);
+        var o = new DbContextOptionsBuilder<HealthDbContext>().UseGuardianEyePostgres(
+            DatabaseConfig.DesignTimeConnectionString(),
+            HealthDbContext.Schema
+        );
         return new HealthDbContext(o.Options);
     }
 }

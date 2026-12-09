@@ -20,8 +20,16 @@ public class HouseholdPeopleTests(DbFixture fx)
 
         Assert.Equal(who.Id, renamed.Id);
         await using var check = fx.Core();
-        Assert.Equal(newName, (await check.DataSubjects.AsNoTracking().SingleAsync(s => s.Id == who.Id)).DisplayName);
-        Assert.Equal(who.Id, (await check.PersonAccounts.AsNoTracking().SingleAsync(a => a.Login == who.Login)).PersonId);
+        Assert.Equal(
+            newName,
+            (await check.DataSubjects.AsNoTracking().SingleAsync(s => s.Id == who.Id)).DisplayName
+        );
+        Assert.Equal(
+            who.Id,
+            (
+                await check.PersonAccounts.AsNoTracking().SingleAsync(a => a.Login == who.Login)
+            ).PersonId
+        );
     }
 
     [DbFact]
@@ -32,11 +40,18 @@ public class HouseholdPeopleTests(DbFixture fx)
         await using var core = fx.Core();
         var people = new HouseholdPeople(core);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => people.RenamePersonAsync(a.Name, b.Name));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => people.RenamePersonAsync(Unique("Nobody"), Unique("X")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            people.RenamePersonAsync(a.Name, b.Name)
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            people.RenamePersonAsync(Unique("Nobody"), Unique("X"))
+        );
         await Assert.ThrowsAsync<ArgumentException>(() => people.RenamePersonAsync(a.Name, "   "));
         await using var check = fx.Core();
-        Assert.Equal(a.Name, (await check.DataSubjects.AsNoTracking().SingleAsync(s => s.Id == a.Id)).DisplayName);
+        Assert.Equal(
+            a.Name,
+            (await check.DataSubjects.AsNoTracking().SingleAsync(s => s.Id == a.Id)).DisplayName
+        );
     }
 
     [DbFact]
@@ -49,7 +64,12 @@ public class HouseholdPeopleTests(DbFixture fx)
         Assert.NotNull(await people.AddPersonAsync(name));
         Assert.Null(await people.AddPersonAsync(name));
         await using var check = fx.Core();
-        Assert.Equal(1, await check.DataSubjects.CountAsync(s => s.Kind == DataSubjectKind.Person && s.DisplayName == name));
+        Assert.Equal(
+            1,
+            await check.DataSubjects.CountAsync(s =>
+                s.Kind == DataSubjectKind.Person && s.DisplayName == name
+            )
+        );
     }
 
     [DbFact]
@@ -63,12 +83,19 @@ public class HouseholdPeopleTests(DbFixture fx)
 
         await people.LinkAccountAsync(login, parent.Name);
         await people.LinkAccountAsync(login, parent.Name); // the same link again is harmless
-        await Assert.ThrowsAsync<InvalidOperationException>(() => people.LinkAccountAsync(login, child.Name));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            people.LinkAccountAsync(login, child.Name)
+        );
         var (g, c) = await people.AddGuardianAsync(parent.Name, child.Name);
 
         Assert.Equal((parent.Id, child.Id), (g.Id, c.Id));
         await using var check = fx.Core();
         Assert.Equal(1, await check.PersonAccounts.CountAsync(a => a.Login == login));
-        Assert.Equal(1, await check.Guardianships.CountAsync(x => x.GuardianId == parent.Id && x.ChildId == child.Id));
+        Assert.Equal(
+            1,
+            await check.Guardianships.CountAsync(x =>
+                x.GuardianId == parent.Id && x.ChildId == child.Id
+            )
+        );
     }
 }

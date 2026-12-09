@@ -11,57 +11,104 @@ namespace GuardianEye.Tests;
 [Collection("db")]
 public class CcdaTests(DbFixture fx)
 {
-    private const string Header = "<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><component><structuredBody>";
+    private const string Header =
+        "<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><component><structuredBody>";
     private const string Footer = "</structuredBody></component></ClinicalDocument>";
 
     private static string Section(string loinc, string entries) =>
         $"<component><section><code code=\"{loinc}\"/><text><paragraph ID=\"t1\">Take one tablet daily</paragraph></text>{entries}</section></component>";
 
-    private static string Doc(string suffix, params string[] sections) => Header + string.Concat(sections) + "<!-- " + suffix + " -->" + Footer;
+    private static string Doc(string suffix, params string[] sections) =>
+        Header + string.Concat(sections) + "<!-- " + suffix + " -->" + Footer;
 
     private static string Problem(string display, string icd, string id) =>
-        $"<entry><act><statusCode code=\"active\"/><entryRelationship><observation><id root=\"1.2.3\" extension=\"{id}\"/><effectiveTime><low value=\"20240315\"/></effectiveTime>" +
-        $"<value xsi:type=\"CD\" code=\"X1\" codeSystem=\"2.16.840.1.113883.6.96\" displayName=\"{display}\"><translation code=\"{icd}\" codeSystem=\"2.16.840.1.113883.6.90\" displayName=\"{display}\"/></value></observation></entryRelationship></act></entry>";
+        $"<entry><act><statusCode code=\"active\"/><entryRelationship><observation><id root=\"1.2.3\" extension=\"{id}\"/><effectiveTime><low value=\"20240315\"/></effectiveTime>"
+        + $"<value xsi:type=\"CD\" code=\"X1\" codeSystem=\"2.16.840.1.113883.6.96\" displayName=\"{display}\"><translation code=\"{icd}\" codeSystem=\"2.16.840.1.113883.6.90\" displayName=\"{display}\"/></value></observation></entryRelationship></act></entry>";
 
     private static string Lab(string id, string value) =>
-        $"<entry><organizer><code code=\"24323-8\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Metabolic panel\"/><effectiveTime value=\"202403151030-0400\"/><component><observation><id root=\"1.2.3\" extension=\"{id}\"/>" +
-        $"<code code=\"2345-7\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Glucose\"/><effectiveTime value=\"202403151030-0400\"/><value xsi:type=\"PQ\" value=\"{value}\" unit=\"mg/dL\"/></observation></component></organizer></entry>";
+        $"<entry><organizer><code code=\"24323-8\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Metabolic panel\"/><effectiveTime value=\"202403151030-0400\"/><component><observation><id root=\"1.2.3\" extension=\"{id}\"/>"
+        + $"<code code=\"2345-7\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Glucose\"/><effectiveTime value=\"202403151030-0400\"/><value xsi:type=\"PQ\" value=\"{value}\" unit=\"mg/dL\"/></observation></component></organizer></entry>";
 
     private static string Med(string id) =>
-        $"<entry><substanceAdministration moodCode=\"EVN\"><id root=\"1.2.3\" extension=\"{id}\"/><text><reference value=\"#t1\"/></text><statusCode code=\"active\"/><effectiveTime xsi:type=\"IVL_TS\"><low value=\"20240101\"/></effectiveTime>" +
-        "<consumable><manufacturedProduct><manufacturedMaterial><code code=\"197361\" codeSystem=\"2.16.840.1.113883.6.88\" displayName=\"Amlodipine 5 MG\"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry>";
+        $"<entry><substanceAdministration moodCode=\"EVN\"><id root=\"1.2.3\" extension=\"{id}\"/><text><reference value=\"#t1\"/></text><statusCode code=\"active\"/><effectiveTime xsi:type=\"IVL_TS\"><low value=\"20240101\"/></effectiveTime>"
+        + "<consumable><manufacturedProduct><manufacturedMaterial><code code=\"197361\" codeSystem=\"2.16.840.1.113883.6.88\" displayName=\"Amlodipine 5 MG\"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry>";
 
     [Fact]
     public void Problems_labs_and_medications_become_fhir_resources()
     {
-        var xml = Doc("a", Section("11450-4", Problem("Hypertension", "I10", "p1")), Section("30954-2", Lab("l1", "95")), Section("10160-0", Med("m1")));
+        var xml = Doc(
+            "a",
+            Section("11450-4", Problem("Hypertension", "I10", "p1")),
+            Section("30954-2", Lab("l1", "95")),
+            Section("10160-0", Med("m1"))
+        );
         var result = CcdaConverter.Convert(Encoding.UTF8.GetBytes(xml));
-        Assert.Equal(new[] { "Condition", "DiagnosticReport", "MedicationStatement", "Observation" }, result.Resources.Select(r => r.Type).Distinct().Order());
-        var cond = JsonDocument.Parse(result.Resources.Single(r => r.Type == "Condition").Json).RootElement;
+        Assert.Equal(
+            new[] { "Condition", "DiagnosticReport", "MedicationStatement", "Observation" },
+            result.Resources.Select(r => r.Type).Distinct().Order()
+        );
+        var cond = JsonDocument
+            .Parse(result.Resources.Single(r => r.Type == "Condition").Json)
+            .RootElement;
         Assert.Equal("2024-03-15", cond.GetProperty("onsetDateTime").GetString());
-        Assert.Equal("http://hl7.org/fhir/sid/icd-10-cm", cond.GetProperty("code").GetProperty("coding")[0].GetProperty("system").GetString()); // ICD-10 first
-        var obs = JsonDocument.Parse(result.Resources.Single(r => r.Type == "Observation").Json).RootElement;
+        Assert.Equal(
+            "http://hl7.org/fhir/sid/icd-10-cm",
+            cond.GetProperty("code").GetProperty("coding")[0].GetProperty("system").GetString()
+        ); // ICD-10 first
+        var obs = JsonDocument
+            .Parse(result.Resources.Single(r => r.Type == "Observation").Json)
+            .RootElement;
         Assert.Equal(95m, obs.GetProperty("valueQuantity").GetProperty("value").GetDecimal());
         Assert.Equal("2024-03-15T10:30:00-04:00", obs.GetProperty("effectiveDateTime").GetString());
-        var med = JsonDocument.Parse(result.Resources.Single(r => r.Type == "MedicationStatement").Json).RootElement;
-        Assert.Equal("Take one tablet daily", med.GetProperty("dosage")[0].GetProperty("text").GetString()); // narrative reference resolved
+        var med = JsonDocument
+            .Parse(result.Resources.Single(r => r.Type == "MedicationStatement").Json)
+            .RootElement;
+        Assert.Equal(
+            "Take one tablet daily",
+            med.GetProperty("dosage")[0].GetProperty("text").GetString()
+        ); // narrative reference resolved
     }
 
     [Fact]
     public void Mental_health_content_is_flagged_sensitive_and_ids_are_stable()
     {
-        var xml = Doc("b", Section("11450-4", Problem("Major depressive disorder", "F32.9", "p2") + Problem("Hypertension", "I10", "p3")));
+        var xml = Doc(
+            "b",
+            Section(
+                "11450-4",
+                Problem("Major depressive disorder", "F32.9", "p2")
+                    + Problem("Hypertension", "I10", "p3")
+            )
+        );
         var first = CcdaConverter.Convert(Encoding.UTF8.GetBytes(xml));
         Assert.Contains(first.Resources, r => r.Sensitive && r.Json.Contains("F32.9"));
         Assert.Contains(first.Resources, r => !r.Sensitive && r.Json.Contains("I10"));
-        var again = CcdaConverter.Convert(Encoding.UTF8.GetBytes(Doc("different document, same facts", Section("11450-4", Problem("Major depressive disorder", "F32.9", "p2") + Problem("Hypertension", "I10", "p3")))));
+        var again = CcdaConverter.Convert(
+            Encoding.UTF8.GetBytes(
+                Doc(
+                    "different document, same facts",
+                    Section(
+                        "11450-4",
+                        Problem("Major depressive disorder", "F32.9", "p2")
+                            + Problem("Hypertension", "I10", "p3")
+                    )
+                )
+            )
+        );
         Assert.Equal(first.Resources.Select(r => r.Json), again.Resources.Select(r => r.Json)); // identical, so they deduplicate on import
     }
 
     [Fact]
     public void Unrecognised_entries_and_sections_are_counted_not_invented()
     {
-        var xml = Doc("c", Section("48768-6", "<entry><act><code code=\"x\"/></act></entry>"), Section("11450-4", "<entry><act><entryRelationship><observation><value xsi:type=\"CD\" nullFlavor=\"NI\"/></observation></entryRelationship></act></entry>"));
+        var xml = Doc(
+            "c",
+            Section("48768-6", "<entry><act><code code=\"x\"/></act></entry>"),
+            Section(
+                "11450-4",
+                "<entry><act><entryRelationship><observation><value xsi:type=\"CD\" nullFlavor=\"NI\"/></observation></entryRelationship></act></entry>"
+            )
+        );
         var result = CcdaConverter.Convert(Encoding.UTF8.GetBytes(xml));
         Assert.Empty(result.Resources);
         Assert.Equal(2, result.SkippedEntries);
@@ -70,7 +117,8 @@ public class CcdaTests(DbFixture fx)
     [Fact]
     public void Doctype_is_refused()
     {
-        var evil = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e SYSTEM \"file:///c:/windows/win.ini\">]><ClinicalDocument xmlns=\"urn:hl7-org:v3\">&e;</ClinicalDocument>";
+        var evil =
+            "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e SYSTEM \"file:///c:/windows/win.ini\">]><ClinicalDocument xmlns=\"urn:hl7-org:v3\">&e;</ClinicalDocument>";
         Assert.False(CcdaConverter.IsClinicalDocument(Encoding.UTF8.GetBytes(evil)));
     }
 
@@ -81,23 +129,65 @@ public class CcdaTests(DbFixture fx)
         Provider prov;
         await using (var db = fx.Health())
         {
-            prov = new Provider { HouseholdId = fx.HouseholdId, Name = "CcdaProv-" + Guid.NewGuid().ToString("N")[..8], DefaultSensitivity = Sensitivity.Standard };
+            prov = new Provider
+            {
+                HouseholdId = fx.HouseholdId,
+                Name = "CcdaProv-" + Guid.NewGuid().ToString("N")[..8],
+                DefaultSensitivity = Sensitivity.Standard,
+            };
             db.Providers.Add(prov);
             await db.SaveChangesAsync();
         }
         var id = Guid.NewGuid().ToString("N")[..10];
-        void Put(string name, string content) => File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", name), content);
-        Put("c1.xml", Doc("one " + id, Section("11450-4", Problem("Major depressive disorder", "F32.9", "p-" + id) + Problem("Hypertension", "I10", "q-" + id))));
+        void Put(string name, string content) =>
+            File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", name), content);
+        Put(
+            "c1.xml",
+            Doc(
+                "one " + id,
+                Section(
+                    "11450-4",
+                    Problem("Major depressive disorder", "F32.9", "p-" + id)
+                        + Problem("Hypertension", "I10", "q-" + id)
+                )
+            )
+        );
         var importer = fx.Get<HealthImporter>();
-        var first = await importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", "c1.xml", null);
+        var first = await importer.ImportAsync(
+            fx.HouseholdId,
+            owner.Id,
+            prov,
+            "standard",
+            "c1.xml",
+            null
+        );
         Assert.Equal(3, first.Added); // two conditions + the DocumentReference
         // A second document repeating the same facts adds only its own DocumentReference.
-        Put("c2.xml", Doc("two " + id, Section("11450-4", Problem("Major depressive disorder", "F32.9", "p-" + id) + Problem("Hypertension", "I10", "q-" + id))));
-        var second = await importer.ImportAsync(fx.HouseholdId, owner.Id, prov, "standard", "c2.xml", null);
+        Put(
+            "c2.xml",
+            Doc(
+                "two " + id,
+                Section(
+                    "11450-4",
+                    Problem("Major depressive disorder", "F32.9", "p-" + id)
+                        + Problem("Hypertension", "I10", "q-" + id)
+                )
+            )
+        );
+        var second = await importer.ImportAsync(
+            fx.HouseholdId,
+            owner.Id,
+            prov,
+            "standard",
+            "c2.xml",
+            null
+        );
         Assert.Equal(1, second.Added);
         Assert.Equal(2, second.Skipped);
         await using var check = fx.Health();
-        var rows = await check.Resources.Where(r => r.SubjectId == owner.Id && r.ResourceType == "Condition").ToListAsync();
+        var rows = await check
+            .Resources.Where(r => r.SubjectId == owner.Id && r.ResourceType == "Condition")
+            .ToListAsync();
         Assert.Equal(2, rows.Count);
         Assert.Equal(Sensitivity.Sensitive, rows.Single(r => r.Code == "F32.9").Sensitivity);
         Assert.Equal(Sensitivity.Standard, rows.Single(r => r.Code == "I10").Sensitivity);
@@ -112,8 +202,15 @@ public class MedicationFlagTests
     [InlineData("MedicationStatement", "melatonin 10 MG tablet", false)]
     [InlineData("Condition", "escitalopram", false)]
     [InlineData("MedicationStatement", null, false)]
-    public void Psychiatric_medications_are_recognised_by_name(string type, string? display, bool expected) =>
-        Assert.Equal(expected, GuardianEye.Lens.Health.Services.FhirFields.LooksSensitiveMedication(type, display));
+    public void Psychiatric_medications_are_recognised_by_name(
+        string type,
+        string? display,
+        bool expected
+    ) =>
+        Assert.Equal(
+            expected,
+            GuardianEye.Lens.Health.Services.FhirFields.LooksSensitiveMedication(type, display)
+        );
 }
 
 public class SnapshotTests
@@ -121,15 +218,28 @@ public class SnapshotTests
     [Fact]
     public void A_dated_document_produces_a_snapshot_list_of_what_it_called_current()
     {
-        var xml = "<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><id root=\"9.9\" extension=\"d1\"/><effectiveTime value=\"20240601120000-0400\"/><componentOf><encompassingEncounter><effectiveTime><low value=\"20240301090000-0500\"/></effectiveTime></encompassingEncounter></componentOf><component><structuredBody>" +
-            "<component><section><code code=\"10160-0\"/><entry><substanceAdministration moodCode=\"EVN\"><id root=\"1.2.3\" extension=\"m1\"/><statusCode code=\"active\"/><effectiveTime xsi:type=\"IVL_TS\"><low value=\"20240101\"/></effectiveTime>" +
-            "<consumable><manufacturedProduct><manufacturedMaterial><code code=\"197361\" codeSystem=\"2.16.840.1.113883.6.88\" displayName=\"Amlodipine 5 MG\"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry></section></component>" +
-            "</structuredBody></component></ClinicalDocument>";
-        var result = GuardianEye.Lens.Health.Services.CcdaConverter.Convert(System.Text.Encoding.UTF8.GetBytes(xml));
-        var list = System.Text.Json.JsonDocument.Parse(result.Resources.Single(r => r.Type == "List").Json).RootElement;
+        var xml =
+            "<?xml version=\"1.0\"?><ClinicalDocument xmlns=\"urn:hl7-org:v3\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><id root=\"9.9\" extension=\"d1\"/><effectiveTime value=\"20240601120000-0400\"/><componentOf><encompassingEncounter><effectiveTime><low value=\"20240301090000-0500\"/></effectiveTime></encompassingEncounter></componentOf><component><structuredBody>"
+            + "<component><section><code code=\"10160-0\"/><entry><substanceAdministration moodCode=\"EVN\"><id root=\"1.2.3\" extension=\"m1\"/><statusCode code=\"active\"/><effectiveTime xsi:type=\"IVL_TS\"><low value=\"20240101\"/></effectiveTime>"
+            + "<consumable><manufacturedProduct><manufacturedMaterial><code code=\"197361\" codeSystem=\"2.16.840.1.113883.6.88\" displayName=\"Amlodipine 5 MG\"/></manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration></entry></section></component>"
+            + "</structuredBody></component></ClinicalDocument>";
+        var result = GuardianEye.Lens.Health.Services.CcdaConverter.Convert(
+            System.Text.Encoding.UTF8.GetBytes(xml)
+        );
+        var list = System
+            .Text.Json.JsonDocument.Parse(result.Resources.Single(r => r.Type == "List").Json)
+            .RootElement;
         Assert.Equal("2024-03-01T09:00:00-05:00", list.GetProperty("date").GetString());
-        var med = System.Text.Json.JsonDocument.Parse(result.Resources.Single(r => r.Type == "MedicationStatement").Json).RootElement.GetProperty("id").GetString();
-        Assert.Equal("MedicationStatement/" + med, list.GetProperty("entry")[0].GetProperty("item").GetProperty("reference").GetString());
+        var med = System
+            .Text.Json.JsonDocument.Parse(
+                result.Resources.Single(r => r.Type == "MedicationStatement").Json
+            )
+            .RootElement.GetProperty("id")
+            .GetString();
+        Assert.Equal(
+            "MedicationStatement/" + med,
+            list.GetProperty("entry")[0].GetProperty("item").GetProperty("reference").GetString()
+        );
     }
 }
 
@@ -137,12 +247,18 @@ public class PkceTests
 {
     [Fact]
     public void Challenge_matches_the_RFC_7636_example() =>
-        Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", GuardianEye.Lens.Health.Services.Pkce.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
+        Assert.Equal(
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            GuardianEye.Lens.Health.Services.Pkce.Challenge(
+                "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+            )
+        );
 
     [Fact]
     public void Verifiers_are_long_unique_and_url_safe()
     {
-        var a = GuardianEye.Lens.Health.Services.Pkce.NewVerifier(); var b = GuardianEye.Lens.Health.Services.Pkce.NewVerifier();
+        var a = GuardianEye.Lens.Health.Services.Pkce.NewVerifier();
+        var b = GuardianEye.Lens.Health.Services.Pkce.NewVerifier();
         Assert.NotEqual(a, b);
         Assert.InRange(a.Length, 43, 128);
         Assert.Matches("^[A-Za-z0-9_-]+$", a);

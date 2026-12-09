@@ -23,6 +23,7 @@ namespace GuardianEye.Tests;
 public sealed class DbFactAttribute : FactAttribute
 {
     public const string Variable = "GUARDIANEYE_TEST_DB";
+
     public DbFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(Variable)))
@@ -32,22 +33,31 @@ public sealed class DbFactAttribute : FactAttribute
 
 public sealed class DbFixture : IDisposable
 {
-    public string? ConnectionString { get; } = Environment.GetEnvironmentVariable(DbFactAttribute.Variable);
-    public string DocumentRoot { get; } = Path.Combine(Path.GetTempPath(), "ge-tests-" + Guid.NewGuid().ToString("N"));
+    public string? ConnectionString { get; } =
+        Environment.GetEnvironmentVariable(DbFactAttribute.Variable);
+    public string DocumentRoot { get; } =
+        Path.Combine(Path.GetTempPath(), "ge-tests-" + Guid.NewGuid().ToString("N"));
     public ServiceProvider? Services { get; }
     public Guid HouseholdId { get; private set; }
 
     public DbFixture()
     {
-        if (ConnectionString is null) return;
+        if (ConnectionString is null)
+            return;
         var services = new ServiceCollection();
         services.AddHealthLens(ConnectionString, DocumentRoot);
         services.AddSingleton<HealthTools>();
-        var plaidConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["GuardianEye:Plaid:ClientIdSecretId"] = "test-id", ["GuardianEye:Plaid:ClientSecretSecretId"] = "test-secret",
-            ["GuardianEye:Plaid:TokenProjectId"] = "test-project", ["GuardianEye:Plaid:PublicUrl"] = "https://gateway.test.example",
-        }).Build();
+        var plaidConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["GuardianEye:Plaid:ClientIdSecretId"] = "test-id",
+                    ["GuardianEye:Plaid:ClientSecretSecretId"] = "test-secret",
+                    ["GuardianEye:Plaid:TokenProjectId"] = "test-project",
+                    ["GuardianEye:Plaid:PublicUrl"] = "https://gateway.test.example",
+                }
+            )
+            .Build();
         services.AddFinanceLens(ConnectionString, plaidConfig);
         // No call ever reaches Plaid or Secrets Manager in tests: later registrations replace the real source and token store.
         services.AddSingleton<FakeFinanceSource>();
@@ -59,25 +69,41 @@ public sealed class DbFixture : IDisposable
         services.AddSingleton<PetsTools>();
         Services = services.BuildServiceProvider();
 
-        using var core = Services.GetRequiredService<IDbContextFactory<CoreDbContext>>().CreateDbContext();
+        using var core = Services
+            .GetRequiredService<IDbContextFactory<CoreDbContext>>()
+            .CreateDbContext();
         core.Database.Migrate();
-        using var health = Services.GetRequiredService<IDbContextFactory<HealthDbContext>>().CreateDbContext();
+        using var health = Services
+            .GetRequiredService<IDbContextFactory<HealthDbContext>>()
+            .CreateDbContext();
         health.Database.Migrate();
-        using var finance = Services.GetRequiredService<IDbContextFactory<FinanceDbContext>>().CreateDbContext();
+        using var finance = Services
+            .GetRequiredService<IDbContextFactory<FinanceDbContext>>()
+            .CreateDbContext();
         finance.Database.Migrate();
-        using var pets = Services.GetRequiredService<IDbContextFactory<PetsDbContext>>().CreateDbContext();
+        using var pets = Services
+            .GetRequiredService<IDbContextFactory<PetsDbContext>>()
+            .CreateDbContext();
         pets.Database.Migrate();
-        var hh = core.Households.FirstOrDefault() ?? core.Households.Add(new Household { Name = "Test household" }).Entity;
+        var hh =
+            core.Households.FirstOrDefault()
+            ?? core.Households.Add(new Household { Name = "Test household" }).Entity;
         core.SaveChanges();
         HouseholdId = hh.Id;
         Directory.CreateDirectory(Path.Combine(DocumentRoot, "Pending"));
         Directory.CreateDirectory(Path.Combine(DocumentRoot, "Processed"));
     }
 
-    public T Get<T>() where T : notnull => Services!.GetRequiredService<T>();
+    public T Get<T>()
+        where T : notnull => Services!.GetRequiredService<T>();
+
     public CoreDbContext Core() => Get<IDbContextFactory<CoreDbContext>>().CreateDbContext();
+
+    public FinanceDbContext Finance() =>
+        Get<IDbContextFactory<FinanceDbContext>>().CreateDbContext();
+
     public HealthDbContext Health() => Get<IDbContextFactory<HealthDbContext>>().CreateDbContext();
-    public FinanceDbContext Finance() => Get<IDbContextFactory<FinanceDbContext>>().CreateDbContext();
+
     public PetsDbContext Pets() => Get<IDbContextFactory<PetsDbContext>>().CreateDbContext();
 
     /// <summary>Creates a person and a login for them; returns both.</summary>
@@ -85,20 +111,40 @@ public sealed class DbFixture : IDisposable
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
         using var core = Core();
-        var s = new DataSubject { HouseholdId = HouseholdId, Kind = DataSubjectKind.Person, DisplayName = $"{prefix}-{tag}" };
+        var s = new DataSubject
+        {
+            HouseholdId = HouseholdId,
+            Kind = DataSubjectKind.Person,
+            DisplayName = $"{prefix}-{tag}",
+        };
         core.DataSubjects.Add(s);
         var login = $"https://test.example/|test|{tag}";
-        core.PersonAccounts.Add(new PersonAccount { HouseholdId = HouseholdId, Login = login, PersonId = s.Id });
+        core.PersonAccounts.Add(
+            new PersonAccount
+            {
+                HouseholdId = HouseholdId,
+                Login = login,
+                PersonId = s.Id,
+            }
+        );
         core.SaveChanges();
         return (s.Id, login, s.DisplayName);
     }
 
-    public static IDisposable As(string login) => AuditContext.Begin(login, "test", Guid.NewGuid().ToString("N"));
+    public static IDisposable As(string login) =>
+        AuditContext.Begin(login, "test", Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
         Services?.Dispose();
-        try { if (Directory.Exists(DocumentRoot)) Directory.Delete(DocumentRoot, true); } catch { /* best effort */ }
+        try
+        {
+            if (Directory.Exists(DocumentRoot))
+                Directory.Delete(DocumentRoot, true);
+        }
+        catch
+        { /* best effort */
+        }
     }
 }
 

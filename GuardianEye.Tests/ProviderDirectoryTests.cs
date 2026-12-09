@@ -10,21 +10,45 @@ namespace GuardianEye.Tests;
 [Collection("db")]
 public class ProviderDirectoryTests(DbFixture fx)
 {
-    private ProviderDirectory Directory() => new(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<AccessService>());
+    private ProviderDirectory Directory() =>
+        new(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<AccessService>());
 
     private async Task<Provider> NewProvider(string sensitivity = Sensitivity.Standard)
     {
         await using var db = fx.Health();
-        var p = new Provider { HouseholdId = fx.HouseholdId, Name = "Prov-" + Guid.NewGuid().ToString("N")[..8], Kind = "Health system (Epic)", DefaultSensitivity = sensitivity };
+        var p = new Provider
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = "Prov-" + Guid.NewGuid().ToString("N")[..8],
+            Kind = "Health system (Epic)",
+            DefaultSensitivity = sensitivity,
+        };
         db.Providers.Add(p);
         await db.SaveChangesAsync();
         return p;
     }
 
-    private async Task Connect(Guid person, Provider provider, string status = EpicConnection.Active)
+    private async Task Connect(
+        Guid person,
+        Provider provider,
+        string status = EpicConnection.Active
+    )
     {
         await using var db = fx.Health();
-        db.EpicConnections.Add(new EpicConnection { HouseholdId = fx.HouseholdId, SubjectId = person, ProviderId = provider.Id, FhirBase = "https://fhir.example.org/R4", PatientFhirId = "p", RefreshTokenSecretId = "secret-" + Guid.NewGuid(), ClientSecretId = "never-shown", Status = status, LastSyncedAt = DateTimeOffset.UtcNow });
+        db.EpicConnections.Add(
+            new EpicConnection
+            {
+                HouseholdId = fx.HouseholdId,
+                SubjectId = person,
+                ProviderId = provider.Id,
+                FhirBase = "https://fhir.example.org/R4",
+                PatientFhirId = "p",
+                RefreshTokenSecretId = "secret-" + Guid.NewGuid(),
+                ClientSecretId = "never-shown",
+                Status = status,
+                LastSyncedAt = DateTimeOffset.UtcNow,
+            }
+        );
         await db.SaveChangesAsync();
     }
 
@@ -46,7 +70,9 @@ public class ProviderDirectoryTests(DbFixture fx)
         Assert.Equal(me.Name, mineRow.Person);
         Assert.False(mineRow.NeedsSignIn);
         Assert.NotNull(mineRow.LastSyncedAt);
-        Assert.True(Assert.Single(overview.Connections, c => c.Provider == theirs.Name).NeedsSignIn);
+        Assert.True(
+            Assert.Single(overview.Connections, c => c.Provider == theirs.Name).NeedsSignIn
+        );
         Assert.DoesNotContain(overview.Connections, c => c.Person == other.Name); // someone else's connection is not shown
         Assert.Contains(overview.Providers, p => p.Name == mine.Name);
         var json = System.Text.Json.JsonSerializer.Serialize(overview);
@@ -65,7 +91,16 @@ public class ProviderDirectoryTests(DbFixture fx)
         await Connect(owner.Id, standard);
         await using (var core = fx.Core())
         {
-            core.AccessGrants.Add(new AccessGrant { HouseholdId = fx.HouseholdId, SubjectId = owner.Id, GranteeId = friend.Id, Domain = AccessService.Domain, IncludesSensitive = false });
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = friend.Id,
+                    Domain = AccessService.Domain,
+                    IncludesSensitive = false,
+                }
+            );
             await core.SaveChangesAsync();
         }
 
@@ -81,7 +116,9 @@ public class ProviderDirectoryTests(DbFixture fx)
     public async Task A_login_not_linked_to_a_person_sees_nothing()
     {
         await NewProvider();
-        using var _ = DbFixture.As("https://test.example/|test|nobody-" + Guid.NewGuid().ToString("N")[..8]);
+        using var _ = DbFixture.As(
+            "https://test.example/|test|nobody-" + Guid.NewGuid().ToString("N")[..8]
+        );
 
         var overview = await Directory().ListAsync();
 
@@ -98,9 +135,15 @@ public class ProviderDirectoryTests(DbFixture fx)
         await Connect(owner.Id, sensitive);
 
         using (DbFixture.As(owner.Login))
-            Assert.Contains((await Directory().ListAsync()).Providers, p => p.Name == sensitive.Name);
+            Assert.Contains(
+                (await Directory().ListAsync()).Providers,
+                p => p.Name == sensitive.Name
+            );
         using (DbFixture.As(stranger.Login))
-            Assert.DoesNotContain((await Directory().ListAsync()).Providers, p => p.Name == sensitive.Name);
+            Assert.DoesNotContain(
+                (await Directory().ListAsync()).Providers,
+                p => p.Name == sensitive.Name
+            );
     }
 
     [DbFact]
@@ -112,15 +155,28 @@ public class ProviderDirectoryTests(DbFixture fx)
         await Connect(owner.Id, provider);
         await using (var core = fx.Core())
         {
-            core.AccessGrants.Add(new AccessGrant { HouseholdId = fx.HouseholdId, SubjectId = owner.Id, GranteeId = friend.Id, Domain = AccessService.Domain });
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = friend.Id,
+                    Domain = AccessService.Domain,
+                }
+            );
             await core.SaveChangesAsync();
         }
 
-        using (DbFixture.As(owner.Login)) await Directory().ListAsync();
-        using (DbFixture.As(friend.Login)) await Directory().ListAsync();
+        using (DbFixture.As(owner.Login))
+            await Directory().ListAsync();
+        using (DbFixture.As(friend.Login))
+            await Directory().ListAsync();
 
         await using var check = fx.Core();
-        var logged = await check.AccessLog.AsNoTracking().Where(l => l.SubjectId == owner.Id && l.Tool == "list_health_providers").ToListAsync();
+        var logged = await check
+            .AccessLog.AsNoTracking()
+            .Where(l => l.SubjectId == owner.Id && l.Tool == "list_health_providers")
+            .ToListAsync();
         var entry = Assert.Single(logged);
         Assert.Equal(friend.Id, entry.CallerPersonId);
         Assert.Equal(1, entry.Count);

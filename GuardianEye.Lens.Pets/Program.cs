@@ -1,5 +1,5 @@
-using GuardianEye.Core.Logging;
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets;
 using GuardianEye.Lens.Pets.Services;
@@ -22,14 +22,15 @@ SerilogSetup.Configure(includeConsoleSink: migrate, path: LogPath);
 try
 {
     var builder = Host.CreateApplicationBuilder(args.Where(a => a != "--migrate").ToArray());
-    builder.Configuration
-        .AddUserSecrets<PetsDbContext>(optional: true)
-        .AddEnvironmentVariables();
+    builder.Configuration.AddUserSecrets<PetsDbContext>(optional: true).AddEnvironmentVariables();
 
     builder.Logging.ClearProviders();
     builder.Logging.AddSerilog();
 
-    var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Lens.Pets");
+    var connectionString = DatabaseConnection.Resolve(
+        builder.Configuration,
+        "GuardianEye.Lens.Pets"
+    );
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
 
     builder.Services.AddPetsLens(connectionString, documentRoot);
@@ -61,8 +62,8 @@ try
         return;
     }
 
-    builder.Services
-        .AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text)
+    builder
+        .Services.AddMcpServer(o => o.ServerInstructions = PetsInstructions.Text)
         .WithStdioServerTransport()
         .WithToolsFromAssembly();
 
@@ -71,7 +72,8 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Pets Lens failed");
-    if (migrate) Console.Error.WriteLine(ex.Message);
+    if (migrate)
+        Console.Error.WriteLine(ex.Message);
     throw;
 }
 finally

@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -26,5 +25,4 @@
     <ProjectReference Include="..\GuardianEye.Lens.Health\GuardianEye.Lens.Health.csproj" />
     <ProjectReference Include="..\GuardianEye.Lens.Media\GuardianEye.Lens.Media.csproj" />
   </ItemGroup>
-
 </Project>

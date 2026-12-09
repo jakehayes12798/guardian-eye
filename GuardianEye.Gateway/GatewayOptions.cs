@@ -11,6 +11,7 @@ public class GatewayUser
 {
     public string Subject { get; set; } = "";
     public string Name { get; set; } = "";
+
     /// <summary>"read" or "write".</summary>
     public string Access { get; set; } = "read";
 }
@@ -19,12 +20,16 @@ public class GatewayUser
 public class GatewayOptions
 {
     public string ListenUrl { get; set; } = "http://127.0.0.1:5180";
+
     /// <summary>The public HTTPS address clients will use (the Funnel URL), used in OAuth discovery metadata.</summary>
     public string PublicUrl { get; set; } = "http://127.0.0.1:5180";
+
     /// <summary>OIDC issuer (for example the Auth0 tenant URL).</summary>
     public string? Authority { get; set; }
+
     /// <summary>The API identifier tokens must be issued for.</summary>
     public string Audience { get; set; } = "guardianeye-mcp";
+
     /// <summary>Development only: signs locally minted test tokens. Never set outside Development.</summary>
     public string? DevSigningKey { get; set; }
     public List<GatewayUser> Users { get; set; } = [];
@@ -39,35 +44,88 @@ public class GatewayOptions
     /// <summary>Fails closed: refuses to start without real token validation, or with the dev key outside Development.</summary>
     public void Validate(bool isDevelopment)
     {
-        var configuredAddresses = ListenUrl.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (configuredAddresses.Length == 0 || configuredAddresses.Any(address =>
-                !Uri.TryCreate(address, UriKind.Absolute, out var uri) || !uri.IsLoopback || uri.Scheme != Uri.UriSchemeHttp))
-            throw new InvalidOperationException("Every Gateway:ListenUrl address must be loopback; expose it with Tailscale Funnel instead of binding publicly.");
-        if (!isDevelopment && (!Uri.TryCreate(PublicUrl, UriKind.Absolute, out var publicUri) || publicUri.Scheme != Uri.UriSchemeHttps))
-            throw new InvalidOperationException("Gateway:PublicUrl must be an HTTPS URL outside Development.");
+        var configuredAddresses = ListenUrl.Split(
+            ';',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+        );
+        if (
+            configuredAddresses.Length == 0
+            || configuredAddresses.Any(address =>
+                !Uri.TryCreate(address, UriKind.Absolute, out var uri)
+                || !uri.IsLoopback
+                || uri.Scheme != Uri.UriSchemeHttp
+            )
+        )
+            throw new InvalidOperationException(
+                "Every Gateway:ListenUrl address must be loopback; expose it with Tailscale Funnel instead of binding publicly."
+            );
+        if (
+            !isDevelopment
+            && (
+                !Uri.TryCreate(PublicUrl, UriKind.Absolute, out var publicUri)
+                || publicUri.Scheme != Uri.UriSchemeHttps
+            )
+        )
+            throw new InvalidOperationException(
+                "Gateway:PublicUrl must be an HTTPS URL outside Development."
+            );
         if (!string.IsNullOrEmpty(DevSigningKey))
         {
-            if (!isDevelopment) throw new InvalidOperationException("Gateway:DevSigningKey is only allowed when ASPNETCORE_ENVIRONMENT=Development.");
-            if (DevSigningKey.Length < 32) throw new InvalidOperationException("Gateway:DevSigningKey must be at least 32 characters.");
+            if (!isDevelopment)
+                throw new InvalidOperationException(
+                    "Gateway:DevSigningKey is only allowed when ASPNETCORE_ENVIRONMENT=Development."
+                );
+            if (DevSigningKey.Length < 32)
+                throw new InvalidOperationException(
+                    "Gateway:DevSigningKey must be at least 32 characters."
+                );
         }
         else if (string.IsNullOrWhiteSpace(Authority))
         {
-            throw new InvalidOperationException("Set Gateway:Authority (OIDC issuer). The gateway does not run without token validation.");
+            throw new InvalidOperationException(
+                "Set Gateway:Authority (OIDC issuer). The gateway does not run without token validation."
+            );
         }
-        if (Users.Count == 0) throw new InvalidOperationException("Gateway:Users is empty; nobody could sign in. Add at least one user.");
+        if (Users.Count == 0)
+            throw new InvalidOperationException(
+                "Gateway:Users is empty; nobody could sign in. Add at least one user."
+            );
         foreach (var user in Users)
-            if (user.Access is not ("read" or "write")) throw new InvalidOperationException($"User '{user.Name}': Access must be 'read' or 'write'.");
+            if (user.Access is not ("read" or "write"))
+                throw new InvalidOperationException(
+                    $"User '{user.Name}': Access must be 'read' or 'write'."
+                );
     }
 
     /// <summary>Validates effective listener addresses after Kestrel has applied all configuration sources.</summary>
-    public static void ValidateBoundAddresses(IEnumerable<string> addresses, string publicUrl, bool isDevelopment)
+    public static void ValidateBoundAddresses(
+        IEnumerable<string> addresses,
+        string publicUrl,
+        bool isDevelopment
+    )
     {
         var bound = addresses.ToArray();
-        if (bound.Length == 0 || bound.Any(address =>
-                !Uri.TryCreate(address, UriKind.Absolute, out var uri) || !uri.IsLoopback || uri.Scheme != Uri.UriSchemeHttp))
-            throw new InvalidOperationException("The gateway bound a non-loopback or non-HTTP address. Only plain HTTP loopback listeners are allowed.");
-        if (!isDevelopment && (!Uri.TryCreate(publicUrl, UriKind.Absolute, out var publicUri) || publicUri.Scheme != Uri.UriSchemeHttps))
-            throw new InvalidOperationException("Gateway:PublicUrl must be an HTTPS URL outside Development.");
+        if (
+            bound.Length == 0
+            || bound.Any(address =>
+                !Uri.TryCreate(address, UriKind.Absolute, out var uri)
+                || !uri.IsLoopback
+                || uri.Scheme != Uri.UriSchemeHttp
+            )
+        )
+            throw new InvalidOperationException(
+                "The gateway bound a non-loopback or non-HTTP address. Only plain HTTP loopback listeners are allowed."
+            );
+        if (
+            !isDevelopment
+            && (
+                !Uri.TryCreate(publicUrl, UriKind.Absolute, out var publicUri)
+                || publicUri.Scheme != Uri.UriSchemeHttps
+            )
+        )
+            throw new InvalidOperationException(
+                "Gateway:PublicUrl must be an HTTPS URL outside Development."
+            );
     }
 }
 
@@ -80,11 +138,43 @@ public static class GatewayPolicy
     public const string WriteScope = "guardianeye:write";
 
     // Anything not listed here is denied.
-    private static readonly HashSet<string> ReadTools = ["list_pets", "get_pet_record", "get_measurement_history", "get_upcoming_due", "list_documents",
-        "list_health_people", "search_health_records", "get_health_record", "list_health_documents", "list_health_shares", "get_health_access_log", "get_current_health_list",
-        "list_plaid_connections", "list_finance_accounts", "get_account_balances", "get_transactions",
-        "search_media", "get_media_link", "get_guardianeye_version"];
-    private static readonly HashSet<string> WriteTools = ["add_pet", "update_pet", "record_visit", "record_vaccination", "record_medication", "record_condition", "record_measurement", "revoke_health_share", "start_epic_connection", "sync_finance_item", "start_plaid_link"];
+    private static readonly HashSet<string> ReadTools =
+    [
+        "list_pets",
+        "get_pet_record",
+        "get_measurement_history",
+        "get_upcoming_due",
+        "list_documents",
+        "list_health_people",
+        "search_health_records",
+        "get_health_record",
+        "list_health_documents",
+        "list_health_shares",
+        "get_health_access_log",
+        "get_current_health_list",
+        "list_plaid_connections",
+        "list_finance_accounts",
+        "get_account_balances",
+        "get_transactions",
+        "search_media",
+        "get_media_link",
+        "get_guardianeye_version",
+    ];
+    private static readonly HashSet<string> WriteTools =
+    [
+        "add_pet",
+        "update_pet",
+        "record_visit",
+        "record_vaccination",
+        "record_medication",
+        "record_condition",
+        "record_measurement",
+        "revoke_health_share",
+        "start_epic_connection",
+        "sync_finance_item",
+        "start_plaid_link",
+    ];
+
     // start_epic_connection is remote by design (ADR-0019): it only hands back a sign-in link, for a person the caller may connect.
     // start_plaid_link is remote by the same reasoning: it only hands back a Plaid Link address for a person the caller may link, and sync_finance_item only refreshes data the caller may already read.
     // Never remote: import_document and import_health_file (they read files on the host PC), share_health_data and add_health_provider (they widen access or add sources),
@@ -92,12 +182,13 @@ public static class GatewayPolicy
 
     public static string? AccessOf(ClaimsPrincipal? user) => user?.FindFirst(AccessClaim)?.Value;
 
-    public static bool Allows(string? access, string tool) => access switch
-    {
-        "write" => ReadTools.Contains(tool) || WriteTools.Contains(tool),
-        "read" => ReadTools.Contains(tool),
-        _ => false,
-    };
+    public static bool Allows(string? access, string tool) =>
+        access switch
+        {
+            "write" => ReadTools.Contains(tool) || WriteTools.Contains(tool),
+            "read" => ReadTools.Contains(tool),
+            _ => false,
+        };
 }
 
 /// <summary>Adds the household access level to an authenticated caller if (and only if) they are on the allow-list.</summary>
@@ -105,17 +196,25 @@ public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformati
 {
     public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
-        if (principal.Identity?.IsAuthenticated != true || principal.HasClaim(c => c.Type == GatewayPolicy.AccessClaim))
+        if (
+            principal.Identity?.IsAuthenticated != true
+            || principal.HasClaim(c => c.Type == GatewayPolicy.AccessClaim)
+        )
             return Task.FromResult(principal);
 
         var iss = principal.FindFirst("iss")?.Value ?? "";
         var sub = principal.FindFirst("sub")?.Value ?? "";
         var key = $"{iss}|{sub}";
-        var user = options.Users.FirstOrDefault(u => string.Equals(u.Subject, key, StringComparison.Ordinal));
-        if (user is null) return Task.FromResult(principal);
+        var user = options.Users.FirstOrDefault(u =>
+            string.Equals(u.Subject, key, StringComparison.Ordinal)
+        );
+        if (user is null)
+            return Task.FromResult(principal);
 
         var clone = principal.Clone();
-        ((ClaimsIdentity)clone.Identity!).AddClaim(new Claim(GatewayPolicy.AccessClaim, user.Access));
+        ((ClaimsIdentity)clone.Identity!).AddClaim(
+            new Claim(GatewayPolicy.AccessClaim, user.Access)
+        );
         return Task.FromResult(clone);
     }
 }
@@ -128,14 +227,19 @@ public static class DevTokens
     public static string Mint(GatewayOptions options, string subject)
     {
         if (string.IsNullOrEmpty(options.DevSigningKey) || options.DevSigningKey.Length < 32)
-            throw new InvalidOperationException("Set Gateway:DevSigningKey (32+ characters) in User Secrets first.");
+            throw new InvalidOperationException(
+                "Set Gateway:DevSigningKey (32+ characters) in User Secrets first."
+            );
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = Issuer,
             Audience = options.Audience,
             Expires = DateTime.UtcNow.AddHours(1),
             Claims = new Dictionary<string, object> { ["sub"] = subject },
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.DevSigningKey)), SecurityAlgorithms.HmacSha256),
+            SigningCredentials = new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.DevSigningKey)),
+                SecurityAlgorithms.HmacSha256
+            ),
         };
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }

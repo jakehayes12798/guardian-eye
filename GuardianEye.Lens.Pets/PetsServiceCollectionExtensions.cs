@@ -8,11 +8,22 @@ namespace GuardianEye.Lens.Pets;
 public static class PetsServiceCollectionExtensions
 {
     /// <summary>Registers the database contexts and document store the Pets tools need.</summary>
-    public static IServiceCollection AddPetsLens(this IServiceCollection services, string connectionString, string documentRoot)
+    public static IServiceCollection AddPetsLens(
+        this IServiceCollection services,
+        string connectionString,
+        string documentRoot
+    )
     {
-        services.AddDbContextFactory<CoreDbContext>(o => o.UseGuardianEyePostgres(connectionString, CoreModel.Schema));
-        services.AddDbContextFactory<PetsDbContext>(o => o.UseGuardianEyePostgres(connectionString, PetsDbContext.Schema));
-        services.AddSingleton(sp => new DocumentStore(sp.GetRequiredService<IDbContextFactory<PetsDbContext>>(), documentRoot));
+        services.AddDbContextFactory<CoreDbContext>(o =>
+            o.UseGuardianEyePostgres(connectionString, CoreModel.Schema)
+        );
+        services.AddDbContextFactory<PetsDbContext>(o =>
+            o.UseGuardianEyePostgres(connectionString, PetsDbContext.Schema)
+        );
+        services.AddSingleton(sp => new DocumentStore(
+            sp.GetRequiredService<IDbContextFactory<PetsDbContext>>(),
+            documentRoot
+        ));
         return services;
     }
 }
