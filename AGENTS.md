@@ -10,7 +10,7 @@ This repository and its Issues and PRs are public. Never commit or publish real 
 
 ## Change requests
 
-For every user-requested change, follow [GitHub Issue intake](docs/issue-intake.md) to find existing coverage, settle intent, and get approval for any new Issue and its roadmap placement before creating it.
+For every user-requested change, follow [GitHub Issue intake](docs/issue-intake.md) to find existing coverage, split distinct deliverables, settle intent, and get approval for proposed Issues and relationships before creating them.
 
 ## GuardianEye roadmap
 

@@ -1,26 +1,29 @@
 # GitHub Issue intake
 
-Use this process when someone requests a change to GuardianEye. The outcome is one actionable GitHub Issue or a link to an existing Issue, with the requester's intent and the roadmap placement clear.
+Use this process when someone requests a change to GuardianEye. The outcome is an existing Issue or an approved set of Issues with clear scope, relationships, and roadmap placement.
 
-1. Search open and closed repository Issues and roadmap items for the requested outcome, including alternate terms and related work. Read likely matches and their linked work. If an Issue already covers the request, use it; propose any needed scope correction to the requester instead of making a duplicate.
+1. Search open and closed repository Issues and roadmap items for the requested outcome, including alternate terms, parent and sub-issues, and related work. Read likely matches. Reuse an Issue that already covers the request; propose any needed scope correction instead of making a duplicate.
 2. Check the relevant code, docs, decisions, and dependencies yourself. Ask the requester about intent and trade-offs that cannot be settled from evidence. For a broad or ambiguous request, interview in rounds: ask the independent open decisions together, recommend an answer for each, then use those answers to uncover dependent decisions. Stop when the outcome, boundaries, and checks are clear; use a longer grilling session only when the design warrants it.
-3. Draft the Issue in chat before creating it. Use this shape, scaled to the size of the change:
+3. Split a broad request into multiple Issues when the parts have distinct outcomes, prerequisites, or verification, or can be delivered independently. Keep each implementation Issue small enough to build and verify on its own. When several Issues serve one larger outcome, propose a parent Issue for the overall result and make the deliverables sub-issues. A parent/sub-issue link groups work; it does not mean one sub-issue blocks another. Use native GitHub "blocked by" links for actual prerequisites, including existing open Issues found during intake. Do not create an umbrella parent for unrelated work.
+4. Draft every proposed Issue in chat before creating it. Use this shape, scaled to the size of the change:
 
    - **Title:** a concrete outcome.
    - **Why / current behavior:** the gap and reason to change it.
    - **Scope:** what this Issue will deliver.
    - **Acceptance criteria:** a short, observable checklist.
-   - **Dependencies:** blocking Issue numbers or "None"; distinguish blockers from merely related work.
+   - **Dependencies:** blocking Issue numbers or proposed Issues, or "None"; distinguish blockers from merely related work.
    - **Verification:** how the result will be checked, including post-merge testing when needed.
    - **Out of scope:** only when a boundary needs to be explicit.
 
-4. Propose the exact labels, milestone, and project Status alongside the draft. Inspect the live repository choices first:
+   For multiple Issues, show the proposed parent/sub-issue structure and the build order implied by actual dependencies. Give a parent Issue the overall outcome and completion criteria; keep implementation detail in its sub-issues.
+
+5. Propose the exact labels, milestone, and project Status for each Issue. Inspect the live repository choices first:
 
    - Apply the existing `area:*` labels that match the work: `area:pets`, `area:health`, `area:finance`, `area:bills`, `area:platform`, `area:ops`, `area:security`, or `area:docs`. Use more than one for genuinely cross-cutting work. If none fits, explain the gap instead of inventing a label.
    - Use `idea` for speculative or uncommitted concepts, and `enhancement` only when it fits the existing label convention. Check other current labels before selecting one.
    - Choose an existing roadmap milestone when the delivery slice is clear; use the Ideas milestone for speculative work and no milestone when no existing slice fits. Do not force a milestone.
-   - Set project Status to **Ready** only when the scope is approved, prerequisites are complete, and implementation can start immediately. Otherwise use **Todo** and name the remaining decision or blocker. The board column is this same Status field; it is not a separate assignment.
+   - Set project Status to **Ready** only when the scope is approved, prerequisites are complete, and implementation can start immediately. Otherwise use **Todo** and name the remaining decision or blocker. An outcome-tracking parent stays in Todo while its implementation Issues remain open. The board column is this same Status field; it is not a separate assignment.
 
-5. Wait for the requester to approve the proposed Issue and metadata. Incorporate corrections, then create or update the Issue, add it to the GuardianEye roadmap, set the approved labels, milestone, and Status, and verify the result. Report the Issue link. Continue with implementation if the request included implementation; otherwise stop at the Issue.
+6. Wait for the requester to approve the proposed Issues, boundaries, relationships, and metadata. Incorporate corrections, then create or update the Issues. Add each to the GuardianEye roadmap, set the approved labels, milestone, and Status, create the approved parent/sub-issue and native "blocked by" links, and verify every relationship and field. Report all Issue links and the next unblocked Issue. Continue with implementation if the request included implementation; otherwise stop at the Issues.
 
 Keep all public Issue text synthetic or redacted under the private-data rule in `AGENTS.md`.
