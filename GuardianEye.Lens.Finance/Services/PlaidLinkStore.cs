@@ -14,7 +14,8 @@ public sealed record PendingPlaidLink(
     Guid CallerPersonId,
     string Login,
     Guid SubjectId,
-    DateTimeOffset ExpiresAt
+    DateTimeOffset ExpiresAt,
+    string? ReconnectItemId = null
 );
 
 /// <summary>
@@ -35,7 +36,8 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
         Guid callerPersonId,
         string login,
         Guid subjectId,
-        DateTimeOffset expiresAt
+        DateTimeOffset expiresAt,
+        string? reconnectItemId = null
     )
     {
         var now = _clock.GetUtcNow();
@@ -53,7 +55,8 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
             callerPersonId,
             login,
             subjectId,
-            expiresAt
+            expiresAt,
+            reconnectItemId
         );
         _pending[state] = entry;
         return entry;

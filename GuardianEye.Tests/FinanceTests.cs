@@ -567,6 +567,55 @@ public class FinanceTests(DbFixture fx)
         Assert.Null(plaid.LinkTokenFor(state));
     }
 
+    [DbFact]
+    public async Task A_reconnect_completes_without_a_public_token_and_puts_the_item_back_to_active()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        await using (var db = fx.Finance())
+        {
+            var broken = await db.PlaidItems.SingleAsync(i => i.Id == item.Id);
+            broken.Status = PlaidItem.NeedsReconnect;
+            broken.LastError = "ITEM_LOGIN_REQUIRED";
+            await db.SaveChangesAsync();
+        }
+        var source = fx.Get<FakeFinanceSource>();
+        source.Reset(Account(acc));
+        source.Pages.Enqueue(Page(next: "c-fixed"));
+        var plaid = fx.Get<PlaidWebLink>();
+        string url;
+        using (DbFixture.As(person.Login))
+            (url, _, _) = await plaid.StartAsync("me", item.ItemId);
+        var state = url[(url.IndexOf("state=", StringComparison.Ordinal) + 6)..];
+
+        // Update mode gives nothing to exchange: the saved access token stays in use.
+        PlaidCallbackResult done;
+        using (DbFixture.As(person.Login))
+            done = await plaid.CompleteAsync(state, null, null);
+
+        Assert.Equal(PlaidCallbackKind.Connected, done.Kind);
+        await using var check = fx.Finance();
+        var saved = await check.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
+        Assert.Equal(PlaidItem.Active, saved.Status);
+        Assert.Null(saved.LastError);
+        Assert.Equal("c-fixed", saved.Cursor);
+        Assert.Equal(1, await check.PlaidItems.CountAsync(i => i.SubjectId == person.Id));
+        source.Reset();
+    }
+
+    [DbFact]
+    public async Task Balances_are_labelled_as_cached_and_give_the_retrieval_time()
+    {
+        var (owner, item, acc) = await LinkedPerson();
+        await Ingest(item, Page(), Account(acc));
+        string json;
+        using (DbFixture.As(owner.Login))
+            json = await fx.Get<FinanceTools>().GetAccountBalances(owner.Name);
+
+        Assert.Contains("retrievedAt", json);
+        Assert.Contains("cached", json);
+        Assert.DoesNotContain("asOf", json);
+    }
+
     [Fact]
     public void A_link_state_is_good_for_one_use_and_expires()
     {

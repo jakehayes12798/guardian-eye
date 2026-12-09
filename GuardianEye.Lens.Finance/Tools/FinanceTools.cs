@@ -24,6 +24,10 @@ public class FinanceTools(
         WriteIndented = false,
     };
 
+    /// <summary>Sent with every balance so a cached figure is never presented as live.</summary>
+    private const string BalanceNote =
+        "Balances are the figures Plaid last had for the bank (cached; typically refreshed about once a day), not live. retrievedAt is when GuardianEye last asked Plaid, not when the bank last updated them.";
+
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
     private static DateOnly? ParseDate(string? s) =>
@@ -93,6 +97,7 @@ public class FinanceTools(
             new
             {
                 person = subject.Name,
+                balanceNote = BalanceNote,
                 accounts = rows.Select(r => new
                 {
                     id = r.a.Id,
@@ -105,7 +110,7 @@ public class FinanceTools(
                     currentBalance = r.a.CurrentBalance,
                     availableBalance = r.a.AvailableBalance,
                     currency = r.a.IsoCurrencyCode,
-                    asOf = r.a.UpdatedAt,
+                    retrievedAt = r.a.UpdatedAt,
                 }),
             }
         );
@@ -114,7 +119,7 @@ public class FinanceTools(
     [
         McpServerTool(Name = "get_account_balances", ReadOnly = true),
         Description(
-            "Use this for how much is in a person's accounts right now (person is a name or 'me'). Returns each account's current and available balance with the time it was last updated; report that as-of time. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned."
+            "Use this for how much is in a person's accounts (person is a name or 'me'). Returns each account's current and available balance as Plaid last reported it, with retrievedAt, the time GuardianEye last asked Plaid. Plaid's balances are cached and typically refreshed about once a day, so they can be older than retrievedAt: say so and never call them live. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned."
         )
     ]
     public async Task<string> GetAccountBalances(string? person = null)
@@ -131,6 +136,7 @@ public class FinanceTools(
             new
             {
                 person = subject.Name,
+                balanceNote = BalanceNote,
                 balances = rows.Select(a => new
                 {
                     account = a.Name,
@@ -139,7 +145,7 @@ public class FinanceTools(
                     currentBalance = a.CurrentBalance,
                     availableBalance = a.AvailableBalance,
                     currency = a.IsoCurrencyCode,
-                    asOf = a.UpdatedAt,
+                    retrievedAt = a.UpdatedAt,
                 }),
             }
         );

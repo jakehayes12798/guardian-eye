@@ -149,7 +149,8 @@ public sealed class PlaidWebLink(
             caller.PersonId!.Value,
             caller.Login,
             subject.Id,
-            DateTimeOffset.UtcNow + PlaidLinkStore.Lifetime
+            DateTimeOffset.UtcNow + PlaidLinkStore.Lifetime,
+            reconnectItemId is { Length: > 0 } ? reconnectItemId : null
         );
         await access.LogAsync(caller, subject.Id, "start_plaid_link", "allowed", 0);
         return ($"{Base}/plaid/link?state={pending.State}", subject.Name, pending.ExpiresAt);
@@ -172,7 +173,9 @@ public sealed class PlaidWebLink(
                 PlaidCallbackKind.Expired,
                 "This link has expired or was already used. Ask your assistant for a new one."
             );
-        if (string.IsNullOrWhiteSpace(publicToken))
+        // Plaid's update mode (a reconnect) keeps the existing access token valid and needs no public-token exchange.
+        var reconnecting = pending.ReconnectItemId is { Length: > 0 };
+        if (!reconnecting && string.IsNullOrWhiteSpace(publicToken))
             return new PlaidCallbackResult(
                 PlaidCallbackKind.Failed,
                 "Linking did not complete. Ask your assistant to start again."
@@ -194,7 +197,30 @@ public sealed class PlaidWebLink(
                         "That link is no longer allowed. Ask your assistant to start again."
                     );
 
-            var exchanged = await source.ExchangePublicTokenAsync(publicToken, ct);
+            if (reconnecting)
+            {
+                await using var existing = await financeFactory.CreateDbContextAsync(ct);
+                var broken =
+                    await existing
+                        .PlaidItems.AsNoTracking()
+                        .FirstOrDefaultAsync(
+                            i =>
+                                i.SubjectId == pending.SubjectId
+                                && i.ItemId == pending.ReconnectItemId,
+                            ct
+                        )
+                    ?? throw new InvalidOperationException(
+                        "The connection being repaired no longer exists."
+                    );
+                // The sync sets the item back to active on success, and keeps it flagged if the login still does not work.
+                await SyncAsync(broken.Id, ct);
+                return new PlaidCallbackResult(
+                    PlaidCallbackKind.Connected,
+                    "Your bank is signed in again. You can close this tab."
+                );
+            }
+
+            var exchanged = await source.ExchangePublicTokenAsync(publicToken!, ct);
             var householdId = await access.HouseholdIdAsync();
             await using var db = await financeFactory.CreateDbContextAsync(ct);
             var item = await db.PlaidItems.FirstOrDefaultAsync(
