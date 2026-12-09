@@ -68,9 +68,9 @@ public class SecretsManagerConfigurationProvider(IReadOnlyList<SecretMapping> se
                 return false;
             }
 
-            // "bws secret get" prints a JSON object with a "value" field.
-            // TODO: verify against a real `bws secret get <id>` run before relying on this in production -
-            // this parsing is based on documented CLI shape, not a confirmed live output.
+            // "bws secret get" prints a JSON object with a "value" field, confirmed against a real
+            // `bws secret get <id>` run on 2026-12-09 (also: id, organizationId, projectId, key, note,
+            // creationDate, revisionDate - all ignored here).
             using var document = JsonDocument.Parse(output);
             if (!document.RootElement.TryGetProperty("value", out var valueElement))
             {
