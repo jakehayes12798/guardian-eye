@@ -348,7 +348,12 @@ app.Use(
         context.Items[cspNonceKey] = nonce;
         context.Response.OnStarting(() =>
         {
-            if (context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+            if (
+                context.Response.ContentType?.StartsWith(
+                    "text/html",
+                    StringComparison.OrdinalIgnoreCase
+                ) == true
+            )
             {
                 context.Response.Headers["Content-Security-Policy"] =
                     "default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'; "
@@ -432,11 +437,7 @@ app.MapGet(
             var state = c.Request.Query["state"].FirstOrDefault();
             return plaid.LinkTokenFor(state) is { } token
                 ? Results.Content(
-                    PlaidLinkPage.Render(
-                        state!,
-                        token,
-                        (string)c.Items[cspNonceKey]!
-                    ),
+                    PlaidLinkPage.Render(state!, token, (string)c.Items[cspNonceKey]!),
                     "text/html; charset=utf-8"
                 )
                 : Results.Content(
