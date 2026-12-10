@@ -17,6 +17,8 @@ and what to do when something breaks, read the [operations guide](docs/operation
 Setting up a separate Windows host? Start with the [host quickstart](docs/quickstart-host.md)
 for PostgreSQL, host secrets, identity, the Gateway service, and Tailscale Funnel.
 
+Suggesting a new integration? Search existing [Discussions](https://github.com/jakehayes12798/guardian-eye/discussions) and [Issues](https://github.com/jakehayes12798/guardian-eye/issues) first. If you do not find a match, start a conversation in [Integrations](https://github.com/jakehayes12798/guardian-eye/discussions/categories/integrations); related names and products can be discussed together before anything becomes a roadmap Issue.
+
 This README distinguishes what is **implemented** from what is **planned**. The
 architecture documents are decisions and blueprints, not claims that every component
 already exists.
