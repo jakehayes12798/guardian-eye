@@ -28,7 +28,7 @@ public sealed record ImportResult(
 /// </summary>
 public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string root)
 {
-    public const string MapperVersion = "fhir-bundle-1+ccda-1";
+    public const string MapperVersion = "fhir-r4-firely-1+ccda-1";
 
     private static readonly Dictionary<string, string> AllowedTypes = new(
         StringComparer.OrdinalIgnoreCase
@@ -60,6 +60,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         "Coverage",
         "ExplanationOfBenefit",
         "List",
+        "Provenance",
     ];
 
     /// <summary>
@@ -329,11 +330,25 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 updated++;
             else
                 added++;
+
+            // A separate FHIR Provenance resource points at the exact source document and
+            // resource version. The source payload above remains byte-for-byte unchanged.
+            if (type is not ("Provenance" or "DocumentReference"))
+            {
+                var provenance = FhirR4.ProvenanceFor(
+                    type,
+                    fhirId,
+                    doc.Id.ToString(),
+                    hash,
+                    doc.ImportedAt
+                );
+                using var parsed = JsonDocument.Parse(provenance);
+                await Upsert(parsed.RootElement, "Provenance");
+            }
         }
 
         try
         {
-            var isBundle = false;
             if (file.Extension == ".json")
             {
                 try
@@ -346,7 +361,6 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                         && rt.GetString() == "Bundle"
                     )
                     {
-                        isBundle = true;
                         var patients = 0;
                         if (
                             rootEl.TryGetProperty("entry", out var entries)
@@ -372,6 +386,14 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                                     continue;
                                 }
                                 if (!SupportedTypes.Contains(type))
+                                {
+                                    unsupported++;
+                                    continue;
+                                }
+                                // Firely checks that the payload maps to an R4 resource. Keep
+                                // the original JSON for provenance and indexed field extraction.
+                                var modeled = FhirR4.Parse(res.GetRawText());
+                                if (modeled.TypeName != type)
                                 {
                                     unsupported++;
                                     continue;
@@ -427,9 +449,9 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 }
             }
 
-            if (!isBundle)
+            // A DocumentReference makes the original discoverable for every file type,
+            // including a native FHIR Bundle. Its stable hash avoids duplicate rows.
             {
-                // A DocumentReference so the file is findable alongside the record.
                 var title = JsonSerializer.Serialize(file.FileName);
                 var docRef =
                     $"{{\"resourceType\":\"DocumentReference\",\"id\":\"{doc.Id}\",\"status\":\"current\",\"description\":{title},\"date\":\"{DateTimeOffset.UtcNow:O}\",\"content\":[{{\"attachment\":{{\"contentType\":\"{file.ContentType}\",\"title\":{title}}}}}]}}";
