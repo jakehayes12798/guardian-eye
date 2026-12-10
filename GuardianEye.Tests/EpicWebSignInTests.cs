@@ -6,6 +6,7 @@ using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GuardianEye.Tests;
@@ -720,5 +721,41 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.DoesNotContain("denied", result.Message);
         await using var db = fx.Health();
         Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == me));
+    }
+
+    private static IConfiguration Config(string fhirBase) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["GuardianEye:Epic:Systems:0:FhirBase"] = "https://example.org/fhir/R4",
+                    ["GuardianEye:Epic:Systems:1:FhirBase"] = fhirBase,
+                }
+            )
+            .Build();
+
+    [Theory]
+    [InlineData("http://example.org/fhir/R4")]
+    [InlineData("example.org/fhir/R4")]
+    [InlineData("")]
+    [InlineData("ftp://example.org/fhir/R4")]
+    public void A_configured_fhir_address_that_is_not_https_fails_loading_and_names_the_setting(
+        string fhirBase
+    )
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            EpicWebOptions.From(Config(fhirBase))
+        );
+
+        Assert.Contains("GuardianEye:Epic:Systems:1:FhirBase", ex.Message);
+        Assert.Contains("HTTPS", ex.Message);
+    }
+
+    [Fact]
+    public void Https_fhir_addresses_load()
+    {
+        var options = EpicWebOptions.From(Config("https://epic.example.org/api/FHIR/R4/"));
+
+        Assert.Equal(2, options.Systems.Count);
     }
 }
