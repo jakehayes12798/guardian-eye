@@ -161,7 +161,7 @@ public class CcdaTests(DbFixture fx)
             "c1.xml",
             null
         );
-        Assert.Equal(3, first.Added); // two conditions + the DocumentReference
+        Assert.Equal(5, first.Added); // two conditions, their Provenance records, and the DocumentReference
         // A second document repeating the same facts adds only its own DocumentReference.
         Put(
             "c2.xml",

@@ -6,7 +6,8 @@ namespace GuardianEye.Lens.Health.Services;
 /// <summary>FHIR R4 parsing at the import boundary. Source JSON is stored separately, unchanged.</summary>
 public static class FhirR4
 {
-    public static Resource Parse(string json) => FhirJsonDeserializer.DEFAULT.DeserializeResource(json);
+    public static Resource Parse(string json) =>
+        FhirJsonDeserializer.SYNTAXONLY.DeserializeResource(json);
 
     public static string ProvenanceFor(
         string resourceType,

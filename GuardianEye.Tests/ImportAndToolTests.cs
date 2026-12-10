@@ -142,7 +142,7 @@ public class ImportAndToolTests(DbFixture fx)
         var run = await db.IngestRuns.SingleAsync(r => r.ProviderId == prov.Id);
         Assert.Equal("failed", run.Outcome);
         Assert.NotNull(run.FinishedAt);
-        Assert.Equal(1, run.Added);
+        Assert.Equal(2, run.Added); // the saved Observation and its Provenance
         Assert.Contains("Import stopped", run.Warnings);
         Assert.True(await db.Resources.AnyAsync(r => r.SubjectId == owner.Id && r.FhirId == good));
     }
