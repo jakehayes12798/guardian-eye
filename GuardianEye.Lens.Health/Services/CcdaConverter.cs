@@ -369,7 +369,15 @@ public static class CcdaConverter
                         out var n
                     ):
                     var q = new Obj { ["value"] = n };
-                    q.Set("unit", (string?)value.Attribute("unit"));
+                    var unit = (string?)value.Attribute("unit");
+                    if (!string.IsNullOrWhiteSpace(unit))
+                    {
+                        // CDA PQ units are UCUM codes. Preserve the source spelling as
+                        // both the human-readable unit and the machine-readable code.
+                        q["unit"] = unit;
+                        q["system"] = "http://unitsofmeasure.org";
+                        q["code"] = unit;
+                    }
                     o["valueQuantity"] = q;
                     valueText = n.ToString(CultureInfo.InvariantCulture);
                     break;
