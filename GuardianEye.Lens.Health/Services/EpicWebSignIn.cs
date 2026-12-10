@@ -44,6 +44,17 @@ public sealed class EpicWebOptions
     {
         var o = new EpicWebOptions();
         config.GetSection("GuardianEye:Epic").Bind(o);
+        for (var i = 0; i < o.Systems.Count; i++)
+        {
+            var setting = $"GuardianEye:Epic:Systems:{i}:FhirBase";
+            var value = o.Systems[i].FhirBase.Trim();
+            if (
+                !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps
+                || string.IsNullOrWhiteSpace(uri.Host)
+            )
+                throw new InvalidOperationException($"{setting} must be an absolute HTTPS URL.");
+        }
         return o;
     }
 
