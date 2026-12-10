@@ -82,7 +82,7 @@ public class ImportAndToolTests(DbFixture fx)
         );
         Assert.True(again.DocumentAlreadyImported);
         Assert.Equal(0, again.Added);
-        Assert.Equal(2, again.Skipped);
+        Assert.Equal(3, again.Skipped); // two source resources and the DocumentReference
 
         // A changed observation with the same id is a new version; the old one is superseded, not overwritten.
         var changed = await Importer.ImportAsync(
