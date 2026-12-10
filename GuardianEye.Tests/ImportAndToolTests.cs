@@ -67,7 +67,7 @@ public class ImportAndToolTests(DbFixture fx)
             Pending("a.json", Bundle("Hypertension", obsId: id)),
             null
         );
-        Assert.Equal(2, first.Added);
+        Assert.Equal(5, first.Added); // two source resources, their Provenance records, and the DocumentReference
         Assert.Equal(1, first.Unsupported); // the Patient entry
         Assert.Equal(0, first.Skipped);
 
