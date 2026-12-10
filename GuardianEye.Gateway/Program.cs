@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using GuardianEye.Core;
@@ -339,6 +340,32 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+const string cspNonceKey = "GuardianEye.CspNonce";
+app.Use(
+    async (context, next) =>
+    {
+        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+        context.Items[cspNonceKey] = nonce;
+        context.Response.OnStarting(() =>
+        {
+            if (context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                context.Response.Headers["Content-Security-Policy"] =
+                    "default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'; "
+                    + $"script-src 'self' https://cdn.plaid.com 'nonce-{nonce}'; "
+                    + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                    + "connect-src 'self' https://production.plaid.com https://sandbox.plaid.com; "
+                    + "frame-src https://cdn.plaid.com";
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            }
+            return Task.CompletedTask;
+        });
+        await next();
+    }
+);
+
 // Brand assets: public and static, so browsers and connector lists can show the mark.
 var brandCache = "public, max-age=86400";
 IResult Asset(string file, string mime) =>
@@ -404,7 +431,14 @@ app.MapGet(
             c.Response.Headers["Referrer-Policy"] = "no-referrer";
             var state = c.Request.Query["state"].FirstOrDefault();
             return plaid.LinkTokenFor(state) is { } token
-                ? Results.Content(PlaidLinkPage.Render(state!, token), "text/html; charset=utf-8")
+                ? Results.Content(
+                    PlaidLinkPage.Render(
+                        state!,
+                        token,
+                        (string)c.Items[cspNonceKey]!
+                    ),
+                    "text/html; charset=utf-8"
+                )
                 : Results.Content(
                     "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">This link has expired or was already used. Ask your assistant for a new one.</p>",
                     "text/html; charset=utf-8",
