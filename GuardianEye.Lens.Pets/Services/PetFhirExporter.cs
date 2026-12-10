@@ -71,6 +71,7 @@ public static class PetFhirExporter
             Id = pet.SubjectId.ToString("D"),
             Active = pet.Status == "Active",
             Name = [new HumanName { Text = pet.Subject?.DisplayName }],
+            Gender = Gender(pet.Sex),
             Extension = [animal],
         };
         if (pet.BirthDate is { } birthDate && !pet.BirthDateApproximate)
@@ -81,6 +82,16 @@ public static class PetFhirExporter
                 : new FhirBoolean(true);
         return patient;
     }
+
+    private static AdministrativeGender? Gender(string? sex) =>
+        string.IsNullOrWhiteSpace(sex)
+            ? null
+            : sex.Trim().ToLowerInvariant() switch
+            {
+                "male" => AdministrativeGender.Male,
+                "female" => AdministrativeGender.Female,
+                _ => AdministrativeGender.Unknown,
+            };
 
     private static Encounter Encounter(Visit visit, string patientId) =>
         new()

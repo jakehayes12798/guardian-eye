@@ -120,7 +120,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
     }
 
     [
-        McpServerTool(Name = "export_pet_fhir"),
+        McpServerTool(Name = "export_pet_fhir", ReadOnly = true),
         Description(
             "Exports one pet's recorded profile and structured medical history as a FHIR R4 collection Bundle JSON. Includes Patient with the draft HL7 patient-animal extension, plus Encounter, Immunization, MedicationStatement, Condition and Observation resources where recorded. The Bundle is a data export, not a claim of veterinary FHIR profile conformance."
         )
