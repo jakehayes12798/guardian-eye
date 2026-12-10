@@ -35,6 +35,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $SecretsProject) { $SecretsProject = Join-Path (Split-Path -Parent $PSCommandPath) '..\GuardianEye.Gateway' }
 $taskName = 'GuardianEye backup'
 $logFile = 'C:\Dev\logs\guardianeye-backup.log'
+. (Join-Path $PSScriptRoot 'set-private-folder-acl.ps1')
 
 function Write-Log([string]$msg) {
     $line = '{0:u} {1}' -f (Get-Date), $msg
@@ -63,7 +64,22 @@ if ($Register) {
     return
 }
 
+# Permissions are tightened on every run on a best-effort basis. A failure here (for example a folder created by an elevated process that
+# this account may write to but cannot change permissions on) is logged below and must never stop the backup.
+$aclWarning = $null
 try {
+    $interactive = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    New-Item -ItemType Directory -Force $LocalDir | Out-Null
+    New-Item -ItemType Directory -Force (Split-Path $logFile) | Out-Null
+    Set-GuardianEyePrivateFolderAcl -Path $LocalDir -InteractiveAccount $interactive -InteractiveAccess M
+    if (-not (Test-Path -LiteralPath $logFile)) { New-Item -ItemType File -Path $logFile | Out-Null }
+    Set-GuardianEyePrivateFileAcl -Path $logFile -InteractiveAccount $interactive -InteractiveAccess M
+} catch { $aclWarning = $_.Exception.Message }
+
+try {
+    if ($aclWarning) {
+        Write-Log "WARNING: could not tighten permissions on the backup folder or log: $aclWarning The backup continues with the permissions already in place. To fix it, run the installer or this script once from an elevated PowerShell as the Windows user that owns GuardianEye."
+    }
     # --== Database password (never logged) ==-- #
     $password = $env:PGPASSWORD
     if (-not $password) {
