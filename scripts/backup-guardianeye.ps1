@@ -22,6 +22,7 @@ param(
     [string]$Remote = 'gdrive-crypt:guardianeye-backups',
     [string]$LocalDir = 'C:\Dev\backups',
     [string]$DocumentRoot = 'C:\Dev\guardianeye-documents',
+    [string]$LogDir = 'C:\Dev\logs',
     [string]$PgBin = 'C:\Program Files\PostgreSQL\17\bin',
     [string]$SecretsProject,
     [int]$KeepLocal = 14,
@@ -34,7 +35,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $SecretsProject) { $SecretsProject = Join-Path (Split-Path -Parent $PSCommandPath) '..\GuardianEye.Gateway' }
 $taskName = 'GuardianEye backup'
-$logFile = 'C:\Dev\logs\guardianeye-backup.log'
+$logFile = Join-Path $LogDir 'guardianeye-backup.log'
 . (Join-Path $PSScriptRoot 'set-private-folder-acl.ps1')
 
 function Write-Log([string]$msg) {
@@ -52,7 +53,7 @@ if ($Unregister) {
 
 if ($Register) {
     $self = (Resolve-Path $PSCommandPath).Path
-    $taskArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$self`" -Remote `"$Remote`""
+    $taskArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$self`" -Remote `"$Remote`" -LocalDir `"$LocalDir`" -DocumentRoot `"$DocumentRoot`" -LogDir `"$LogDir`" -PgBin `"$PgBin`" -KeepLocal $KeepLocal -KeepRemoteDays $KeepRemoteDays"
     $exe = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
     if (-not $exe) { $exe = (Get-Command powershell).Source }
     $action = New-ScheduledTaskAction -Execute $exe -Argument $taskArgs

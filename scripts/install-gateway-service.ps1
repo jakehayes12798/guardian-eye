@@ -6,16 +6,17 @@
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt (Windows PowerShell 5.1 or PowerShell 7), as the same Windows user whose User Secrets hold the gateway settings.
   What it does:
-    1. Stops any hand-started gateway and the service, then publishes the gateway to C:\Dev\guardianeye\gateway.
+    1. Stops any hand-started gateway and the service, then publishes the gateway to -InstallDir (default C:\Dev\guardianeye\gateway).
     2. Reads the gateway's User Secrets and the shared database connection string from Bitwarden Secrets Manager, then writes the Gateway:* settings (never the dev signing key) to
-       C:\ProgramData\GuardianEye\gateway.settings.json, readable only by SYSTEM, Administrators and the service.
+       gateway.settings.json in -ConfigDir (default C:\ProgramData\GuardianEye), readable only by SYSTEM, Administrators and the service.
     3. Creates a least-privilege Postgres role (guardianeye_gateway): it can read, insert and update, but cannot
        delete (except pet aliases), cannot change the schema, and can only append to the change log. A new random
        password goes into the settings file and nowhere else. The Pets Lens you run locally keeps its own connection.
     4. Creates the service 'GuardianEyeGateway' (delayed auto-start, depends on PostgreSQL, restarts on failure)
        running as NT SERVICE\GuardianEyeGateway, and grants that account only the folder access it needs.
     5. Starts it and checks /healthz.
-  Re-run it after changing gateway code or User Secrets (for example to add a user); use -SkipPublish if only the
+  Folder options: -InstallDir, -ConfigDir, -LogDir (default C:\Dev\logs) and -DocumentRoot (default C:\Dev\guardianeye-documents; a
+  passed value overrides the GuardianEye:Documents:Root User Secret). Re-run it after changing gateway code or User Secrets (for example to add a user); use -SkipPublish if only the
   settings changed. Nothing in it opens the gateway to the network: it stays on 127.0.0.1, reached through Funnel.
 
 .PARAMETER PostgresAdmin
@@ -31,18 +32,22 @@
   Stops and removes the service. Leaves the settings file, the Postgres role and the published files in place.
 #>
 [CmdletBinding()]
-param([switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall, [string]$PostgresAdmin = 'postgres', [securestring]$PostgresAdminPassword)
+param(
+    [switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall,
+    [string]$PostgresAdmin = 'postgres',
+    [securestring]$PostgresAdminPassword,
+    [string]$InstallDir = 'C:\Dev\guardianeye\gateway',
+    [string]$ConfigDir = 'C:\ProgramData\GuardianEye',
+    [string]$LogDir = 'C:\Dev\logs',
+    [string]$DocumentRoot = 'C:\Dev\guardianeye-documents'
+)
 
 $ErrorActionPreference = 'Stop'
 
 $ServiceName   = 'GuardianEyeGateway'
 $ServiceAcct   = "NT SERVICE\$ServiceName"
 $InteractiveAcct = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$InstallDir    = 'C:\Dev\guardianeye\gateway'
-$ConfigDir     = 'C:\ProgramData\GuardianEye'
 $ConfigFile    = Join-Path $ConfigDir 'gateway.settings.json'
-$LogDir        = 'C:\Dev\logs'
-$DefaultDocs   = 'C:\Dev\guardianeye-documents'
 $DbRole        = 'guardianeye_gateway'
 $RepoRoot      = Split-Path -Parent $PSScriptRoot
 $Project       = Join-Path $RepoRoot 'GuardianEye.Gateway'
@@ -126,7 +131,7 @@ function Set-Nested($root, [string]$path, $value) {
 # Which User Secrets the service receives. The Epic keys let the gateway finish a sign-in started from chat (ADR-0019): ids and addresses only, never a secret's value.
 $EpicKeys = 'GuardianEye:Epic:ClientId', 'GuardianEye:Epic:ClientSecretId', 'GuardianEye:Epic:RedirectUri', 'GuardianEye:Epic:TokenProjectId'
 function Test-Copied([string]$key) {
-    $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName', 'GuardianEye:Logging:MinimumLevel' -or
+    $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName', 'GuardianEye:Logging:MinimumLevel', 'GuardianEye:Logging:FilePath' -or
         $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*' -or $key -like 'GuardianEye:Plaid:*'
 }
 $pwBytes = New-Object byte[] 32
@@ -150,7 +155,9 @@ if ($epicOn) {
     if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { Write-Warning 'bws.exe is not on PATH. The service needs it on the machine PATH (not only your user PATH).' }
 }
 Set-Nested $settings 'GuardianEye:Database:ConnectionString' "Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=$newPassword"
-$docRoot = if ($secrets['GuardianEye:Documents:Root']) { $secrets['GuardianEye:Documents:Root'] } else { $DefaultDocs }
+$docRoot = if ($PSBoundParameters.ContainsKey('DocumentRoot')) { $DocumentRoot } elseif ($secrets['GuardianEye:Documents:Root']) { $secrets['GuardianEye:Documents:Root'] } else { $DocumentRoot }
+Set-Nested $settings 'GuardianEye:Documents:Root' $docRoot
+Set-Nested $settings 'GuardianEye:Logging:FilePath' (Join-Path $LogDir 'guardianeye-gateway.log')
 
 if ($DryRun) {
     Write-Step 'DRY RUN: settings that would be written (values hidden unless harmless)'

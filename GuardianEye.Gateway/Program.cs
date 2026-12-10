@@ -54,9 +54,13 @@ if (args.Contains("--mint-dev-token"))
 // explicit GuardianEye__Database__ConnectionString) and applies the core, pets, health and finance migrations, which are safe to repeat.
 if (args.Contains("--migrate"))
 {
-    SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-gateway.log");
     var migrateBuilder = Host.CreateApplicationBuilder();
     migrateBuilder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+    SerilogSetup.Configure(
+        includeConsoleSink: true,
+        path: migrateBuilder.Configuration["GuardianEye:Logging:FilePath"]
+            ?? "C:/Dev/logs/guardianeye-gateway.log"
+    );
     // The progress lines below are the output; EF Core's per-statement logging would bury them.
     migrateBuilder.Logging.ClearProviders();
     var migrateConnection = DatabaseConnection.Resolve(
@@ -121,7 +125,8 @@ if (
 
 SerilogSetup.Configure(
     includeConsoleSink: true,
-    path: "C:/Dev/logs/guardianeye-gateway.log",
+    path: builder.Configuration["GuardianEye:Logging:FilePath"]
+        ?? "C:/Dev/logs/guardianeye-gateway.log",
     minimumLevel: minimumLevel,
     quietFrameworkCategories: builder.Environment.IsProduction()
         && minimumLevel == LogEventLevel.Information

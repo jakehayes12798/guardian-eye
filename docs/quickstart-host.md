@@ -21,14 +21,30 @@ is tracked separately.
 
 ## 1. Prepare the PC
 
-Use a Windows PC with administrator access, a `C:` drive, and enough free space for
-PostgreSQL, documents, and backups. The current scripts install the Gateway in
-`C:\Dev\guardianeye\gateway`, write logs in `C:\Dev\logs`, use
-`C:\Dev\guardianeye-documents` for documents, and put protected service settings in
-`C:\ProgramData\GuardianEye`. Choose this layout for now; changing it requires
-editing the installer and related scripts. Keep the PC awake on AC power and turn on
-full-disk encryption before storing private records. [Configurable host paths](https://github.com/jakehayes12798/guardian-eye/issues/165)
-are tracked separately.
+Use a Windows PC with administrator access and enough free space for PostgreSQL,
+documents, and backups. The scripts keep these defaults for compatibility:
+
+| `install-gateway-service.ps1` option | Default | Stores |
+| --- | --- | --- |
+| `-InstallDir` | `C:\Dev\guardianeye\gateway` | Gateway program files |
+| `-ConfigDir` | `C:\ProgramData\GuardianEye` | Protected Gateway settings |
+| `-LogDir` | `C:\Dev\logs` | Gateway and backup logs |
+| `-DocumentRoot` | `C:\Dev\guardianeye-documents` | Household documents |
+
+Pass a different path when you install, for example:
+
+```powershell
+.\scripts\install-gateway-service.ps1 -InstallDir 'D:\GuardianEye\gateway' -ConfigDir 'D:\GuardianEye\settings' -LogDir 'D:\GuardianEye\logs' -DocumentRoot 'D:\GuardianEye\documents'
+```
+
+`republish-all.ps1` accepts the same four options plus `-PetsLensDir` and
+`-HealthLensDir` (defaulting to `C:\Dev\guardianeye\pets-lens` and
+`C:\Dev\guardianeye\health-lens`). Reuse the same values on every update. The
+standalone Pets, Health and Bills Lens programs still log to `C:\Dev\logs`. The
+backup script accepts `-LocalDir`, `-DocumentRoot`, `-LogDir`, and `-PgBin`; pass
+them again when registering its scheduled task so the task keeps those values.
+The standalone Lens publishers accept `-Output`. Keep the PC awake on AC power
+and turn on full-disk encryption before storing private records.
 
 Install these on the host, using their official installers:
 
@@ -190,11 +206,11 @@ printing their values. Then preview and install:
 ```
 
 The installer prompts for the PostgreSQL superuser password, publishes to the
-fixed `C:\Dev` layout, creates a limited `guardianeye_gateway` database role,
-writes a locked-down `C:\ProgramData\GuardianEye\gateway.settings.json`, and
-starts the `GuardianEyeGateway` Windows service. It should report that the service
-is running and `/healthz` answers 200. If it does not, check
-`C:\Dev\logs\guardianeye-gateway.log` and the Windows Application event log.
+selected `-InstallDir`, creates a limited `guardianeye_gateway` database role,
+writes a locked-down `gateway.settings.json` in `-ConfigDir`, and starts the
+`GuardianEyeGateway` Windows service. It should report that the service is running
+and `/healthz` answers 200. If it does not, check
+`<LogDir>\guardianeye-gateway.log` and the Windows Application event log.
 Never post those logs without reviewing and redacting them.
 
 ## 7. Enable Funnel and verify the host
