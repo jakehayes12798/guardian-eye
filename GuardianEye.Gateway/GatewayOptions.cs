@@ -197,22 +197,27 @@ public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformati
 {
     public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
-        if (
-            principal.Identity?.IsAuthenticated != true
-            || principal.HasClaim(c => c.Type == GatewayPolicy.AccessClaim)
-        )
+        if (principal.Identity?.IsAuthenticated != true)
             return Task.FromResult(principal);
 
-        var iss = principal.FindFirst("iss")?.Value ?? "";
-        var sub = principal.FindFirst("sub")?.Value ?? "";
+        // Access is a local policy decision, never an identity-provider claim. Remove a claim
+        // from every identity before consulting the allow-list, including on repeated transforms.
+        var clone = principal.Clone();
+        foreach (var identity in clone.Identities)
+        {
+            foreach (var claim in identity.FindAll(GatewayPolicy.AccessClaim).ToList())
+                identity.RemoveClaim(claim);
+        }
+
+        var iss = clone.FindFirst("iss")?.Value ?? "";
+        var sub = clone.FindFirst("sub")?.Value ?? "";
         var key = $"{iss}|{sub}";
         var user = options.Users.FirstOrDefault(u =>
             string.Equals(u.Subject, key, StringComparison.Ordinal)
         );
         if (user is null)
-            return Task.FromResult(principal);
+            return Task.FromResult(clone);
 
-        var clone = principal.Clone();
         ((ClaimsIdentity)clone.Identity!).AddClaim(
             new Claim(GatewayPolicy.AccessClaim, user.Access)
         );
