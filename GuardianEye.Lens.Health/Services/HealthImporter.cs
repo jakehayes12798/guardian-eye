@@ -543,7 +543,19 @@ public static class FhirFields
             _ => "code",
         };
         if (!r.TryGetProperty(path, out var concept))
+        {
+            // A medication order from a live feed often names the medication by reference instead of an inline code; keep its display name.
+            if (
+                path == "medicationCodeableConcept"
+                && r.TryGetProperty("medicationReference", out var reference)
+                && reference.ValueKind == JsonValueKind.Object
+                && reference.TryGetProperty("display", out var display)
+                && display.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(display.GetString())
+            )
+                return (null, null, display.GetString());
             return (null, null, null);
+        }
         if (concept.ValueKind == JsonValueKind.Array)
             concept = concept.GetArrayLength() > 0 ? concept[0] : default;
         if (concept.ValueKind != JsonValueKind.Object)
