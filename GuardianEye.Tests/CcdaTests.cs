@@ -77,6 +77,7 @@ public class CcdaTests(DbFixture fx)
         ); // narrative reference resolved
     }
 
+    /// <summary>Verifies that a quantity without a source unit receives no invented UCUM values.</summary>
     [Fact]
     public void Ccda_quantity_without_a_unit_does_not_invent_ucum_values()
     {
