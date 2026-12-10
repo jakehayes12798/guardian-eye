@@ -31,6 +31,7 @@ using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Serilog;
+using Serilog.Events;
 
 // --== Dev helper: mint a local test token (Development only, loopback only) ==-- //
 if (args.Contains("--mint-dev-token"))
@@ -88,8 +89,6 @@ if (args.Contains("--migrate"))
     }
 }
 
-SerilogSetup.Configure(includeConsoleSink: true, path: "C:/Dev/logs/guardianeye-gateway.log");
-
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
 
@@ -102,6 +101,29 @@ if (
     { Length: > 0 } serviceConfigPath
 )
     builder.Configuration.AddJsonFile(serviceConfigPath, optional: false, reloadOnChange: false);
+
+var minimumLevel = builder.Environment.IsProduction()
+    ? LogEventLevel.Information
+    : LogEventLevel.Debug;
+var configuredMinimumLevel = builder.Configuration["GuardianEye:Logging:MinimumLevel"];
+if (
+    !string.IsNullOrWhiteSpace(configuredMinimumLevel)
+    && (
+        !Enum.TryParse(configuredMinimumLevel, true, out minimumLevel)
+        || !Enum.IsDefined(minimumLevel)
+    )
+)
+    throw new InvalidOperationException(
+        "GuardianEye:Logging:MinimumLevel must be a Serilog level such as Information or Debug."
+    );
+
+SerilogSetup.Configure(
+    includeConsoleSink: true,
+    path: "C:/Dev/logs/guardianeye-gateway.log",
+    minimumLevel: minimumLevel,
+    quietFrameworkCategories: builder.Environment.IsProduction()
+        && minimumLevel == LogEventLevel.Information
+);
 builder.Host.UseSerilog();
 
 var options = GatewayOptions.From(builder.Configuration);

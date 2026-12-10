@@ -24,6 +24,8 @@ Useful paths:
 - Logs: `C:\Dev\logs` (`guardianeye-gateway.log`, `guardianeye-backup.log`)
 - Repo: `C:\Users\jbhay\GitHub\guardian-eye`
 
+Production gateway logs default to Information, with ASP.NET Core and EF database-command categories at Warning to keep imports readable. For temporary troubleshooting, set `GuardianEye:Logging:MinimumLevel` to `Debug` in the Gateway User Secrets and rerun `scripts/install-gateway-service.ps1 -SkipPublish`; remove the setting and rerun the installer when finished. The setting is copied into the protected service configuration file.
+
 ## 2. The scripts
 
 All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run from the repo folder.
