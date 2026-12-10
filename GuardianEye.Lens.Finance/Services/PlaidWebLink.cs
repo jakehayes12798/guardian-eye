@@ -157,7 +157,7 @@ public sealed class PlaidWebLink(
     }
 
     /// <summary>The link token for the hosted page, by state; null when the state is unknown or expired. Does not consume the state.</summary>
-    public string? LinkTokenFor(string? state) => store.Peek(state)?.LinkToken;
+    public string? LinkTokenFor(string? state) => store.PeekForPage(state)?.LinkToken;
 
     /// <summary>Finishes a Link session the browser reports as successful. Never puts a token or secret in the message.</summary>
     public async Task<PlaidCallbackResult> CompleteAsync(
