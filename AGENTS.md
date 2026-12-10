@@ -12,6 +12,10 @@ This repository and its Issues and PRs are public. Never commit or publish real 
 
 For every user-requested change, follow [GitHub Issue intake](docs/issue-intake.md) to find existing coverage, split distinct deliverables, settle intent, and get approval for proposed Issues and relationships before creating them.
 
+## Pull requests
+
+When opening a pull request, assign it to the repository owner (`jakehayes12798`), the human who answers for the change, and never to an agent or bot account. Apply the labels that fit the work: the matching `area:*` labels (for example `area:health` for a Health Lens change) and one type label such as `bug`, `enhancement` or `documentation` when it applies. When the PR relates to an Issue, start from that Issue's labels. Check the live choices with `gh label list` instead of relying on a remembered list, and do not create a new label from a PR; propose it through the Issue intake process. Set both when you create the PR (`gh pr create --assignee jakehayes12798 --label area:health --label bug`), or add them afterward with `gh pr edit`.
+
 ## Error messages
 
 Make every error message detailed. It must say what failed, the specific cause (the exception message, setting, file, identifier or bad value involved), and what to do next. Never surface a generic message such as "an error occurred" or "something went wrong". Do not include secrets or personal data. When the text shown to a caller has to stay limited for safety, log the full detail where the operator can read it and point to it in the message.
