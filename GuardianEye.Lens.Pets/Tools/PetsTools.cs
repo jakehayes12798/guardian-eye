@@ -120,6 +120,32 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
     }
 
     [
+        McpServerTool(Name = "export_pet_fhir"),
+        Description(
+            "Exports one pet's recorded profile and structured medical history as a FHIR R4 collection Bundle JSON. Includes Patient with the draft HL7 patient-animal extension, plus Encounter, Immunization, MedicationStatement, Condition and Observation resources where recorded. The Bundle is a data export, not a claim of veterinary FHIR profile conformance."
+        )
+    ]
+    public async Task<string> ExportPetFhir([Description("The pet's name")] string pet)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await FindPet(db, pet);
+        var id = p.SubjectId;
+        var visits = await db.Visits.Where(x => x.PetId == id).ToListAsync();
+        var vaccinations = await db.Vaccinations.Where(x => x.PetId == id).ToListAsync();
+        var medications = await db.Medications.Where(x => x.PetId == id).ToListAsync();
+        var conditions = await db.Conditions.Where(x => x.PetId == id).ToListAsync();
+        var measurements = await db.Measurements.Where(x => x.PetId == id).ToListAsync();
+        return PetFhirExporter.Export(
+            p,
+            visits,
+            vaccinations,
+            medications,
+            conditions,
+            measurements
+        );
+    }
+
+    [
         McpServerTool(Name = "get_measurement_history", ReadOnly = true),
         Description(
             "Returns every recorded value of one measurement kind (e.g. 'weight', 'creatinine') for a pet, oldest first, for trend questions."
