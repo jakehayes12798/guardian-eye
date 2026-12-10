@@ -8,6 +8,7 @@ and the maintainer decides what fits.
 - Read [CONTEXT.md](CONTEXT.md) (terms) and the [ADRs](docs/adr/README.md) (decisions and their status). A change that
   contradicts an accepted ADR needs a new ADR that supersedes it, not a quiet rewrite.
 - For anything beyond a small fix, open an issue first so the approach can be agreed.
+- To suggest an integration, search existing [Discussions](https://github.com/jakehayes12798/guardian-eye/discussions) and [Issues](https://github.com/jakehayes12798/guardian-eye/issues) using the service name and alternate names. Reply to an existing request when it matches; otherwise start a discussion in [Integrations](https://github.com/jakehayes12798/guardian-eye/discussions/categories/integrations). Share the goal and known official API or export options, and keep credentials and personal, health, or financial data out of public discussions. Discussions are exploratory; accepted ideas are scoped and tracked as Issues.
 - Report security problems privately; see [SECURITY.md](SECURITY.md).
 
 ## Keep private data out
