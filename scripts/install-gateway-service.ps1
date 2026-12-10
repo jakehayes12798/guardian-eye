@@ -226,7 +226,8 @@ try {
 # --== Settings file (written before the ACLs are tightened; contains the new DB password) ==-- #
 Write-Step "Writing $ConfigFile"
 New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-Set-GuardianEyePrivateFolderAcl -Path $ConfigDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess R
+# The service does not exist yet on a first install, so its account cannot be named here; it is granted after the service is created. The unelevated account gets no access: the file holds the gateway's secrets.
+Set-GuardianEyePrivateFolderAcl -Path $ConfigDir
 $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $ConfigFile -Encoding utf8
 
 # --== The service ==-- #
@@ -248,7 +249,7 @@ New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -N
 # --== Folder permissions for the service account only ==-- #
 Write-Step 'Granting the service account its folder access'
 New-Item -ItemType Directory -Force $LogDir | Out-Null
-Set-GuardianEyePrivateFolderAcl -Path $ConfigDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess R
+Set-GuardianEyePrivateFolderAcl -Path $ConfigDir -ServiceAccount $ServiceAcct -ServiceAccess R
 Set-GuardianEyePrivateFolderAcl -Path $InstallDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess RX
 Set-GuardianEyePrivateFolderAcl -Path $LogDir -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
 if ($epicOn -and (Test-Path $docRoot)) {
