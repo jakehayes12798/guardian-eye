@@ -22,7 +22,56 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
     };
 
     private const long MaxBytes = 50L * 1024 * 1024;
+    private const long MaxImportedContentBytes = 1024 * 1024;
 
+    /// <summary>Stores a small structured import snapshot in the same private content-addressed store.</summary>
+    /// <param name="householdId">The household that owns the document.</param>
+    /// <param name="subjectId">The pet the snapshot describes.</param>
+    /// <param name="fileName">A simple <c>.json</c> file name recorded on the source document.</param>
+    /// <param name="content">The snapshot bytes, 1 byte to 1 MiB.</param>
+    /// <param name="notes">Optional notes kept on the source document.</param>
+    /// <returns>The stored document and whether identical content was already stored.</returns>
+    public async Task<(SourceDocument Document, bool AlreadyImported)> ImportJsonAsync(
+        Guid householdId,
+        Guid subjectId,
+        string fileName,
+        ReadOnlyMemory<byte> content,
+        string? notes
+    )
+    {
+        RequireSimpleFileName(
+            fileName,
+            "The structured import filename must be a simple file name."
+        );
+        if (!fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(
+                $"The structured import filename '{fileName}' must end in .json.",
+                nameof(fileName)
+            );
+        if (content.Length == 0 || content.Length > MaxImportedContentBytes)
+            throw new InvalidOperationException(
+                $"The structured import contains {content.Length} bytes; it must contain 1 to {MaxImportedContentBytes} bytes. Send only the selected pet's visible medical and weight records."
+            );
+
+        return await StoreAsync(
+            householdId,
+            subjectId,
+            "pets",
+            fileName,
+            "application/json",
+            ".json",
+            content.ToArray(),
+            notes
+        );
+    }
+
+    /// <summary>Imports one file from the Pending folder into the private store and moves it to Processed.</summary>
+    /// <param name="householdId">The household that owns the document.</param>
+    /// <param name="subjectId">The subject the document is about, if known.</param>
+    /// <param name="domain">The document domain, which names its folder in the store.</param>
+    /// <param name="fileName">A file name directly inside the Pending folder.</param>
+    /// <param name="notes">Optional notes kept on the source document.</param>
+    /// <returns>The stored document and whether identical content was already stored.</returns>
     public async Task<(SourceDocument Document, bool AlreadyImported)> ImportAsync(
         Guid householdId,
         Guid? subjectId,
@@ -31,20 +80,10 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
         string? notes
     )
     {
-        if (
-            string.IsNullOrWhiteSpace(fileName)
-            || Path.IsPathRooted(fileName)
-            || fileName is "." or ".."
-            || fileName.Contains('/')
-            || fileName.Contains('\\')
-            || fileName.Contains(':')
-            || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-            || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)
-        )
-            throw new ArgumentException(
-                "Provide a filename directly inside the import Pending folder.",
-                nameof(fileName)
-            );
+        RequireSimpleFileName(
+            fileName,
+            "Provide a filename directly inside the import Pending folder."
+        );
 
         var pendingRoot = Path.GetFullPath(Path.Combine(root, "Pending"));
         var processedRoot = Path.GetFullPath(Path.Combine(root, "Processed"));
@@ -104,6 +143,35 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
             bytes = buffer.ToArray();
         }
 
+        var (doc, alreadyImported) = await StoreAsync(
+            householdId,
+            subjectId,
+            domain,
+            info.Name,
+            contentType,
+            info.Extension.ToLowerInvariant(),
+            bytes,
+            notes
+        );
+        MoveToProcessed(sourcePath, processedRoot, fileName);
+        return (doc, alreadyImported);
+    }
+
+    /// <summary>
+    /// The one place a document becomes a stored source document: hash, deduplicate per household, write the
+    /// content-addressed file (never overwriting different bytes), record the row and audit it.
+    /// </summary>
+    private async Task<(SourceDocument Document, bool AlreadyImported)> StoreAsync(
+        Guid householdId,
+        Guid? subjectId,
+        string domain,
+        string fileName,
+        string contentType,
+        string extension,
+        byte[] bytes,
+        string? notes
+    )
+    {
         var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         await using var db = await dbFactory.CreateDbContextAsync();
         var existing = await db.SourceDocuments.FirstOrDefaultAsync(d =>
@@ -135,21 +203,63 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
                 "deduplicated"
             );
             await db.SaveChangesAsync();
-            MoveToProcessed(sourcePath, processedRoot, fileName);
             return (existing, true);
         }
 
-        var relative = Path.Combine(domain, hash[..2], hash + info.Extension.ToLowerInvariant());
-        var destination = Path.Combine(root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        await File.WriteAllBytesAsync(destination, bytes);
+        var domainRoot = Path.GetFullPath(Path.Combine(root, domain));
+        var destinationFolder = Path.GetFullPath(Path.Combine(domainRoot, hash[..2]));
+        Directory.CreateDirectory(destinationFolder);
+        EnsureOrdinaryDirectory(domainRoot);
+        EnsureOrdinaryDirectory(destinationFolder);
+        var relative = Path.Combine(domain, hash[..2], hash + extension);
+        var destination = Path.GetFullPath(Path.Combine(root, relative));
+        if (
+            !destination.StartsWith(
+                domainRoot + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            throw new InvalidOperationException(
+                $"The stored file path '{destination}' escaped the private '{domain}' document folder."
+            );
+
+        if (File.Exists(destination))
+        {
+            var destinationInfo = new FileInfo(destination);
+            if (
+                (destinationInfo.Attributes & FileAttributes.ReparsePoint) != 0
+                || destinationInfo.ResolveLinkTarget(returnFinalTarget: true) is not null
+            )
+                throw new InvalidOperationException(
+                    $"Stored file '{destination}' must not be a symbolic link or reparse point. Inspect the private document store before retrying."
+                );
+            var existingHash = Convert
+                .ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(destination)))
+                .ToLowerInvariant();
+            if (!string.Equals(hash, existingHash, StringComparison.Ordinal))
+                throw new IOException(
+                    $"The stored file '{destination}' already exists with different content; inspect the document store before retrying."
+                );
+        }
+        else
+        {
+            await using var output = new FileStream(
+                destination,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                81920,
+                useAsync: true
+            );
+            await output.WriteAsync(bytes);
+        }
 
         var doc = new SourceDocument
         {
             HouseholdId = householdId,
             SubjectId = subjectId,
             Domain = domain,
-            FileName = info.Name,
+            FileName = fileName,
             ContentType = contentType,
             Sha256 = hash,
             SizeBytes = bytes.LongLength,
@@ -173,8 +283,22 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
             "imported"
         );
         await db.SaveChangesAsync();
-        MoveToProcessed(sourcePath, processedRoot, fileName);
         return (doc, false);
+    }
+
+    private static void RequireSimpleFileName(string fileName, string message)
+    {
+        if (
+            string.IsNullOrWhiteSpace(fileName)
+            || Path.IsPathRooted(fileName)
+            || fileName is "." or ".."
+            || fileName.Contains('/')
+            || fileName.Contains('\\')
+            || fileName.Contains(':')
+            || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)
+        )
+            throw new ArgumentException(message, nameof(fileName));
     }
 
     private static void AddImportAudit(

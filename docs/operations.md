@@ -147,6 +147,8 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 
 **Health import:** put the file in `C:\Dev\guardianeye-documents\Pending`, then ask the local Claude Code to import it for the right person and provider (register a provider first with `add_health_provider`; mark psychiatry practices `sensitive`). A FHIR bundle (`.json`) becomes records; PDFs and XML are kept as documents. Rows are never overwritten: a changed record becomes a new version.
 
+**Shepherd Pet Portal import:** the owner's portal session is the source. The Shepherd Open API requires a clinic-issued API key and clinic participation, so the owner import does not call it. Have the owner sign in themself in a browser; never handle their password or email verification code. Use only records visible there, summarize the visits, weights, and vaccinations to import, and get confirmation before calling the local-only `import_pet_portal_records` tool. The tool validates the selected pet's records, stores a private JSON snapshot under the document root's `pets` folder, and links imported claims to it. It is not exposed by the remote Gateway. Portal users may see vaccine history and line-item service history without complete SOAP notes or lab results; request missing records from the clinic. This workflow has not yet been verified against a live client portal.
+
 **Running the tests:** `.\scripts\create-test-database.ps1 -Run` creates a scratch database (once) and runs the access and import tests against it. The tests never touch the real database.
 
 **Auth0 settings that matter** (they are easy to break):

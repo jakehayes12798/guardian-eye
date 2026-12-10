@@ -9,5 +9,9 @@ public static class PetsInstructions
         + "microchips, vet documents), call these tools instead of answering from memory or asking the user to name the app. "
         + "By default only active pets are returned; include deceased or missing pets only when the user names one or asks about all pets they ever had. "
         + "Only state what the records contain, say plainly when something is missing or marked approximate, and never guess. "
-        + "Writes (adding or correcting records) should be confirmed with the user in plain words first.";
+        + "Writes (adding or correcting records) should be confirmed with the user in plain words first. "
+        + "For a Shepherd Pet Portal import, the clinic Open API is clinic-controlled; do not ask a pet owner for clinic API keys or call it unless the clinic has explicitly configured an integration. "
+        + "Have the owner sign in themself in their browser; never ask for or enter their password or email verification code, and stop if the portal presents a bot challenge. Read only the records visible in the owner's session. "
+        + "Prefer a portal print/download for vaccine history when available. The owner portal may show only vaccine history and line-item services with visit dates, not full SOAP notes or complete lab results; never claim those unseen details were imported. "
+        + "After extracting visible visits, weight values, and vaccines, summarize the exact items and ask the user to confirm before calling import_pet_portal_records. Preserve dates and units as shown, omit missing fields, and do not import client contact or payment information.";
 }
