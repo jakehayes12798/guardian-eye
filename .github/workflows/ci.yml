@@ -27,6 +27,21 @@ jobs:
       - name: Check CSharpier formatting
         run: dotnet csharpier check .
 
+  github-forms:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the YAML parser
+        run: python3 -m pip install --user pyyaml==6.0.3
+
+      - name: Test the form checker
+        run: python3 -m unittest discover -s .github/scripts
+
+      - name: Check discussion and issue form templates
+        run: python3 .github/scripts/check_github_forms.py
+
   build-and-test:
     runs-on: ubuntu-latest
     services:
