@@ -42,11 +42,13 @@ public static class SerilogSetup
         string outputTemplate =
             @"[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
 
-        var loggerConfiguration = new LoggerConfiguration()
-            .MinimumLevel.Is(minimumLevel);
+        var loggerConfiguration = new LoggerConfiguration().MinimumLevel.Is(minimumLevel);
         if (quietFrameworkCategories)
         {
-            loggerConfiguration.MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning);
+            loggerConfiguration.MinimumLevel.Override(
+                "Microsoft.AspNetCore",
+                LogEventLevel.Warning
+            );
             loggerConfiguration.MinimumLevel.Override(
                 "Microsoft.EntityFrameworkCore.Database.Command",
                 LogEventLevel.Warning

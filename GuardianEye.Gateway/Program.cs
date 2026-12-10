@@ -107,7 +107,10 @@ var minimumLevel = builder.Environment.IsProduction()
 var configuredMinimumLevel = builder.Configuration["GuardianEye:Logging:MinimumLevel"];
 if (
     !string.IsNullOrWhiteSpace(configuredMinimumLevel)
-    && (!Enum.TryParse(configuredMinimumLevel, true, out minimumLevel) || !Enum.IsDefined(minimumLevel))
+    && (
+        !Enum.TryParse(configuredMinimumLevel, true, out minimumLevel)
+        || !Enum.IsDefined(minimumLevel)
+    )
 )
     throw new InvalidOperationException(
         "GuardianEye:Logging:MinimumLevel must be a Serilog level such as Information or Debug."
