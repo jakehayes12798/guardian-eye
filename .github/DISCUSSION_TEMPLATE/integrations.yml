@@ -11,7 +11,7 @@ body:
     attributes:
       label: Service or integration
       description: Name the service, product, provider, or portal.
-      placeholder: Example: A provider portal or household service
+      placeholder: "Example: A provider portal or household service"
     validations:
       required: true
   - type: input
