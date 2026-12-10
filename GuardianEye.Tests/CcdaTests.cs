@@ -25,9 +25,9 @@ public class CcdaTests(DbFixture fx)
         $"<entry><act><statusCode code=\"active\"/><entryRelationship><observation><id root=\"1.2.3\" extension=\"{id}\"/><effectiveTime><low value=\"20240315\"/></effectiveTime>"
         + $"<value xsi:type=\"CD\" code=\"X1\" codeSystem=\"2.16.840.1.113883.6.96\" displayName=\"{display}\"><translation code=\"{icd}\" codeSystem=\"2.16.840.1.113883.6.90\" displayName=\"{display}\"/></value></observation></entryRelationship></act></entry>";
 
-    private static string Lab(string id, string value) =>
+    private static string Lab(string id, string value, string? unit = "mg/dL") =>
         $"<entry><organizer><code code=\"24323-8\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Metabolic panel\"/><effectiveTime value=\"202403151030-0400\"/><component><observation><id root=\"1.2.3\" extension=\"{id}\"/>"
-        + $"<code code=\"2345-7\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Glucose\"/><effectiveTime value=\"202403151030-0400\"/><value xsi:type=\"PQ\" value=\"{value}\" unit=\"mg/dL\"/></observation></component></organizer></entry>";
+        + $"<code code=\"2345-7\" codeSystem=\"2.16.840.1.113883.6.1\" displayName=\"Glucose\"/><effectiveTime value=\"202403151030-0400\"/><value xsi:type=\"PQ\" value=\"{value}\"{(unit is null ? "" : $" unit=\"{unit}\"")}/></observation></component></organizer></entry>";
 
     private static string Med(string id) =>
         $"<entry><substanceAdministration moodCode=\"EVN\"><id root=\"1.2.3\" extension=\"{id}\"/><text><reference value=\"#t1\"/></text><statusCode code=\"active\"/><effectiveTime xsi:type=\"IVL_TS\"><low value=\"20240101\"/></effectiveTime>"
@@ -59,6 +59,14 @@ public class CcdaTests(DbFixture fx)
             .Parse(result.Resources.Single(r => r.Type == "Observation").Json)
             .RootElement;
         Assert.Equal(95m, obs.GetProperty("valueQuantity").GetProperty("value").GetDecimal());
+        var quantity = obs.GetProperty("valueQuantity");
+        Assert.Equal("mg/dL", quantity.GetProperty("unit").GetString());
+        Assert.Equal("http://unitsofmeasure.org", quantity.GetProperty("system").GetString());
+        Assert.Equal("mg/dL", quantity.GetProperty("code").GetString());
+        var sourceCoding = obs.GetProperty("code").GetProperty("coding")[0];
+        Assert.Equal("http://loinc.org", sourceCoding.GetProperty("system").GetString());
+        Assert.Equal("2345-7", sourceCoding.GetProperty("code").GetString());
+        Assert.Equal("Glucose", sourceCoding.GetProperty("display").GetString());
         Assert.Equal("2024-03-15T10:30:00-04:00", obs.GetProperty("effectiveDateTime").GetString());
         var med = JsonDocument
             .Parse(result.Resources.Single(r => r.Type == "MedicationStatement").Json)
@@ -67,6 +75,25 @@ public class CcdaTests(DbFixture fx)
             "Take one tablet daily",
             med.GetProperty("dosage")[0].GetProperty("text").GetString()
         ); // narrative reference resolved
+    }
+
+    /// <summary>Verifies that a quantity without a source unit receives no invented UCUM values.</summary>
+    [Fact]
+    public void Ccda_quantity_without_a_unit_does_not_invent_ucum_values()
+    {
+        var result = CcdaConverter.Convert(
+            Encoding.UTF8.GetBytes(
+                Doc("no-unit", Section("30954-2", Lab("no-unit-lab", "95", unit: null)))
+            )
+        );
+
+        var observation = JsonDocument
+            .Parse(result.Resources.Single(r => r.Type == "Observation").Json)
+            .RootElement;
+        var quantity = observation.GetProperty("valueQuantity");
+        Assert.False(quantity.TryGetProperty("unit", out _));
+        Assert.False(quantity.TryGetProperty("system", out _));
+        Assert.False(quantity.TryGetProperty("code", out _));
     }
 
     [Fact]
