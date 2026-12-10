@@ -172,7 +172,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 string CallerPartition(HttpContext context)
 {
     if (
-        string.Equals(context.Request.Path.Value, "/mcp", StringComparison.OrdinalIgnoreCase)
+        GatewayRateLimit.RouteName(context) == "mcp"
         && context.User.Identity?.IsAuthenticated == true
     )
     {
@@ -184,24 +184,13 @@ string CallerPartition(HttpContext context)
     return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }
 
-string? RateLimitRoute(HttpContext context) =>
-    context.Request.Path.Value?.ToLowerInvariant() switch
-    {
-        "/epic/callback" => "epic-callback",
-        "/plaid/link" => "plaid-link",
-        "/plaid/callback" => "plaid-callback",
-        "/plaid/webhook" => "plaid-webhook",
-        "/mcp" => "mcp",
-        _ => null,
-    };
-
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     // Each endpoint has an independent global backstop; link traffic cannot consume webhook capacity.
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        var route = RateLimitRoute(context);
+        var route = GatewayRateLimit.RouteName(context);
         if (route is null)
             return RateLimitPartition.GetNoLimiter("unlimited");
         var permits = route switch
