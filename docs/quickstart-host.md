@@ -40,6 +40,7 @@ Pass a different path when you install, for example:
 `republish-all.ps1` accepts the same four options plus `-PetsLensDir` and
 `-HealthLensDir` (defaulting to `C:\Dev\guardianeye\pets-lens` and
 `C:\Dev\guardianeye\health-lens`). Reuse the same values on every update. The
+standalone Pets, Health and Bills Lens programs still log to `C:\Dev\logs`. The
 backup script accepts `-LocalDir`, `-DocumentRoot`, `-LogDir`, and `-PgBin`; pass
 them again when registering its scheduled task so the task keeps those values.
 The standalone Lens publishers accept `-Output`. Keep the PC awake on AC power

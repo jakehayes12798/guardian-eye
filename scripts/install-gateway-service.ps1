@@ -6,16 +6,17 @@
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt (Windows PowerShell 5.1 or PowerShell 7), as the same Windows user whose User Secrets hold the gateway settings.
   What it does:
-    1. Stops any hand-started gateway and the service, then publishes the gateway to C:\Dev\guardianeye\gateway.
+    1. Stops any hand-started gateway and the service, then publishes the gateway to -InstallDir (default C:\Dev\guardianeye\gateway).
     2. Reads the gateway's User Secrets and the shared database connection string from Bitwarden Secrets Manager, then writes the Gateway:* settings (never the dev signing key) to
-       C:\ProgramData\GuardianEye\gateway.settings.json, readable only by SYSTEM, Administrators and the service.
+       gateway.settings.json in -ConfigDir (default C:\ProgramData\GuardianEye), readable only by SYSTEM, Administrators and the service.
     3. Creates a least-privilege Postgres role (guardianeye_gateway): it can read, insert and update, but cannot
        delete (except pet aliases), cannot change the schema, and can only append to the change log. A new random
        password goes into the settings file and nowhere else. The Pets Lens you run locally keeps its own connection.
     4. Creates the service 'GuardianEyeGateway' (delayed auto-start, depends on PostgreSQL, restarts on failure)
        running as NT SERVICE\GuardianEyeGateway, and grants that account only the folder access it needs.
     5. Starts it and checks /healthz.
-  Re-run it after changing gateway code or User Secrets (for example to add a user); use -SkipPublish if only the
+  Folder options: -InstallDir, -ConfigDir, -LogDir (default C:\Dev\logs) and -DocumentRoot (default C:\Dev\guardianeye-documents; a
+  passed value overrides the GuardianEye:Documents:Root User Secret). Re-run it after changing gateway code or User Secrets (for example to add a user); use -SkipPublish if only the
   settings changed. Nothing in it opens the gateway to the network: it stays on 127.0.0.1, reached through Funnel.
 
 .PARAMETER PostgresAdmin

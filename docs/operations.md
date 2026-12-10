@@ -47,7 +47,12 @@ The gateway installer accepts `-InstallDir`, `-ConfigDir`, `-LogDir`, and
 document folders to the migration process and installer. `backup-guardianeye.ps1`
 accepts `-LocalDir`, `-DocumentRoot`, `-LogDir`, and `-PgBin`. When registering a
 backup task, it saves the selected folder and PostgreSQL options in the task.
-Individual Lens publish scripts already accept `-Output`.
+Individual Lens publish scripts already accept `-Output`. Pass a folder option only
+when you want to change it: a passed `-DocumentRoot` overrides the
+`GuardianEye:Documents:Root` User Secret, and one you leave out keeps using the
+secret (or the default). The standalone Pets, Health and Bills Lens programs still
+write their own logs to `C:\Dev\logs`; only the Gateway and backup log folder
+is configurable today.
 
 All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run from the repo folder.
 

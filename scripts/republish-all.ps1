@@ -22,7 +22,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipGateway, [switch]$SkipLenses,
-    [string]$GatewayInstallDir = 'C:\Dev\guardianeye\gateway',
+    [string]$InstallDir = 'C:\Dev\guardianeye\gateway',
     [string]$ConfigDir = 'C:\ProgramData\GuardianEye',
     [string]$LogDir = 'C:\Dev\logs',
     [string]$DocumentRoot = 'C:\Dev\guardianeye-documents',
@@ -44,10 +44,16 @@ if (-not $SkipGateway) { $adminPassword = Read-Host "Password for the Postgres s
 
 $fullRelease = -not $SkipGateway -and -not $SkipLenses
 $gatewayInstaller = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
+# Forward only the folders the caller chose. The installer treats a passed -DocumentRoot as an override of the
+# GuardianEye:Documents:Root User Secret, so passing the default here would silently replace that secret.
+$gatewayPathArgs = @{}
+foreach ($name in 'InstallDir', 'ConfigDir', 'LogDir', 'DocumentRoot') {
+    if ($PSBoundParameters.ContainsKey($name)) { $gatewayPathArgs[$name] = $PSBoundParameters[$name] }
+}
 
 if ($fullRelease) {
     Write-Step 'Checking gateway prerequisites'
-    & $gatewayInstaller -DryRun -InstallDir $GatewayInstallDir -ConfigDir $ConfigDir -LogDir $LogDir -DocumentRoot $DocumentRoot
+    & $gatewayInstaller -DryRun @gatewayPathArgs
     if ($LASTEXITCODE -ne 0) { throw 'Gateway prerequisite check failed. Nothing was stopped.' }
     $psql = Get-Command psql -ErrorAction SilentlyContinue
     if (-not $psql) { $psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
@@ -107,8 +113,8 @@ if ($fullRelease) {
     $previousDocumentRoot = $env:GuardianEye__Documents__Root
     try {
         $env:GuardianEye__Database__ConnectionStringSecretId = $databaseSecretId
-        $env:GuardianEye__Logging__FilePath = Join-Path $LogDir 'guardianeye-gateway.log'
-        $env:GuardianEye__Documents__Root = $DocumentRoot
+        if ($PSBoundParameters.ContainsKey('LogDir')) { $env:GuardianEye__Logging__FilePath = Join-Path $LogDir 'guardianeye-gateway.log' }
+        if ($PSBoundParameters.ContainsKey('DocumentRoot')) { $env:GuardianEye__Documents__Root = $DocumentRoot }
         & dotnet run --project $gatewayProject -c Release --no-build -- --migrate
         if ($LASTEXITCODE -ne 0) {
             throw 'Migration failed. Nothing was published or restarted. Inspect the database before restarting the gateway; some schemas may already have migrated.'
@@ -134,7 +140,7 @@ if (-not $SkipLenses) {
 
 if (-not $SkipGateway) {
     Write-Step 'Publishing and restarting the gateway'
-    & $gatewayInstaller -PostgresAdminPassword $adminPassword -InstallDir $GatewayInstallDir -ConfigDir $ConfigDir -LogDir $LogDir -DocumentRoot $DocumentRoot
+    & $gatewayInstaller -PostgresAdminPassword $adminPassword @gatewayPathArgs
     if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 
@@ -144,7 +150,7 @@ foreach ($build in @(@('Pets Lens', 'pets-lens', 'GuardianEye.Lens.Pets.dll', $S
     $componentDir = switch ($build[1]) {
         'pets-lens' { $PetsLensDir }
         'health-lens' { $HealthLensDir }
-        'gateway' { $GatewayInstallDir }
+        'gateway' { $InstallDir }
     }
     $dll = Join-Path $componentDir $build[2]
     if (Test-Path $dll) { Write-Host ("  {0}: {1}" -f $build[0], (Get-Item $dll).VersionInfo.ProductVersion) }
