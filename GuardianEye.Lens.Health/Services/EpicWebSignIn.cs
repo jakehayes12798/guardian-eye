@@ -13,6 +13,15 @@ public sealed class EpicSystem
 {
     public string FhirBase { get; set; } = "";
 
+    /// <summary>A name an assistant can show the person, such as the health system's name. Optional; the address's host is used when empty.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>The name to show for this system: <see cref="Name"/>, or the host of <see cref="FhirBase"/> when no name is set.</summary>
+    public string DisplayName =>
+        !string.IsNullOrWhiteSpace(Name) ? Name.Trim()
+        : Uri.TryCreate(FhirBase, UriKind.Absolute, out var u) ? u.Host
+        : FhirBase;
+
     /// <summary>Secrets Manager id of this system's client secret; empty means <see cref="EpicWebOptions.ClientSecretId"/>.</summary>
     public string? ClientSecretId { get; set; }
 }
@@ -45,6 +54,10 @@ public sealed class EpicWebOptions
         && Systems.Count > 0
         && Uri.TryCreate(RedirectUri, UriKind.Absolute, out var u)
         && u.Scheme == Uri.UriSchemeHttps;
+
+    /// <summary>The systems this server is set up to connect, so an assistant can pick one instead of guessing an address. Never includes a secret id.</summary>
+    public IReadOnlyList<(string Name, string FhirBase)> ConnectableSystems() =>
+        [.. Systems.Select(s => (s.DisplayName, s.FhirBase.Trim()))];
 
     public EpicSystem? Find(string fhirBase) =>
         Systems.FirstOrDefault(s =>
@@ -281,6 +294,9 @@ public sealed class EpicWebSignIn(
     public static readonly TimeSpan CompletionLimit = TimeSpan.FromMinutes(10);
 
     public bool IsConfigured => options.IsConfigured;
+
+    public IReadOnlyList<(string Name, string FhirBase)> ConnectableSystems() =>
+        options.ConnectableSystems();
 
     /// <summary>Starts a sign-in for a person the caller may connect (themself or a child they are an active guardian of) and returns the address to open.</summary>
     public async Task<(
