@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -23,6 +24,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -155,15 +157,75 @@ builder.Services.AddSingleton<IReadOnlyList<ComponentVersion>>(componentVersions
 
 builder.Services.AddSingleton(options);
 
-// /epic/callback is anonymous (Epic's redirect carries no login), so it is capped for the whole gateway: a flood of guesses cannot use up the host.
+// The Gateway binds only to loopback. Trust one forwarded client address only when the direct peer is local; remote callers
+// cannot choose their rate-limit partition by supplying X-Forwarded-For.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+    o.ForwardLimit = 1;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+    o.KnownProxies.Add(IPAddress.Loopback);
+    o.KnownProxies.Add(IPAddress.IPv6Loopback);
+});
+
+string CallerPartition(HttpContext context)
+{
+    if (
+        string.Equals(context.Request.Path.Value, "/mcp", StringComparison.OrdinalIgnoreCase)
+        && context.User.Identity?.IsAuthenticated == true
+    )
+    {
+        var issuer = context.User.FindFirstValue("iss");
+        var subject = context.User.FindFirstValue("sub");
+        if (!string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject))
+            return $"{issuer}|{subject}";
+    }
+    return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+}
+
+string? RateLimitRoute(HttpContext context) => context.Request.Path.Value?.ToLowerInvariant() switch
+{
+    "/epic/callback" => "epic-callback",
+    "/plaid/link" => "plaid-link",
+    "/plaid/callback" => "plaid-callback",
+    "/plaid/webhook" => "plaid-webhook",
+    "/mcp" => "mcp",
+    _ => null,
+};
+
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Each endpoint has an independent global backstop; link traffic cannot consume webhook capacity.
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        var route = RateLimitRoute(context);
+        if (route is null)
+            return RateLimitPartition.GetNoLimiter("unlimited");
+        var permits = route switch
+        {
+            "epic-callback" => 300,
+            "plaid-link" or "plaid-callback" => 120,
+            "plaid-webhook" => 600,
+            "mcp" => 600,
+            _ => 120,
+        };
+        return RateLimitPartition.GetFixedWindowLimiter(
+            route,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permits,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        );
+    });
     o.AddPolicy(
         "epic-callback",
-        _ =>
+        context =>
             RateLimitPartition.GetFixedWindowLimiter(
-                "all",
+                CallerPartition(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30,
@@ -174,9 +236,9 @@ builder.Services.AddRateLimiter(o =>
     );
     o.AddPolicy(
         "plaid-link",
-        _ =>
+        context =>
             RateLimitPartition.GetFixedWindowLimiter(
-                "all",
+                CallerPartition(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30,
@@ -187,9 +249,35 @@ builder.Services.AddRateLimiter(o =>
     );
     o.AddPolicy(
         "plaid-webhook",
-        _ =>
+        context =>
             RateLimitPartition.GetFixedWindowLimiter(
-                "all",
+                CallerPartition(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 120,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }
+            )
+    );
+    o.AddPolicy(
+        "plaid-callback",
+        context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                CallerPartition(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }
+            )
+    );
+    o.AddPolicy(
+        "mcp",
+        context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                CallerPartition(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 120,
@@ -358,8 +446,9 @@ app.Use(
         await next();
     }
 );
-app.UseRateLimiter();
+app.UseForwardedHeaders();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 const string cspNonceKey = "GuardianEye.CspNonce";
@@ -497,7 +586,7 @@ app.MapPost(
         }
     )
     .AllowAnonymous()
-    .RequireRateLimiting("plaid-link");
+    .RequireRateLimiting("plaid-callback");
 app.MapPost(
         "/plaid/webhook",
         async (HttpContext c, PlaidWebLink plaid) =>
@@ -515,7 +604,7 @@ app.MapPost(
     .AllowAnonymous()
     .RequireRateLimiting("plaid-webhook");
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
-app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser);
+app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser).RequireRateLimiting("mcp");
 
 try
 {

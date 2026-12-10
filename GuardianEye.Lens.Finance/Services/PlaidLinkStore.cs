@@ -29,6 +29,8 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, PendingPlaidLink> _pending = new();
+    private readonly ConcurrentDictionary<string, int> _pageAttempts = new();
+    private const int MaxPageAttempts = 10;
 
     /// <summary>Starts a link session and returns it. Any earlier one for the same person is dropped. Fails when too many are waiting.</summary>
     public PendingPlaidLink Add(
@@ -43,7 +45,10 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
         var now = _clock.GetUtcNow();
         Purge(now);
         foreach (var old in _pending.Values.Where(p => p.SubjectId == subjectId))
+        {
             _pending.TryRemove(old.State, out _);
+            _pageAttempts.TryRemove(old.State, out _);
+        }
         if (_pending.Count >= capacity)
             throw new InvalidOperationException(
                 "Too many links are waiting. Try again in a few minutes."
@@ -70,9 +75,22 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
         return entry.ExpiresAt > _clock.GetUtcNow() ? entry : null;
     }
 
+    /// <summary>Looks up a pending page state while limiting repeated reads of its link token.</summary>
+    public PendingPlaidLink? PeekForPage(string? state)
+    {
+        var entry = Peek(state);
+        if (entry is null)
+            return null;
+
+        var attempts = _pageAttempts.AddOrUpdate(state!, 1, (_, count) => count + 1);
+        return attempts <= MaxPageAttempts ? entry : null;
+    }
+
     /// <summary>Consumes a state once, on a successful callback. Null when it is unknown, already used or expired.</summary>
     public PendingPlaidLink? Take(string? state)
     {
+        if (!string.IsNullOrEmpty(state))
+            _pageAttempts.TryRemove(state, out _);
         if (string.IsNullOrEmpty(state) || !_pending.TryRemove(state, out var entry))
             return null;
         return entry.ExpiresAt > _clock.GetUtcNow() ? entry : null;
@@ -82,6 +100,9 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
     {
         foreach (var (state, p) in _pending)
             if (p.ExpiresAt <= now)
+            {
                 _pending.TryRemove(state, out _);
+                _pageAttempts.TryRemove(state, out _);
+            }
     }
 }
