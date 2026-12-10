@@ -49,6 +49,8 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.Property(x => x.PatientFhirId).IsRequired().HasMaxLength(200);
             e.Property(x => x.RefreshTokenSecretId).IsRequired().HasMaxLength(100);
             e.Property(x => x.ClientSecretId).HasMaxLength(100);
+            e.Property(x => x.ClientId).HasMaxLength(200);
+            e.Property(x => x.TrustedAuthorizationHost).HasMaxLength(253);
             e.Property(x => x.Status)
                 .IsRequired()
                 .HasMaxLength(20)

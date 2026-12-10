@@ -8,7 +8,7 @@ using Serilog;
 
 namespace GuardianEye.Lens.Health.Services;
 
-/// <summary>One health system the household may connect from chat, and the Secrets Manager id of the client secret Epic issued for it.</summary>
+/// <summary>One health system the household may connect from chat, including its OAuth client profile.</summary>
 public sealed class EpicSystem
 {
     public string FhirBase { get; set; } = "";
@@ -24,11 +24,20 @@ public sealed class EpicSystem
 
     /// <summary>Secrets Manager id of this system's client secret; empty means <see cref="EpicWebOptions.ClientSecretId"/>.</summary>
     public string? ClientSecretId { get; set; }
+
+    /// <summary>Optional OAuth client id for this system; empty uses the configured default.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>Set for a public client that uses PKCE and has no client secret.</summary>
+    public bool PublicClient { get; set; }
+
+    /// <summary>Explicit OAuth host allowed in addition to the FHIR host, for split-host SMART deployments.</summary>
+    public string? TrustedAuthorizationHost { get; set; }
 }
 
 /// <summary>
 /// Settings for connecting from chat, read from <c>GuardianEye:Epic</c>. Only health systems listed in <see cref="Systems"/> can be
-/// connected: the client secret is sent to the system's token endpoint, so the assistant never chooses where it goes.
+/// connected. Confidential-client secrets are only sent to that system's token endpoint; the assistant never chooses where they go.
 /// </summary>
 public sealed class EpicWebOptions
 {
@@ -60,7 +69,10 @@ public sealed class EpicWebOptions
 
     /// <summary>True when everything needed to start and finish a sign-in is set.</summary>
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(ClientId)
+        (
+            !string.IsNullOrWhiteSpace(ClientId)
+            || Systems.Any(s => !string.IsNullOrWhiteSpace(s.ClientId))
+        )
         && !string.IsNullOrWhiteSpace(TokenProjectId)
         && Systems.Count > 0
         && Uri.TryCreate(RedirectUri, UriKind.Absolute, out var u)
@@ -90,6 +102,9 @@ public sealed record PendingEpicSignIn(
     Guid ProviderId,
     string FhirBase,
     string? ClientSecretId,
+    string ClientId,
+    bool PublicClient,
+    string? TrustedAuthorizationHost,
     DateTimeOffset ExpiresAt
 );
 
@@ -123,7 +138,10 @@ public sealed class EpicSignInStore(TimeProvider? clock = null, int capacity = 5
         Guid subjectId,
         Guid providerId,
         string fhirBase,
-        string? clientSecretId
+        string? clientSecretId,
+        string clientId = "",
+        bool publicClient = false,
+        string? trustedAuthorizationHost = null
     )
     {
         var now = _clock.GetUtcNow();
@@ -147,6 +165,9 @@ public sealed class EpicSignInStore(TimeProvider? clock = null, int capacity = 5
             providerId,
             fhirBase,
             clientSecretId,
+            clientId,
+            publicClient,
+            trustedAuthorizationHost,
             now + Lifetime
         );
         _pending[entry.State] = entry;
@@ -331,11 +352,11 @@ public sealed class EpicWebSignIn(
                 "Name the provider (add it first with add_health_provider)."
             );
         if (string.IsNullOrWhiteSpace(fhirBase))
-            throw new ArgumentException("Give the health system's Epic FHIR R4 address.");
+            throw new ArgumentException("Give the health system's configured FHIR R4 address.");
         var system =
             options.Find(fhirBase)
             ?? throw new ArgumentException(
-                "That health system is not set up for connecting from chat. Its address has to be added to the server's Epic settings first (see docs/operations.md)."
+                "That health system is not set up for connecting from chat. Its address has to be added to the server's health-system settings first (see docs/operations.md)."
             );
 
         var (subject, caller) = await access.ResolveAsync(person, "start_epic_connection");
@@ -369,14 +390,26 @@ public sealed class EpicWebSignIn(
                 );
 
         var origin = system.FhirBase.TrimEnd('/');
+        var clientId = string.IsNullOrWhiteSpace(system.ClientId)
+            ? options.ClientId
+            : system.ClientId;
+        if (string.IsNullOrWhiteSpace(clientId))
+            throw new InvalidOperationException(
+                $"No OAuth client id is configured for {system.DisplayName}. Add GuardianEye:Epic:Systems:<n>:ClientId or a default GuardianEye:Epic:ClientId."
+            );
         if (origin.Contains("fhir.epic.com", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 "Epic's sandbox holds made-up patients and cannot be connected to a real person."
             );
-        string authorize;
+        EpicSync.SmartConfiguration smart;
         try
         {
-            (authorize, _) = await EpicSync.DiscoverAsync(http, origin, ct);
+            smart = await EpicSync.DiscoverDetailsAsync(
+                http,
+                origin,
+                ct,
+                system.TrustedAuthorizationHost
+            );
         }
         catch (Exception ex)
             when (ex
@@ -406,16 +439,20 @@ public sealed class EpicWebSignIn(
             subject.Id,
             provider.Id,
             origin,
-            secretId
+            system.PublicClient ? null : secretId,
+            clientId,
+            system.PublicClient,
+            system.TrustedAuthorizationHost
         );
         var url = EpicSync.BuildAuthorizeUrl(
-            authorize,
+            smart.AuthorizationEndpoint,
             origin,
-            options.ClientId!,
+            pending.ClientId,
             options.RedirectUri!,
             pending.State,
             verifier,
-            offlineAccess: true
+            offlineAccess: true,
+            supportedScopes: smart.ScopesSupported
         );
         await access.LogAsync(caller, subject.Id, "start_epic_connection", "allowed", 0);
         return (url, subject.Name, provider.Name, pending.ExpiresAt);
@@ -472,12 +509,19 @@ public sealed class EpicWebSignIn(
                     .Providers.AsNoTracking()
                     .FirstAsync(p => p.Id == pending.ProviderId, ct);
 
-            var (_, tokenUrl) = await EpicSync.DiscoverAsync(http, pending.FhirBase, ct);
-            var secret = await readSecret(pending.ClientSecretId ?? options.ClientSecretId, ct);
+            var (_, tokenUrl) = await EpicSync.DiscoverAsync(
+                http,
+                pending.FhirBase,
+                ct,
+                pending.TrustedAuthorizationHost
+            );
+            var secret = pending.PublicClient
+                ? null
+                : await readSecret(pending.ClientSecretId ?? options.ClientSecretId, ct);
             tokens = await EpicSync.ExchangeCodeAsync(
                 http,
                 tokenUrl,
-                options.ClientId!,
+                pending.ClientId,
                 secret,
                 code,
                 options.RedirectUri!,
@@ -525,7 +569,10 @@ public sealed class EpicWebSignIn(
                 pending.SubjectId,
                 provider,
                 ct,
-                secretId
+                secretId,
+                pending.ClientId,
+                pending.PublicClient,
+                pending.TrustedAuthorizationHost
             );
             return new EpicCallbackResult(
                 EpicCallbackKind.Connected,

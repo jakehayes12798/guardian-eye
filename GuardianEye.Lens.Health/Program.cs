@@ -142,10 +142,10 @@ try
                 await new GuardianEye.Lens.Health.Services.EpicSyncGate().TryEnterAsync(
                     TimeSpan.Zero
                 ) ?? throw new InvalidOperationException("Another Epic sync is already running.");
-            var clientId =
-                builder.Configuration["GuardianEye:Epic:ClientId"]
-                ?? throw new InvalidOperationException(
-                    "Missing 'GuardianEye:Epic:ClientId' in user secrets."
+            var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? "";
+            if (epicConnect && string.IsNullOrWhiteSpace(clientId))
+                throw new InvalidOperationException(
+                    "Missing 'GuardianEye:Epic:ClientId' in user secrets for --epic-connect."
                 );
             var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
             var projectId =
