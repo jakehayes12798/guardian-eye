@@ -29,7 +29,7 @@ Source documents reuse `core.source_document` with domain `health` and the perso
 
 **Import.** `import_health_file(fileName, person, provider)` is local-only and uses the same sandbox as the pets import: files are read only from the Pending folder, no paths or links, one read for hash and copy, then moved to Processed. By file type:
 
-- **FHIR R4 Bundle (`.json`):** parsed on the server into resources. Supported entries are deserialized with the Firely R4 model; the original resource JSON is retained for storage and indexing. Unsupported entries are counted and reported, not dropped silently. Full R4 conformance validation and provider-specific mapping tests are tracked in #39.
+- **FHIR R4 Bundle (`.json`):** parsed on the server into resources. Supported entries are deserialized with the Firely R4 model and validated against the R4 core profiles; the original resource JSON is retained. Validation problems are recorded as redacted counts while retaining the resource for review. Unsupported entries are counted and reported, not dropped silently.
 - **PDF and other documents:** stored as a source document and recorded as a `DocumentReference`; no facts are extracted automatically. An assistant may read the document and record facts through the record tools, flagging anything it inferred (ADR-0015).
 - **C-CDA XML:** stored as a source document and as a `DocumentReference` in this slice. Deterministic conversion to FHIR resources is the next step; it is not guessed at here.
 

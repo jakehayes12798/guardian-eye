@@ -3,6 +3,8 @@ using System.Text.Json;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
 using Microsoft.EntityFrameworkCore;
+using Bundle = Hl7.Fhir.Model.Bundle;
+using Resource = Hl7.Fhir.Model.Resource;
 
 namespace GuardianEye.Tests;
 
@@ -12,13 +14,13 @@ public class EpicImportTests(DbFixture fx)
 {
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
-    private async Task<Provider> NewProvider()
+    private async Task<Provider> NewProvider(string? healthSystem = null)
     {
         await using var db = fx.Health();
         var prov = new Provider
         {
             HouseholdId = fx.HouseholdId,
-            Name = "EpicProv-" + Guid.NewGuid().ToString("N")[..8],
+            Name = (healthSystem ?? "Epic") + "-" + Guid.NewGuid().ToString("N")[..8],
             DefaultSensitivity = Sensitivity.Standard,
         };
         db.Providers.Add(prov);
@@ -26,29 +28,95 @@ public class EpicImportTests(DbFixture fx)
         return prov;
     }
 
+    private async Task AssertProviderMapping(string healthSystem)
+    {
+        var owner = fx.NewPerson();
+        var prov = await NewProvider(healthSystem);
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var result = await ImportBundle(owner.Id, prov, $"epic-{tag}.json", EpicResources(tag));
+
+        Assert.Equal(9, result.Added); // four Epic resources, four Provenance resources and the source DocumentReference
+        await using var db = fx.Health();
+        var records = await db
+            .Resources.Where(r => r.SubjectId == owner.Id && r.ProviderId == prov.Id && r.IsCurrent)
+            .ToListAsync();
+        Assert.Equal(
+            4,
+            records.Count(r => r.ResourceType is not ("Provenance" or "DocumentReference"))
+        );
+        var condition = Assert.Single(records, r => r.ResourceType == "Condition");
+        Assert.Contains("Hypertension", condition.Resource);
+        var provenance = Assert.Single(
+            records,
+            r =>
+                r.ResourceType == "Provenance"
+                && r.Resource.Contains("Condition/" + condition.FhirId)
+        );
+        Assert.Contains("DocumentReference/", provenance.Resource);
+    }
+
+    [DbFact]
+    public async Task Cleveland_Clinic_Epic_resources_keep_their_mapping_and_provenance()
+    {
+        await AssertProviderMapping("Cleveland Clinic");
+    }
+
+    [DbFact]
+    public async Task Summa_Health_Epic_resources_keep_their_mapping_and_provenance()
+    {
+        await AssertProviderMapping("Summa Health");
+    }
+
     private static List<JsonElement> EpicResources(string tag) =>
         [
             J(
                 "{\"resourceType\":\"Condition\",\"id\":\"c-"
                     + tag
-                    + "\",\"category\":[{\"coding\":[{\"code\":\"problem-list-item\"}]}],\"clinicalStatus\":{\"coding\":[{\"code\":\"active\"}]},\"code\":{\"text\":\"Hypertension\"},\"onsetDateTime\":\"2022-01-05\"}"
+                    + "\",\"subject\":{\"reference\":\"Patient/p-"
+                    + tag
+                    + "\"},\"category\":[{\"coding\":[{\"code\":\"problem-list-item\"}]}],\"clinicalStatus\":{\"coding\":[{\"code\":\"active\"}]},\"code\":{\"text\":\"Hypertension\"},\"onsetDateTime\":\"2022-01-05\"}"
             ),
             J(
                 "{\"resourceType\":\"AllergyIntolerance\",\"id\":\"a-"
                     + tag
-                    + "\",\"clinicalStatus\":{\"coding\":[{\"code\":\"active\"}]},\"code\":{\"text\":\"Penicillin\"},\"recordedDate\":\"2020-03-01\"}"
+                    + "\",\"patient\":{\"reference\":\"Patient/p-"
+                    + tag
+                    + "\"},\"clinicalStatus\":{\"coding\":[{\"code\":\"active\"}]},\"code\":{\"text\":\"Penicillin\"},\"recordedDate\":\"2020-03-01\"}"
             ),
             J(
                 "{\"resourceType\":\"MedicationRequest\",\"id\":\"m-"
                     + tag
-                    + "\",\"status\":\"active\",\"intent\":\"order\",\"medicationCodeableConcept\":{\"text\":\"Amlodipine 5 MG\"},\"authoredOn\":\"2024-01-01\"}"
+                    + "\",\"subject\":{\"reference\":\"Patient/p-"
+                    + tag
+                    + "\"},\"status\":\"active\",\"intent\":\"order\",\"medicationCodeableConcept\":{\"text\":\"Amlodipine 5 MG\"},\"authoredOn\":\"2024-01-01\"}"
             ),
             J(
                 "{\"resourceType\":\"Observation\",\"id\":\"o-"
                     + tag
-                    + "\",\"status\":\"final\",\"code\":{\"text\":\"Glucose\"},\"effectiveDateTime\":\"2024-03-15T10:30:00Z\",\"valueQuantity\":{\"value\":95,\"unit\":\"mg/dL\"}}"
+                    + "\",\"subject\":{\"reference\":\"Patient/p-"
+                    + tag
+                    + "\"},\"status\":\"final\",\"code\":{\"text\":\"Glucose\"},\"effectiveDateTime\":\"2024-03-15T10:30:00Z\",\"valueQuantity\":{\"value\":95,\"unit\":\"mg/dL\"}}"
             ),
         ];
+
+    [Theory]
+    [InlineData("Cleveland Clinic")]
+    [InlineData("Summa Health")]
+    public void Epic_system_bundle_mapping_is_valid_R4(string healthSystem)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var bundle = Assert.IsType<Bundle>(FhirR4.Parse(EpicSync.ToBundle(EpicResources(tag))));
+
+        Assert.Equal(4, bundle.Entry.Count);
+        foreach (var entry in bundle.Entry)
+        {
+            var outcome = FhirR4.Validate(Assert.IsAssignableFrom<Resource>(entry.Resource));
+            Assert.True(
+                outcome.Success,
+                $"{healthSystem} {entry.Resource?.TypeName}: {string.Join("; ", outcome.Issue.Select(i => i.Details?.Text ?? i.Diagnostics))}"
+            );
+        }
+    }
 
     private async Task<ImportResult> ImportBundle(
         Guid subject,

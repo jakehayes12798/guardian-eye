@@ -6,6 +6,7 @@ using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Import;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
+using Hl7.Fhir.Serialization;
 using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Lens.Health.Services;
@@ -254,9 +255,32 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             unsupported = 0;
         var seen = new HashSet<string>();
 
-        async Task Upsert(JsonElement resource, string type, bool sensitiveHint = false)
+        async Task Upsert(
+            JsonElement resource,
+            string type,
+            bool sensitiveHint = false,
+            bool attachSelectedSubject = false
+        )
         {
             var raw = resource.GetRawText();
+            var modeled = FhirR4.Parse(raw);
+            if (modeled.TypeName != type)
+            {
+                unsupported++;
+                return;
+            }
+            if (attachSelectedSubject)
+            {
+                FhirR4.AssignSubjectIfMissing(modeled, subjectId.ToString("N"));
+                raw = FhirJsonSerializer.Default.SerializeToString(modeled);
+                using var canonical = JsonDocument.Parse(raw);
+                resource = canonical.RootElement.Clone();
+            }
+            var validation = FhirR4.Validate(modeled);
+            if (!validation.Success)
+                warnings.Add(
+                    $"FHIR R4 validation reported {validation.Errors} errors and {validation.Warnings} warnings for a {type} resource. The imported record was retained."
+                );
             var hash = Convert
                 .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))
                 .ToLowerInvariant();
@@ -390,14 +414,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                                     unsupported++;
                                     continue;
                                 }
-                                // Firely checks that the payload maps to an R4 resource. Keep
-                                // the original JSON for provenance and indexed field extraction.
-                                var modeled = FhirR4.Parse(res.GetRawText());
-                                if (modeled.TypeName != type)
-                                {
-                                    unsupported++;
-                                    continue;
-                                }
+                                // Upsert deserializes and validates with Firely before storage.
                                 await Upsert(res, type);
                             }
                         }
@@ -430,7 +447,12 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                         foreach (var r in converted.Resources)
                         {
                             using var parsed = JsonDocument.Parse(r.Json);
-                            await Upsert(parsed.RootElement.Clone(), r.Type, r.Sensitive);
+                            await Upsert(
+                                parsed.RootElement.Clone(),
+                                r.Type,
+                                r.Sensitive,
+                                attachSelectedSubject: true
+                            );
                         }
                         unsupported += converted.SkippedEntries;
                         if (converted.SkippedEntries > 0)
@@ -461,6 +483,11 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 
             async Task UpsertDocRef(JsonElement el)
             {
+                var validation = FhirR4.Validate(FhirR4.Parse(el.GetRawText()));
+                if (!validation.Success)
+                    warnings.Add(
+                        $"FHIR R4 validation reported {validation.Errors} errors and {validation.Warnings} warnings for a DocumentReference resource. The imported record was retained."
+                    );
                 var hash = Convert
                     .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(doc.Sha256 + ":docref")))
                     .ToLowerInvariant();
