@@ -20,7 +20,15 @@
   Republish only the gateway. Partial runs do not apply migrations.
 #>
 [CmdletBinding()]
-param([switch]$SkipGateway, [switch]$SkipLenses)
+param(
+    [switch]$SkipGateway, [switch]$SkipLenses,
+    [string]$GatewayInstallDir = 'C:\Dev\guardianeye\gateway',
+    [string]$ConfigDir = 'C:\ProgramData\GuardianEye',
+    [string]$LogDir = 'C:\Dev\logs',
+    [string]$DocumentRoot = 'C:\Dev\guardianeye-documents',
+    [string]$PetsLensDir = 'C:\Dev\guardianeye\pets-lens',
+    [string]$HealthLensDir = 'C:\Dev\guardianeye\health-lens'
+)
 
 $ErrorActionPreference = 'Stop'
 if ($SkipGateway -and $SkipLenses) { throw 'Choose at least one component to republish.' }
@@ -39,7 +47,7 @@ $gatewayInstaller = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
 
 if ($fullRelease) {
     Write-Step 'Checking gateway prerequisites'
-    & $gatewayInstaller -DryRun
+    & $gatewayInstaller -DryRun -InstallDir $GatewayInstallDir -ConfigDir $ConfigDir -LogDir $LogDir -DocumentRoot $DocumentRoot
     if ($LASTEXITCODE -ne 0) { throw 'Gateway prerequisite check failed. Nothing was stopped.' }
     $psql = Get-Command psql -ErrorAction SilentlyContinue
     if (-not $psql) { $psql = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
@@ -95,8 +103,12 @@ if ($fullRelease) {
 
     Write-Step 'Applying core, pets, health and finance migrations'
     $previousSecretId = $env:GuardianEye__Database__ConnectionStringSecretId
+    $previousLogPath = $env:GuardianEye__Logging__FilePath
+    $previousDocumentRoot = $env:GuardianEye__Documents__Root
     try {
         $env:GuardianEye__Database__ConnectionStringSecretId = $databaseSecretId
+        $env:GuardianEye__Logging__FilePath = Join-Path $LogDir 'guardianeye-gateway.log'
+        $env:GuardianEye__Documents__Root = $DocumentRoot
         & dotnet run --project $gatewayProject -c Release --no-build -- --migrate
         if ($LASTEXITCODE -ne 0) {
             throw 'Migration failed. Nothing was published or restarted. Inspect the database before restarting the gateway; some schemas may already have migrated.'
@@ -104,6 +116,10 @@ if ($fullRelease) {
     } finally {
         if ($previousSecretId) { $env:GuardianEye__Database__ConnectionStringSecretId = $previousSecretId }
         else { Remove-Item Env:GuardianEye__Database__ConnectionStringSecretId -ErrorAction SilentlyContinue }
+        if ($previousLogPath) { $env:GuardianEye__Logging__FilePath = $previousLogPath }
+        else { Remove-Item Env:GuardianEye__Logging__FilePath -ErrorAction SilentlyContinue }
+        if ($previousDocumentRoot) { $env:GuardianEye__Documents__Root = $previousDocumentRoot }
+        else { Remove-Item Env:GuardianEye__Documents__Root -ErrorAction SilentlyContinue }
     }
 } elseif (-not $SkipLenses) {
     Start-Sleep -Seconds 2
@@ -111,21 +127,26 @@ if ($fullRelease) {
 
 if (-not $SkipLenses) {
     Write-Step 'Publishing the Pets Lens'
-    & (Join-Path $PSScriptRoot 'publish-pets-lens.ps1')
+    & (Join-Path $PSScriptRoot 'publish-pets-lens.ps1') -Output $PetsLensDir
     Write-Step 'Publishing the Health Lens'
-    & (Join-Path $PSScriptRoot 'publish-health-lens.ps1')
+    & (Join-Path $PSScriptRoot 'publish-health-lens.ps1') -Output $HealthLensDir
 }
 
 if (-not $SkipGateway) {
     Write-Step 'Publishing and restarting the gateway'
-    & $gatewayInstaller -PostgresAdminPassword $adminPassword
+    & $gatewayInstaller -PostgresAdminPassword $adminPassword -InstallDir $GatewayInstallDir -ConfigDir $ConfigDir -LogDir $LogDir -DocumentRoot $DocumentRoot
     if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 
 Write-Step 'Published builds'
 foreach ($build in @(@('Pets Lens', 'pets-lens', 'GuardianEye.Lens.Pets.dll', $SkipLenses), @('Health Lens', 'health-lens', 'GuardianEye.Lens.Health.dll', $SkipLenses), @('Gateway', 'gateway', 'GuardianEye.Gateway.dll', $SkipGateway))) {
     if ($build[3]) { continue }
-    $dll = "C:\Dev\guardianeye\$($build[1])\$($build[2])"
+    $componentDir = switch ($build[1]) {
+        'pets-lens' { $PetsLensDir }
+        'health-lens' { $HealthLensDir }
+        'gateway' { $GatewayInstallDir }
+    }
+    $dll = Join-Path $componentDir $build[2]
     if (Test-Path $dll) { Write-Host ("  {0}: {1}" -f $build[0], (Get-Item $dll).VersionInfo.ProductVersion) }
     else { Write-Warning "$($build[0]): $dll not found." }
 }

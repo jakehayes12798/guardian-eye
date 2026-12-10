@@ -30,6 +30,25 @@ The installer and Lens publish scripts remove inherited folder grants from publi
 
 ## 2. The scripts
 
+### Host folder options
+
+The gateway installer accepts `-InstallDir`, `-ConfigDir`, `-LogDir`, and
+`-DocumentRoot`. Defaults remain `C:\Dev\guardianeye\gateway`,
+`C:\ProgramData\GuardianEye`, `C:\Dev\logs`, and
+`C:\Dev\guardianeye-documents`. For example:
+
+```powershell
+.\scripts\install-gateway-service.ps1 -InstallDir 'D:\GuardianEye\gateway' -ConfigDir 'D:\GuardianEye\service-settings' -LogDir 'D:\GuardianEye\logs' -DocumentRoot 'D:\GuardianEye\documents'
+```
+
+`republish-all.ps1` accepts the same gateway folders plus `-PetsLensDir` and
+`-HealthLensDir`; defaults are the current `C:\Dev\guardianeye\pets-lens` and
+`C:\Dev\guardianeye\health-lens`. A full release sends the selected log and
+document folders to the migration process and installer. `backup-guardianeye.ps1`
+accepts `-LocalDir`, `-DocumentRoot`, `-LogDir`, and `-PgBin`. When registering a
+backup task, it saves the selected folder and PostgreSQL options in the task.
+Individual Lens publish scripts already accept `-Output`.
+
 All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run from the repo folder.
 
 | Script | When to use it | Needs |
