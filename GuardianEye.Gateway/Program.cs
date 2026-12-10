@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -184,15 +184,16 @@ string CallerPartition(HttpContext context)
     return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }
 
-string? RateLimitRoute(HttpContext context) => context.Request.Path.Value?.ToLowerInvariant() switch
-{
-    "/epic/callback" => "epic-callback",
-    "/plaid/link" => "plaid-link",
-    "/plaid/callback" => "plaid-callback",
-    "/plaid/webhook" => "plaid-webhook",
-    "/mcp" => "mcp",
-    _ => null,
-};
+string? RateLimitRoute(HttpContext context) =>
+    context.Request.Path.Value?.ToLowerInvariant() switch
+    {
+        "/epic/callback" => "epic-callback",
+        "/plaid/link" => "plaid-link",
+        "/plaid/callback" => "plaid-callback",
+        "/plaid/webhook" => "plaid-webhook",
+        "/mcp" => "mcp",
+        _ => null,
+    };
 
 builder.Services.AddRateLimiter(o =>
 {
