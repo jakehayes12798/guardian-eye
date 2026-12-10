@@ -128,7 +128,7 @@ Only the authenticated MCP HTTPS endpoint should be remotely reachable. PostgreS
 Bitwarden access, document storage, admin interfaces, and individual Lens ports stay
 private. The PC must remain awake and connected for remote queries to work. Encrypted
 off-host backups and tested restoration are required before importing irreplaceable
-records.
+records. The [security audit](docs/security-audit.md) summarizes what has been reviewed and how it is protected.
 
 A cloud-hosted AI receives the information returned by its MCP tools. Keeping the
 database at home does not mean data sent to an AI service remains exclusively local;
