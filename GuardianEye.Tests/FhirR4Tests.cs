@@ -18,13 +18,22 @@ public class FhirR4Tests
     }
 
     [Theory]
-    [InlineData("""{"resourceType":"Condition","id":"c-1","code":{"text":"Synthetic condition"},"onsetDateTime":"2025"}""")]
-    [InlineData("""{"resourceType":"AllergyIntolerance","id":"a-1","clinicalStatus":{"coding":[{"code":"active"}]},"code":{"text":"Synthetic allergy"}}""")]
-    [InlineData("""{"resourceType":"MedicationRequest","id":"m-1","status":"active","intent":"order","medicationCodeableConcept":{"text":"Synthetic tablet"}}""")]
+    [InlineData(
+        """{"resourceType":"Condition","id":"c-1","code":{"text":"Synthetic condition"},"onsetDateTime":"2025"}"""
+    )]
+    [InlineData(
+        """{"resourceType":"AllergyIntolerance","id":"a-1","clinicalStatus":{"coding":[{"code":"active"}]},"code":{"text":"Synthetic allergy"}}"""
+    )]
+    [InlineData(
+        """{"resourceType":"MedicationRequest","id":"m-1","status":"active","intent":"order","medicationCodeableConcept":{"text":"Synthetic tablet"}}"""
+    )]
     public void Existing_import_shapes_parse_without_losing_their_R4_type(string json)
     {
         var resource = FhirR4.Parse(json);
-        Assert.Equal(JsonDocument.Parse(json).RootElement.GetProperty("resourceType").GetString(), resource.TypeName);
+        Assert.Equal(
+            JsonDocument.Parse(json).RootElement.GetProperty("resourceType").GetString(),
+            resource.TypeName
+        );
     }
 
     [Fact]
@@ -45,6 +54,9 @@ public class FhirR4Tests
             Assert.Single(provenance.Entity).What.Reference
         );
         Assert.DoesNotContain("Synthetic measure", json);
-        Assert.Equal("Provenance", JsonDocument.Parse(json).RootElement.GetProperty("resourceType").GetString());
+        Assert.Equal(
+            "Provenance",
+            JsonDocument.Parse(json).RootElement.GetProperty("resourceType").GetString()
+        );
     }
 }
