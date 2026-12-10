@@ -9,14 +9,17 @@ namespace GuardianEye.Core.Logging;
 public static class SerilogSetup
 {
     /// <summary>
-    /// True for ASP.NET's "Request starting" and "Request finished" lines for the Epic sign-in return. Hosting writes the
-    /// whole query string into them, which on <c>/epic/callback</c> holds Epic's one-time authorization code and the
-    /// sign-in state. Those lines are dropped from every sink; the sign-in's own outcome is logged by the handler.
+    /// True for ASP.NET request lines whose query string carries a one-use credential. Epic returns its authorization
+    /// code and state to <c>/epic/callback</c>; the Plaid link page carries a one-use state in <c>/plaid/link</c>.
+    /// Drop those lines from every sink; the handlers log safe outcome details separately.
     /// </summary>
     public static bool CarriesSignInSecrets(LogEvent logEvent) =>
         logEvent.Properties.TryGetValue("Path", out var path)
         && path is ScalarValue { Value: string p }
-        && p.StartsWith("/epic/callback", StringComparison.OrdinalIgnoreCase)
+        && (
+            p.StartsWith("/epic/callback", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("/plaid/", StringComparison.OrdinalIgnoreCase)
+        )
         && logEvent.Properties.TryGetValue("QueryString", out var query)
         && query is ScalarValue { Value: string { Length: > 0 } };
 
