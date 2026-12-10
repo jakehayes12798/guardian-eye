@@ -82,7 +82,9 @@ public class CcdaTests(DbFixture fx)
     public void Ccda_quantity_without_a_unit_does_not_invent_ucum_values()
     {
         var result = CcdaConverter.Convert(
-            Encoding.UTF8.GetBytes(Doc("no-unit", Section("30954-2", Lab("no-unit-lab", "95", unit: null))))
+            Encoding.UTF8.GetBytes(
+                Doc("no-unit", Section("30954-2", Lab("no-unit-lab", "95", unit: null)))
+            )
         );
 
         var observation = JsonDocument
