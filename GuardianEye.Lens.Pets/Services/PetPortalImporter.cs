@@ -130,7 +130,7 @@ public static class PetPortalImporter
         {
             if (
                 existingVisits.Any(x =>
-                    Same(x.Date, item.Date)
+                    x.Date == item.Date
                     && Same(x.Clinic, item.Clinic)
                     && Same(x.Reason, item.Reason)
                     && Same(x.Summary, item.Summary)
@@ -317,7 +317,7 @@ public static class PetPortalImporter
             ?? throw new ArgumentException(
                 $"vaccinations[{index}].vaccine is required; enter the vaccine name shown in the portal."
             );
-        var nextDue = string.IsNullOrWhiteSpace(value.NextDueOn)
+        DateOnly? nextDue = string.IsNullOrWhiteSpace(value.NextDueOn)
             ? null
             : ParseDate(value.NextDueOn, $"vaccinations[{index}].nextDueOn");
         var manufacturer = Text(value.Manufacturer, 200, $"vaccinations[{index}].manufacturer");
