@@ -43,6 +43,12 @@ public sealed record EpicFetch(
 /// </summary>
 public static class EpicSync
 {
+    public sealed record SmartConfiguration(
+        string AuthorizationEndpoint,
+        string TokenEndpoint,
+        IReadOnlySet<string>? ScopesSupported
+    );
+
     public static readonly string[] Scopes =
     [
         "openid",
@@ -132,11 +138,23 @@ public static class EpicSync
         );
     }
 
-    /// <summary>Reads the authorization and token endpoints from the server, refusing any that sit on another host.</summary>
+    /// <summary>Reads SMART endpoints. Cross-host endpoints require an explicitly trusted host configured for that system.</summary>
     public static async Task<(string Authorize, string Token)> DiscoverAsync(
         HttpClient http,
         string fhirBase,
-        CancellationToken ct
+        CancellationToken ct,
+        string? trustedAuthorizationHost = null
+    )
+    {
+        var config = await DiscoverDetailsAsync(http, fhirBase, ct, trustedAuthorizationHost);
+        return (config.AuthorizationEndpoint, config.TokenEndpoint);
+    }
+
+    public static async Task<SmartConfiguration> DiscoverDetailsAsync(
+        HttpClient http,
+        string fhirBase,
+        CancellationToken ct,
+        string? trustedAuthorizationHost = null
     )
     {
         fhirBase = fhirBase.TrimEnd('/');
@@ -148,11 +166,67 @@ public static class EpicSync
         );
         var authorize = Required(cfg, "authorization_endpoint");
         var tokenUrl = Required(cfg, "token_endpoint");
-        if (new Uri(authorize).Host != origin.Host || new Uri(tokenUrl).Host != origin.Host)
+        var trustedHost = NormalizeTrustedHost(trustedAuthorizationHost);
+        var authorizeUri = ValidateSmartEndpoint(authorize, origin.Host, trustedHost);
+        var tokenUri = ValidateSmartEndpoint(tokenUrl, origin.Host, trustedHost);
+        if (
+            (
+                !string.Equals(authorizeUri.Host, origin.Host, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(tokenUri.Host, origin.Host, StringComparison.OrdinalIgnoreCase)
+            )
+            && (trustedHost is null
+                || !string.Equals(authorizeUri.Host, trustedHost, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(tokenUri.Host, trustedHost, StringComparison.OrdinalIgnoreCase))
+        )
             throw new InvalidOperationException(
-                "The sign-in endpoints are on a different host than the FHIR endpoint; refusing to continue."
+                "The authorization and token endpoints must use the FHIR host or the same explicitly trusted authorization host."
             );
-        return (authorize, tokenUrl);
+        IReadOnlySet<string>? scopes = null;
+        if (
+            cfg.RootElement.TryGetProperty("scopes_supported", out var scopeArray)
+            && scopeArray.ValueKind == JsonValueKind.Array
+        )
+            scopes = scopeArray
+                .EnumerateArray()
+                .Where(x => x.ValueKind == JsonValueKind.String)
+                .Select(x => x.GetString()!)
+                .ToHashSet(StringComparer.Ordinal);
+        return new SmartConfiguration(authorize, tokenUrl, scopes);
+    }
+
+    private static string? NormalizeTrustedHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+            return null;
+        if (
+            host.Contains('/')
+            || host.Contains(':')
+            || host.Contains('@')
+            || host.Contains('*')
+            || Uri.CheckHostName(host.Trim()) == UriHostNameType.Unknown
+        )
+            throw new ArgumentException(
+                "TrustedAuthorizationHost must be a hostname only (without a scheme, port, path, or wildcard)."
+            );
+        return host.Trim().TrimEnd('.').ToLowerInvariant();
+    }
+
+    private static Uri ValidateSmartEndpoint(string endpoint, string fhirHost, string? trustedHost)
+    {
+        if (
+            !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !uri.IsDefaultPort
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || (
+                !string.Equals(uri.Host, fhirHost, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(uri.Host, trustedHost, StringComparison.OrdinalIgnoreCase)
+            )
+        )
+            throw new InvalidOperationException(
+                "The discovered SMART endpoint is not an HTTPS URL on the FHIR host or its explicitly trusted authorization host."
+            );
+        return uri;
     }
 
     /// <summary>Signs in on the health system's own page and exchanges the code for tokens. <paramref name="offlineAccess"/> asks for a refresh token.</summary>
@@ -245,7 +319,8 @@ public static class EpicSync
         string redirectUri,
         string state,
         string verifier,
-        bool offlineAccess
+        bool offlineAccess,
+        IReadOnlySet<string>? supportedScopes = null
     ) =>
         authorizeEndpoint
         + "?"
@@ -256,16 +331,35 @@ public static class EpicSync
                 ["response_type"] = "code",
                 ["client_id"] = clientId,
                 ["redirect_uri"] = redirectUri,
-                ["scope"] = string.Join(
-                    ' ',
-                    offlineAccess ? Scopes.Append("offline_access") : Scopes
-                ),
+                ["scope"] = string.Join(' ', RequestedScopes(supportedScopes, offlineAccess)),
                 ["state"] = state,
                 ["aud"] = fhirBase.TrimEnd('/'),
                 ["code_challenge"] = Pkce.Challenge(verifier),
                 ["code_challenge_method"] = "S256",
             }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value))
         );
+
+    public static IReadOnlyList<string> RequestedScopes(
+        IReadOnlySet<string>? supportedScopes,
+        bool offlineAccess
+    )
+    {
+        var requested = supportedScopes is null
+            ? Scopes.ToList()
+            : Scopes.Where(supportedScopes.Contains).ToList();
+        if (supportedScopes is null || supportedScopes.Contains("offline_access"))
+        {
+            if (offlineAccess)
+                requested.Add("offline_access");
+        }
+        else if (offlineAccess)
+            throw new InvalidOperationException(
+                "The SMART server does not advertise offline_access, which is required for scheduled refresh."
+            );
+        if (requested.Count == 0)
+            throw new InvalidOperationException("The SMART server advertises none of the record scopes this app can use.");
+        return requested;
+    }
 
     /// <summary>Exchanges the authorization code from a sign-in for tokens, proving it with the PKCE verifier (and the client secret, for a confidential client).</summary>
     public static async Task<EpicTokens> ExchangeCodeAsync(
@@ -333,7 +427,7 @@ public static class EpicSync
         var detail = OAuthError(body);
         if (detail.Contains("invalid_grant", StringComparison.Ordinal))
             throw new EpicReconnectRequiredException(
-                $"Epic no longer accepts the saved sign-in{detail}."
+                $"The health system no longer accepts the saved sign-in{detail}."
             );
         throw new InvalidOperationException(
             $"Token refresh failed: HTTP {(int)res.StatusCode}{detail}."
@@ -365,7 +459,8 @@ public static class EpicSync
         string fhirBase,
         string access,
         string patient,
-        CancellationToken ct
+        CancellationToken ct,
+        IReadOnlySet<string>? supportedScopes = null
     )
     {
         fhirBase = fhirBase.TrimEnd('/');
@@ -377,7 +472,14 @@ public static class EpicSync
         var resources = new List<JsonElement>();
         var notes = new List<string>();
         var failedSearches = 0;
-        foreach (var search in Searches)
+        var searches = supportedScopes is null
+            ? Searches
+            : Searches.Where(search =>
+            {
+                var resource = search[..search.IndexOf('?')];
+                return supportedScopes.Contains($"patient/{resource}.read");
+            }).ToArray();
+        foreach (var search in searches)
         {
             var next = $"{fhirBase}/{search.Replace("{p}", Uri.EscapeDataString(patient))}";
             for (var page2 = 0; next is not null && page2 < 20; page2++)
@@ -429,13 +531,14 @@ public static class EpicSync
             access,
             unique,
             notes,
-            ct
+            ct,
+            supportedScopes: supportedScopes
         );
         return new EpicFetch(
             WithCurrentLists(unique, notes, DateTimeOffset.UtcNow),
             notes,
             documents,
-            Searches.Length,
+            searches.Length,
             failedSearches
         );
     }
@@ -811,9 +914,12 @@ public static class EpicSync
         IReadOnlyList<JsonElement> resources,
         List<string> notes,
         CancellationToken ct,
-        TimeSpan? perDocumentTimeout = null
+        TimeSpan? perDocumentTimeout = null,
+        IReadOnlySet<string>? supportedScopes = null
     )
     {
+        if (supportedScopes is not null && !supportedScopes.Contains("patient/DocumentReference.read"))
+            return [];
         // Relative and root-relative links resolve against the endpoint the way a browser would.
         var baseUri = new Uri(fhirBase.TrimEnd('/') + "/");
         var candidates = new List<(DateTimeOffset Date, Uri Target)>();

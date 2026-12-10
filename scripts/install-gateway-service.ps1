@@ -143,15 +143,17 @@ foreach ($key in ($secrets.Keys | Sort-Object)) {
     if ((Test-Copied $key)) { Set-Nested $settings $key $secrets[$key] }
 }
 # The gateway reads Secrets Manager through the bws CLI, which needs the machine-account token. A service has no user profile, so the token goes into
-# the same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. Only when Epic is set up.
+# the same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. Only when portal sync is set up.
 $bwsToken = $env:BWS_ACCESS_TOKEN
-$epicOn = $secrets.ContainsKey('GuardianEye:Epic:ClientId') -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
+$hasEpicDefaultClient = $secrets.ContainsKey('GuardianEye:Epic:ClientId')
+$hasSystemClient = $secrets.Keys | Where-Object { $_ -match '^GuardianEye:Epic:Systems:\d+:ClientId$' } | Select-Object -First 1
+$epicOn = ($hasEpicDefaultClient -or $hasSystemClient) -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
 $plaidOn = $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
 if ($plaidOn -and $bwsToken) { Set-Nested $settings 'GuardianEye:Plaid:BwsAccessToken' $bwsToken }
 if ($plaidOn -and -not $bwsToken) { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Plaid keys: linking a bank from chat will fail until you set it and re-run with -SkipPublish.' }
 if ($epicOn) {
     if ($bwsToken) { Set-Nested $settings 'GuardianEye:Epic:BwsAccessToken' $bwsToken }
-    else { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Epic client secret: connecting from chat will fail until you set it and re-run with -SkipPublish.' }
+    else { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot save health-portal refresh tokens: connecting from chat will fail until you set it and re-run with -SkipPublish.' }
     if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { Write-Warning 'bws.exe is not on PATH. The service needs it on the machine PATH (not only your user PATH).' }
 }
 Set-Nested $settings 'GuardianEye:Database:ConnectionString' "Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=$newPassword"

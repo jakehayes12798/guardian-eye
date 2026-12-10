@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Lens.Health.Services;
 
-/// <summary>What one import of a fetched Epic record did.</summary>
+/// <summary>What one import of a fetched patient-portal record did.</summary>
 public sealed record EpicImportSummary(
     int Added,
     int Updated,
@@ -22,8 +22,8 @@ public sealed record EpicSyncResult(
 );
 
 /// <summary>
-/// Keeps a person's Epic record current without a sign-in: <see cref="ConnectAsync"/> signs in once and saves the refresh token,
-/// and <see cref="SyncAllAsync"/> later trades each saved token for a fresh access token and imports what changed. Epic rotates
+/// Keeps a person's patient-portal record current without a sign-in: <see cref="ConnectAsync"/> signs in once and saves the refresh token,
+/// and <see cref="SyncAllAsync"/> later trades each saved token for a fresh access token and imports what changed. The server may rotate
 /// the refresh token on every use, so the new one is saved before anything is fetched; losing it would force a new sign-in.
 /// </summary>
 public sealed class EpicConnector(
@@ -45,7 +45,7 @@ public sealed class EpicConnector(
     {
         var stamp = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
         var pending = Path.Combine(documentRoot, "Pending");
-        var name = $"epic-{stamp}.json";
+        var name = $"health-portal-{stamp}.json";
         await File.WriteAllTextAsync(
             Path.Combine(pending, name),
             EpicSync.ToBundle(fetched.Resources)
@@ -56,7 +56,7 @@ public sealed class EpicConnector(
             provider,
             "standard",
             name,
-            "Epic FHIR sync"
+            "Patient portal FHIR sync"
         );
         int added = result.Added,
             updated = result.Updated,
@@ -65,7 +65,7 @@ public sealed class EpicConnector(
         var documents = fetched.Documents ?? [];
         foreach (var d in documents)
         {
-            var docName = $"epic-doc-{d.Id}-{stamp}.xml";
+            var docName = $"health-portal-doc-{d.Id}-{stamp}.xml";
             await File.WriteAllBytesAsync(Path.Combine(pending, docName), d.Bytes);
             var dr = await importer.ImportAsync(
                 householdId,
@@ -73,7 +73,7 @@ public sealed class EpicConnector(
                 provider,
                 "standard",
                 docName,
-                "Epic FHIR sync (C-CDA document)"
+                "Patient portal FHIR sync (C-CDA document)"
             );
             added += dr.Added;
             updated += dr.Updated;
@@ -96,7 +96,9 @@ public sealed class EpicConnector(
         Provider provider,
         CancellationToken ct,
         string? redirectUri = null,
-        string? clientSecretId = null
+        string? clientSecretId = null,
+        bool publicClient = false,
+        string? trustedAuthorizationHost = null
     )
     {
         var tokens = await EpicSync.SignInAsync(
@@ -107,7 +109,7 @@ public sealed class EpicConnector(
             say,
             ct,
             offlineAccess: true,
-            clientSecret,
+            publicClient ? null : clientSecret,
             redirectUri
         );
         return await CompleteConnectionAsync(
@@ -118,7 +120,10 @@ public sealed class EpicConnector(
             subjectId,
             provider,
             ct,
-            clientSecretId
+            clientSecretId,
+            clientId,
+            publicClient,
+            trustedAuthorizationHost
         );
     }
 
@@ -131,7 +136,10 @@ public sealed class EpicConnector(
         Guid subjectId,
         Provider provider,
         CancellationToken ct,
-        string? clientSecretId = null
+        string? clientSecretId = null,
+        string? clientId = null,
+        bool publicClient = false,
+        string? trustedAuthorizationHost = null
     )
     {
         fhirBase = fhirBase.TrimEnd('/');
@@ -140,7 +148,7 @@ public sealed class EpicConnector(
         var refresh =
             tokens.Refresh
             ?? throw new InvalidOperationException(
-                "Epic issued no refresh token, so this record cannot be refreshed without signing in. The health system may not allow persistent access to personal apps."
+                "The health system issued no refresh token, so this record cannot be refreshed without signing in. It may not allow persistent access to personal apps."
             );
 
         Guid connectionId;
@@ -165,6 +173,9 @@ public sealed class EpicConnector(
                         PatientFhirId = patient,
                         RefreshTokenSecretId = secretId,
                         ClientSecretId = clientSecretId,
+                        ClientId = clientId,
+                        PublicClient = publicClient,
+                        TrustedAuthorizationHost = trustedAuthorizationHost,
                     }
                 );
                 connectionId = id;
@@ -177,6 +188,9 @@ public sealed class EpicConnector(
                 existing.Status = EpicConnection.Active;
                 existing.LastError = null;
                 existing.ClientSecretId = clientSecretId; // what this sign-in used; null means the configured default
+                existing.ClientId = clientId;
+                existing.PublicClient = publicClient;
+                existing.TrustedAuthorizationHost = trustedAuthorizationHost;
                 connectionId = existing.Id;
             }
             await db.SaveChangesAsync(ct);
@@ -192,10 +206,18 @@ public sealed class EpicConnector(
             await db.SaveChangesAsync(ct);
         }
 
-        var fetched = await EpicSync.FetchAsync(http, fhirBase, tokens.Access, patient, ct);
+        var smart = await EpicSync.DiscoverDetailsAsync(http, fhirBase, ct, trustedAuthorizationHost);
+        var fetched = await EpicSync.FetchAsync(
+            http,
+            fhirBase,
+            tokens.Access,
+            patient,
+            ct,
+            smart.ScopesSupported
+        );
         if (fetched.WhollyFailed)
         {
-            var why = "Nothing could be read from Epic: " + Summarize(fetched.Notes);
+            var why = "Nothing could be read from the connected health system: " + Summarize(fetched.Notes);
             await Record(why, synced: false);
             throw new InvalidOperationException(
                 why + " The connection is saved; run --epic-sync-all to try again."
@@ -208,13 +230,13 @@ public sealed class EpicConnector(
         );
         return summary with
         {
-            Warnings = [.. summary.Warnings, .. fetched.Notes.Select(n => "Epic: " + n)],
+            Warnings = [.. summary.Warnings, .. fetched.Notes.Select(n => "Health system: " + n)],
         };
     }
 
     /// <summary>
     /// Refreshes every connection that is still active. A failure on one never stops the others; each is recorded on its own row.
-    /// When <paramref name="secretFor"/> is given, each connection's secret is read through it (given the connection's own secret id, or null for the configured default), so nothing is read until a connection needs it; otherwise <paramref name="clientSecret"/> is used.
+    /// When <paramref name="secretFor"/> is given, each connection's secret is read through it (given the connection's own secret id, or null for the configured default), so nothing is read until a connection needs it; otherwise <paramref name="clientSecret"/> is used. Public PKCE clients never read or send a client secret.
     /// </summary>
     public async Task<IReadOnlyList<EpicSyncResult>> SyncAllAsync(
         HttpClient http,
@@ -288,15 +310,27 @@ public sealed class EpicConnector(
 
         try
         {
-            var (_, tokenUrl) = await EpicSync.DiscoverAsync(http, conn.FhirBase, ct);
-            var clientSecret = secretFor is null
-                ? defaultSecret
-                : await secretFor(conn.ClientSecretId is { Length: > 0 } own ? own : null, ct);
+            var smart = await EpicSync.DiscoverDetailsAsync(
+                http,
+                conn.FhirBase,
+                ct,
+                conn.TrustedAuthorizationHost
+            );
+            var clientSecret = conn.PublicClient
+                ? null
+                : secretFor is null
+                    ? defaultSecret
+                    : await secretFor(conn.ClientSecretId is { Length: > 0 } own ? own : null, ct);
+            var connectionClientId = conn.ClientId ?? clientId;
+            if (string.IsNullOrWhiteSpace(connectionClientId))
+                throw new InvalidOperationException(
+                    $"No OAuth client id is configured for {providerName}; set it on the connection's health system or configure the default GuardianEye:Epic:ClientId."
+                );
             var saved = await store.ReadAsync(conn.RefreshTokenSecretId, ct);
             var tokens = await EpicSync.RefreshAsync(
                 http,
-                tokenUrl,
-                clientId,
+                smart.TokenEndpoint,
+                connectionClientId,
                 clientSecret,
                 saved,
                 ct
@@ -309,7 +343,7 @@ public sealed class EpicConnector(
                 }
                 catch (Exception ex)
                 {
-                    // Epic has already retired the old token, so a token that cannot be saved means signing in again.
+                    // Some servers retire the old token when rotating it, so a token that cannot be saved means signing in again.
                     throw new EpicSync.EpicReconnectRequiredException(
                         $"The new sign-in could not be saved ({ex.Message}); connect again."
                     );
@@ -321,13 +355,14 @@ public sealed class EpicConnector(
                 conn.FhirBase,
                 tokens.Access,
                 tokens.Patient ?? conn.PatientFhirId,
-                ct
+                ct,
+                smart.ScopesSupported
             );
             // Failed searches are noted, not thrown. If nothing at all could be read, this was not a refresh (and importing would
             // only add empty current lists), so report it as a failure; if only some searches failed, import and keep the notes.
             if (fetched.WhollyFailed)
                 throw new InvalidOperationException(
-                    "Nothing could be read from Epic: " + Summarize(fetched.Notes)
+                    "Nothing could be read from the connected health system: " + Summarize(fetched.Notes)
                 );
             var summary = await ImportAsync(conn.HouseholdId, conn.SubjectId, provider, fetched);
             var partial =
