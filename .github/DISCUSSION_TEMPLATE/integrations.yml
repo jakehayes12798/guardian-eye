@@ -1,0 +1,56 @@
+title: "[Integration] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing [Integrations discussions](https://github.com/jakehayes12798/guardian-eye/discussions/categories/integrations) and [Issues](https://github.com/jakehayes12798/guardian-eye/issues) first. Try the service's alternate names, parent company, portal name, and product name. If you find a related request, add the names and details there instead of starting a duplicate thread.
+
+        Please do not include credentials, account details, or personal, health, or financial data. GuardianEye is a personal project; a discussion is exploratory and does not promise implementation.
+  - type: input
+    id: service
+    attributes:
+      label: Service or integration
+      description: Name the service, product, provider, or portal.
+      placeholder: Example: A provider portal or household service
+    validations:
+      required: true
+  - type: input
+    id: alternate_names
+    attributes:
+      label: Other names people may search for
+      description: Include alternate spellings, product names, portal names, or parent-company names.
+      placeholder: Names that might describe the same service
+    validations:
+      required: false
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like GuardianEye to do?
+      description: Describe the question you want to answer or the task you want to complete.
+      placeholder: The outcome you want
+    validations:
+      required: true
+  - type: textarea
+    id: data_actions
+    attributes:
+      label: What data or actions are involved?
+      description: Name the data you would want to read or the actions you would want to take. Do not include real records or account details.
+      placeholder: Data types or actions, using general terms
+    validations:
+      required: true
+  - type: textarea
+    id: access_options
+    attributes:
+      label: Known access options
+      description: Share links to official API documentation or describe an export you know is available. It is fine if you have not checked yet.
+      placeholder: Official API docs, export format, or Not sure yet
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Known limits or account requirements
+      description: Note requirements such as account type, region, read-only access, or app approval. Keep this general and do not include personal data.
+      placeholder: Any known constraints, or None known
+    validations:
+      required: false
