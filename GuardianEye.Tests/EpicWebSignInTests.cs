@@ -223,6 +223,8 @@ public class EpicWebSignInTests(DbFixture fx)
     private Setup Make(
         Func<Dictionary<string, string>, HttpResponseMessage>? token = null,
         string? systemSecretId = "system-secret-id",
+        string? systemClientId = null,
+        bool publicClient = false,
         bool configured = true,
         EpicSyncGate? gate = null
     )
@@ -234,7 +236,16 @@ public class EpicWebSignInTests(DbFixture fx)
             RedirectUri = Redirect,
             TokenProjectId = "proj",
             Systems = configured
-                ? [new EpicSystem { FhirBase = Base, ClientSecretId = systemSecretId }]
+                ?
+                [
+                    new EpicSystem
+                    {
+                        FhirBase = Base,
+                        ClientSecretId = systemSecretId,
+                        ClientId = systemClientId,
+                        PublicClient = publicClient,
+                    },
+                ]
                 : [],
         };
         var tokens = new MemoryStore();
@@ -489,12 +500,19 @@ public class EpicWebSignInTests(DbFixture fx)
         string Challenge
     )> Started(
         Func<Dictionary<string, string>, HttpResponseMessage>? token = null,
-        string? systemSecretId = "system-secret-id"
+        string? systemSecretId = "system-secret-id",
+        string? systemClientId = null,
+        bool publicClient = false
     )
     {
         var (me, login, _) = fx.NewPerson();
         var provider = await NewProvider();
-        var s = Make(token, systemSecretId);
+        var s = Make(
+            token,
+            systemSecretId,
+            publicClient: publicClient,
+            systemClientId: systemClientId
+        );
         using var _ = DbFixture.As(login);
         var started = await s.Web.StartAsync("me", provider.Name, Base);
         var q = Query(started.Url);
@@ -531,6 +549,32 @@ public class EpicWebSignInTests(DbFixture fx)
                 r.SubjectId == person && r.ResourceType == "MedicationRequest"
             )
         );
+    }
+
+    /// <summary>Public-client sign-in sends no secret and stores the per-system client identity.</summary>
+    [DbFact]
+    public async Task A_public_client_sends_no_secret_and_persists_its_client_id_and_public_flag()
+    {
+        var (s, person, provider, state, _) = await Started(
+            systemSecretId: "must-not-be-read",
+            systemClientId: "synthetic-public-client-id",
+            publicClient: true
+        );
+
+        var result = await s.Web.CompleteAsync(state, "synthetic-code", null);
+
+        Assert.Equal(EpicCallbackKind.Connected, result.Kind);
+        var sent = Assert.Single(s.Server.TokenRequests);
+        Assert.Equal("synthetic-public-client-id", sent["client_id"]);
+        Assert.DoesNotContain("client_secret", sent.Keys);
+        Assert.Empty(s.SecretReads);
+        await using var db = fx.Health();
+        var conn = await db
+            .EpicConnections.AsNoTracking()
+            .SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id);
+        Assert.Null(conn.ClientSecretId);
+        Assert.Equal("synthetic-public-client-id", conn.ClientId);
+        Assert.True(conn.PublicClient);
     }
 
     [DbFact]

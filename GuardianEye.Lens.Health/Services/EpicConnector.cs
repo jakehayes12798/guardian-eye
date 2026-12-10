@@ -84,6 +84,9 @@ public sealed class EpicConnector(
     }
 
     /// <summary>Signs the person in once, saves the refresh token, records the connection and imports their record.</summary>
+    /// <param name="clientId">OAuth client id to store for this connection and reuse on refresh.</param>
+    /// <param name="publicClient">Whether this system uses a public PKCE client that must not send a secret.</param>
+    /// <param name="trustedAuthorizationHost">Optional separate HTTPS authorization host explicitly trusted for this FHIR system.</param>
     public async Task<EpicImportSummary> ConnectAsync(
         HttpClient http,
         string fhirBase,
@@ -128,6 +131,9 @@ public sealed class EpicConnector(
     }
 
     /// <summary>Everything after the sign-in: save the token and connection first (so a failed fetch never loses a sign-in), then fetch and import.</summary>
+    /// <param name="clientId">OAuth client id used for this connection and subsequent refreshes.</param>
+    /// <param name="publicClient">Whether this connection uses public PKCE and has no client secret.</param>
+    /// <param name="trustedAuthorizationHost">Optional separate HTTPS authorization host explicitly trusted for this FHIR system.</param>
     public async Task<EpicImportSummary> CompleteConnectionAsync(
         HttpClient http,
         string fhirBase,

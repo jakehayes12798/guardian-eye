@@ -98,7 +98,9 @@ public class EpicConnectorTests(DbFixture fx)
     private async Task<(EpicConnection Conn, Guid Person)> Connection(
         MemoryStore store,
         string refresh,
-        string? clientSecretId = null
+        string? clientSecretId = null,
+        string? clientId = null,
+        bool publicClient = false
     )
     {
         var person = fx.NewPerson();
@@ -120,6 +122,8 @@ public class EpicConnectorTests(DbFixture fx)
             PatientFhirId = "pat1",
             RefreshTokenSecretId = secret,
             ClientSecretId = clientSecretId,
+            ClientId = clientId,
+            PublicClient = publicClient,
         };
         db.EpicConnections.Add(conn);
         await db.SaveChangesAsync();
@@ -175,6 +179,47 @@ public class EpicConnectorTests(DbFixture fx)
                 x.SubjectId == person && x.ResourceType == "MedicationRequest"
             )
         );
+    }
+
+    /// <summary>Refresh reuses the stored public client id without reading or sending a secret.</summary>
+    [DbFact]
+    public async Task A_public_connection_refresh_reuses_its_saved_client_id_without_reading_or_sending_a_secret()
+    {
+        await Reset();
+        var store = new MemoryStore();
+        var (conn, _) = await Connection(
+            store,
+            "synthetic-refresh-token",
+            clientId: "synthetic-saved-client-id",
+            publicClient: true
+        );
+        var epic = new Epic(_ => Granted("synthetic-access-token", "synthetic-next-refresh"));
+        var secretReads = 0;
+
+        var result = Assert.Single(
+            await Connector(store)
+                .SyncAllAsync(
+                    new HttpClient(epic),
+                    "synthetic-default-client-id",
+                    "synthetic-default-secret",
+                    default,
+                    (_, _) =>
+                    {
+                        secretReads++;
+                        return Task.FromResult<string?>("must-not-be-used");
+                    }
+                )
+        );
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Equal("synthetic-next-refresh", store.Values[conn.RefreshTokenSecretId]);
+        var sent = Assert.Single(epic.TokenRequests);
+        Assert.Equal("synthetic-saved-client-id", sent["client_id"]);
+        Assert.DoesNotContain("client_secret", sent.Keys);
+        Assert.Equal(0, secretReads);
+        var saved = await Reload(conn.Id);
+        Assert.Equal("synthetic-saved-client-id", saved.ClientId);
+        Assert.True(saved.PublicClient);
     }
 
     [DbFact]

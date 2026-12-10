@@ -43,6 +43,10 @@ public sealed record EpicFetch(
 /// </summary>
 public static class EpicSync
 {
+    /// <summary>SMART authorization metadata discovered for a FHIR system.</summary>
+    /// <param name="AuthorizationEndpoint">The validated OAuth authorization endpoint.</param>
+    /// <param name="TokenEndpoint">The validated OAuth token endpoint.</param>
+    /// <param name="ScopesSupported">Advertised scopes when the server describes patient resource scopes; otherwise <see langword="null"/> to preserve legacy Epic behavior.</param>
     public sealed record SmartConfiguration(
         string AuthorizationEndpoint,
         string TokenEndpoint,
@@ -150,6 +154,14 @@ public static class EpicSync
         return (config.AuthorizationEndpoint, config.TokenEndpoint);
     }
 
+    /// <summary>Discovers and validates SMART endpoints and usable scope metadata for a FHIR system.</summary>
+    /// <param name="http">HTTP client used to retrieve SMART discovery metadata.</param>
+    /// <param name="fhirBase">The system's HTTPS FHIR base address.</param>
+    /// <param name="ct">Cancellation token for the discovery request.</param>
+    /// <param name="trustedAuthorizationHost">Optional additional hostname explicitly trusted for this system's authorization and token endpoints.</param>
+    /// <returns>The validated SMART endpoints and supported patient scopes, or <see langword="null"/> scopes when the server does not advertise patient resource scopes.</returns>
+    /// <exception cref="ArgumentException">The FHIR base is not HTTPS or the trusted host is malformed.</exception>
+    /// <exception cref="InvalidOperationException">A discovered OAuth endpoint is not on the FHIR or explicitly trusted host.</exception>
     public static async Task<SmartConfiguration> DiscoverDetailsAsync(
         HttpClient http,
         string fhirBase,
@@ -197,6 +209,11 @@ public static class EpicSync
                 .Where(x => x.ValueKind == JsonValueKind.String)
                 .Select(x => x.GetString()!)
                 .ToHashSet(StringComparer.Ordinal);
+        if (
+            scopes is not null
+            && !scopes.Any(scope => scope.StartsWith("patient/", StringComparison.Ordinal))
+        )
+            scopes = null;
         return new SmartConfiguration(authorize, tokenUrl, scopes);
     }
 
@@ -345,6 +362,11 @@ public static class EpicSync
             }.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value))
         );
 
+    /// <summary>Returns scopes to request, honoring patient-scope metadata when the server advertises it.</summary>
+    /// <param name="supportedScopes">The discovery scopes, or <see langword="null"/> when metadata is unavailable or omits patient resource scopes.</param>
+    /// <param name="offlineAccess">Whether the connection needs a refresh token for scheduled sync.</param>
+    /// <returns>The SMART scopes requested during authorization.</returns>
+    /// <exception cref="InvalidOperationException">The server advertises patient scopes but omits required <c>offline_access</c>.</exception>
     public static IReadOnlyList<string> RequestedScopes(
         IReadOnlySet<string>? supportedScopes,
         bool offlineAccess
@@ -462,6 +484,7 @@ public static class EpicSync
     }
 
     /// <summary>Reads the patient's record with an access token, read-only, including downloadable C-CDA documents.</summary>
+    /// <param name="supportedScopes">Authoritative SMART patient scopes, or <see langword="null"/> to run the legacy full search set.</param>
     public static async Task<EpicFetch> FetchAsync(
         HttpClient http,
         string fhirBase,
@@ -545,7 +568,14 @@ public static class EpicSync
             supportedScopes: supportedScopes
         );
         return new EpicFetch(
-            WithCurrentLists(unique, notes, DateTimeOffset.UtcNow),
+            WithCurrentLists(
+                unique,
+                notes,
+                DateTimeOffset.UtcNow,
+                searches
+                    .Select(search => search[..search.IndexOf('?')])
+                    .ToHashSet(StringComparer.Ordinal)
+            ),
             notes,
             documents,
             searches.Length,
@@ -559,10 +589,16 @@ public static class EpicSync
     /// medication list (only retired per-encounter ones), so one is built from the active MedicationRequests, but only when
     /// that search succeeded, since an empty list built from a failed search would claim the person takes nothing.
     /// </summary>
+    /// <param name="resources">FHIR resources returned by completed searches.</param>
+    /// <param name="notes">Errors reported by searches or document downloads.</param>
+    /// <param name="now">Timestamp used for synthesized current-list snapshots.</param>
+    /// <param name="searchedResourceTypes">Resource types whose searches ran; <see langword="null"/> preserves the legacy assumption that all types were searched.</param>
+    /// <returns>The source resources and only those synthesized lists backed by searches that ran successfully.</returns>
     public static List<JsonElement> WithCurrentLists(
         IReadOnlyList<JsonElement> resources,
         IReadOnlyList<string> notes,
-        DateTimeOffset now
+        DateTimeOffset now,
+        IReadOnlySet<string>? searchedResourceTypes = null
     )
     {
         var date = now.UtcDateTime.ToString(
@@ -610,7 +646,10 @@ public static class EpicSync
             result.Add(JsonDocument.Parse(node.ToJsonString()).RootElement.Clone());
         }
 
-        if (!notes.Any(n => n.StartsWith("MedicationRequest")))
+        bool WasSearched(string resourceType) =>
+            searchedResourceTypes is null || searchedResourceTypes.Contains(resourceType);
+
+        if (WasSearched("MedicationRequest") && !notes.Any(n => n.StartsWith("MedicationRequest")))
             result.Add(
                 SnapshotList(
                     "epic-current-medications",
@@ -636,6 +675,7 @@ public static class EpicSync
             );
         if (
             !Have("11450-4")
+            && WasSearched("Condition")
             && !notes.Any(n => n.StartsWith("Condition?category=problem-list-item"))
         )
             result.Add(
@@ -652,7 +692,11 @@ public static class EpicSync
                     date
                 )
             );
-        if (!Have("48765-2") && !notes.Any(n => n.StartsWith("AllergyIntolerance")))
+        if (
+            !Have("48765-2")
+            && WasSearched("AllergyIntolerance")
+            && !notes.Any(n => n.StartsWith("AllergyIntolerance"))
+        )
             result.Add(
                 SnapshotList(
                     "epic-current-allergies",
@@ -916,6 +960,7 @@ public static class EpicSync
     /// converter can read them. HTML and PDF notes are left as DocumentReference records. Only Binary links on the health
     /// system's own host are followed, and anything that is not a C-CDA ClinicalDocument is dropped with a note.
     /// </summary>
+    /// <param name="supportedScopes">Authoritative SMART patient scopes, or <see langword="null"/> to allow document retrieval as before.</param>
     public static async Task<List<EpicDocument>> DownloadDocumentsAsync(
         HttpClient http,
         string fhirBase,
