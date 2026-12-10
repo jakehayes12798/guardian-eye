@@ -22,6 +22,156 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
     };
 
     private const long MaxBytes = 50L * 1024 * 1024;
+    private const long MaxImportedContentBytes = 1024 * 1024;
+
+    /// <summary>Stores a small structured import snapshot in the same private content-addressed store.</summary>
+    public async Task<(SourceDocument Document, bool AlreadyImported)> ImportJsonAsync(
+        Guid householdId,
+        Guid subjectId,
+        string fileName,
+        ReadOnlyMemory<byte> content,
+        string? notes
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(fileName)
+            || Path.IsPathRooted(fileName)
+            || fileName is "." or ".."
+            || fileName.Contains('/')
+            || fileName.Contains('\\')
+            || fileName.Contains(':')
+            || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)
+            || !fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+        )
+            throw new ArgumentException(
+                "The structured import filename must be a simple .json filename.",
+                nameof(fileName)
+            );
+        if (content.Length == 0 || content.Length > MaxImportedContentBytes)
+            throw new InvalidOperationException(
+                $"The structured import contains {content.Length} bytes; it must contain 1 to {MaxImportedContentBytes} bytes. Send only the selected pet's visible medical and weight records."
+            );
+
+        var bytes = content.ToArray();
+        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var domainRoot = Path.GetFullPath(Path.Combine(root, "pets"));
+        var destinationFolder = Path.GetFullPath(Path.Combine(domainRoot, hash[..2]));
+        Directory.CreateDirectory(domainRoot);
+        EnsureOrdinaryDirectory(domainRoot);
+        Directory.CreateDirectory(destinationFolder);
+        EnsureOrdinaryDirectory(destinationFolder);
+
+        var relative = Path.Combine("pets", hash[..2], hash + ".json");
+        var destination = Path.GetFullPath(Path.Combine(root, relative));
+        if (
+            !destination.StartsWith(
+                domainRoot + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            throw new InvalidOperationException(
+                "The structured import destination escaped the private pets document folder."
+            );
+
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var existing = await db.SourceDocuments.FirstOrDefaultAsync(d =>
+            d.HouseholdId == householdId && d.Sha256 == hash
+        );
+        if (existing is not null)
+        {
+            var before = new
+            {
+                existing.Id,
+                existing.SubjectId,
+                existing.FileName,
+                existing.Sha256,
+            };
+            if (existing.SubjectId is null)
+                existing.SubjectId = subjectId;
+            AddImportAudit(
+                db,
+                existing.Id,
+                subjectId,
+                before,
+                new
+                {
+                    existing.Id,
+                    existing.SubjectId,
+                    existing.FileName,
+                    existing.Sha256,
+                },
+                "deduplicated"
+            );
+            await db.SaveChangesAsync();
+            return (existing, true);
+        }
+
+        if (File.Exists(destination))
+        {
+            var destinationInfo = new FileInfo(destination);
+            if (
+                (destinationInfo.Attributes & FileAttributes.ReparsePoint) != 0
+                || destinationInfo.ResolveLinkTarget(returnFinalTarget: true) is not null
+            )
+                throw new InvalidOperationException(
+                    $"Structured import file '{destination}' must not be a symbolic link or reparse point. Inspect the private document store before retrying."
+                );
+            var existingBytes = await File.ReadAllBytesAsync(destination);
+            if (
+                !string.Equals(
+                    hash,
+                    Convert.ToHexString(SHA256.HashData(existingBytes)).ToLowerInvariant(),
+                    StringComparison.Ordinal
+                )
+            )
+                throw new IOException(
+                    $"The structured import file '{destination}' already exists with different content; inspect the document store before retrying."
+                );
+        }
+        else
+        {
+            await using var output = new FileStream(
+                destination,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                81920,
+                useAsync: true
+            );
+            await output.WriteAsync(bytes);
+        }
+
+        var document = new SourceDocument
+        {
+            HouseholdId = householdId,
+            SubjectId = subjectId,
+            Domain = "pets",
+            FileName = fileName,
+            ContentType = "application/json",
+            Sha256 = hash,
+            SizeBytes = bytes.LongLength,
+            StoragePath = relative.Replace('\\', '/'),
+            Notes = notes,
+        };
+        db.SourceDocuments.Add(document);
+        AddImportAudit(
+            db,
+            document.Id,
+            subjectId,
+            new { },
+            new
+            {
+                document.Id,
+                document.FileName,
+                document.ContentType,
+                document.Sha256,
+                document.SizeBytes,
+            },
+            "imported"
+        );
+        await db.SaveChangesAsync();
+        return (document, false);
+    }
 
     public async Task<(SourceDocument Document, bool AlreadyImported)> ImportAsync(
         Guid householdId,

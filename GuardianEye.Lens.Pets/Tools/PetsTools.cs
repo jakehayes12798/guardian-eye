@@ -636,6 +636,27 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         );
     }
 
+    [
+        McpServerTool(Name = "import_pet_portal_records"),
+        Description(
+            "Imports visits, weights, and vaccinations copied from one pet's user-visible clinic portal into the local Pets record. The agent must not call a clinic-only API or pass login credentials. Ask the user to sign in themself, use only records visible in their session, and get the user's confirmation before calling this write tool. Include only fields actually shown; do not infer missing details. The submitted structured snapshot is retained as a private source document and each imported record links to it. This tool is local-only and is not exposed by the remote Gateway."
+        )
+    ]
+    public async Task<string> ImportPetPortalRecords(
+        [Description("The existing household pet's name")] string pet,
+        [Description(
+            "JSON object with visits [{date:'yyyy-MM-dd', clinic?, reason?, summary?}], weights [{date:'yyyy-MM-dd', value:number, unit:'kg'|'g'|'lb'|'oz'}], and vaccinations [{vaccine, date:'yyyy-MM-dd', nextDueOn?, manufacturer?, lotNumber?}]. Include only data visible in the signed-in owner's portal."
+        )]
+            string recordsJson
+    )
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var household = await Household(db);
+        var p = await FindPet(db, pet);
+        var result = await PetPortalImporter.ImportAsync(db, documents, household, p, recordsJson);
+        return Ser(result);
+    }
+
     // --== HELPERS ==-- //
 
     private const string Domain = "pets";
