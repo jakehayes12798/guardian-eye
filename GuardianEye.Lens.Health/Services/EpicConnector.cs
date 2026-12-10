@@ -206,7 +206,12 @@ public sealed class EpicConnector(
             await db.SaveChangesAsync(ct);
         }
 
-        var smart = await EpicSync.DiscoverDetailsAsync(http, fhirBase, ct, trustedAuthorizationHost);
+        var smart = await EpicSync.DiscoverDetailsAsync(
+            http,
+            fhirBase,
+            ct,
+            trustedAuthorizationHost
+        );
         var fetched = await EpicSync.FetchAsync(
             http,
             fhirBase,
@@ -217,7 +222,9 @@ public sealed class EpicConnector(
         );
         if (fetched.WhollyFailed)
         {
-            var why = "Nothing could be read from the connected health system: " + Summarize(fetched.Notes);
+            var why =
+                "Nothing could be read from the connected health system: "
+                + Summarize(fetched.Notes);
             await Record(why, synced: false);
             throw new InvalidOperationException(
                 why + " The connection is saved; run --epic-sync-all to try again."
@@ -316,11 +323,10 @@ public sealed class EpicConnector(
                 ct,
                 conn.TrustedAuthorizationHost
             );
-            var clientSecret = conn.PublicClient
-                ? null
-                : secretFor is null
-                    ? defaultSecret
-                    : await secretFor(conn.ClientSecretId is { Length: > 0 } own ? own : null, ct);
+            var clientSecret =
+                conn.PublicClient ? null
+                : secretFor is null ? defaultSecret
+                : await secretFor(conn.ClientSecretId is { Length: > 0 } own ? own : null, ct);
             var connectionClientId = conn.ClientId ?? clientId;
             if (string.IsNullOrWhiteSpace(connectionClientId))
                 throw new InvalidOperationException(
@@ -362,7 +368,8 @@ public sealed class EpicConnector(
             // only add empty current lists), so report it as a failure; if only some searches failed, import and keep the notes.
             if (fetched.WhollyFailed)
                 throw new InvalidOperationException(
-                    "Nothing could be read from the connected health system: " + Summarize(fetched.Notes)
+                    "Nothing could be read from the connected health system: "
+                        + Summarize(fetched.Notes)
                 );
             var summary = await ImportAsync(conn.HouseholdId, conn.SubjectId, provider, fetched);
             var partial =

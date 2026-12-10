@@ -390,7 +390,9 @@ public sealed class EpicWebSignIn(
                 );
 
         var origin = system.FhirBase.TrimEnd('/');
-        var clientId = string.IsNullOrWhiteSpace(system.ClientId) ? options.ClientId : system.ClientId;
+        var clientId = string.IsNullOrWhiteSpace(system.ClientId)
+            ? options.ClientId
+            : system.ClientId;
         if (string.IsNullOrWhiteSpace(clientId))
             throw new InvalidOperationException(
                 $"No OAuth client id is configured for {system.DisplayName}. Add GuardianEye:Epic:Systems:<n>:ClientId or a default GuardianEye:Epic:ClientId."

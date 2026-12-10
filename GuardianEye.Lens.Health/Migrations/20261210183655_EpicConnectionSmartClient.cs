@@ -16,7 +16,8 @@ namespace GuardianEye.Lens.Health.Migrations
                 table: "epic_connection",
                 type: "character varying(200)",
                 maxLength: 200,
-                nullable: true);
+                nullable: true
+            );
 
             migrationBuilder.AddColumn<bool>(
                 name: "PublicClient",
@@ -24,7 +25,8 @@ namespace GuardianEye.Lens.Health.Migrations
                 table: "epic_connection",
                 type: "boolean",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: false
+            );
 
             migrationBuilder.AddColumn<string>(
                 name: "TrustedAuthorizationHost",
@@ -32,7 +34,8 @@ namespace GuardianEye.Lens.Health.Migrations
                 table: "epic_connection",
                 type: "character varying(253)",
                 maxLength: 253,
-                nullable: true);
+                nullable: true
+            );
         }
 
         /// <inheritdoc />
@@ -41,17 +44,20 @@ namespace GuardianEye.Lens.Health.Migrations
             migrationBuilder.DropColumn(
                 name: "ClientId",
                 schema: "health",
-                table: "epic_connection");
+                table: "epic_connection"
+            );
 
             migrationBuilder.DropColumn(
                 name: "PublicClient",
                 schema: "health",
-                table: "epic_connection");
+                table: "epic_connection"
+            );
 
             migrationBuilder.DropColumn(
                 name: "TrustedAuthorizationHost",
                 schema: "health",
-                table: "epic_connection");
+                table: "epic_connection"
+            );
         }
     }
 }

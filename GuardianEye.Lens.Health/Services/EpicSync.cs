@@ -174,9 +174,15 @@ public static class EpicSync
                 !string.Equals(authorizeUri.Host, origin.Host, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(tokenUri.Host, origin.Host, StringComparison.OrdinalIgnoreCase)
             )
-            && (trustedHost is null
-                || !string.Equals(authorizeUri.Host, trustedHost, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(tokenUri.Host, trustedHost, StringComparison.OrdinalIgnoreCase))
+            && (
+                trustedHost is null
+                || !string.Equals(
+                    authorizeUri.Host,
+                    trustedHost,
+                    StringComparison.OrdinalIgnoreCase
+                )
+                || !string.Equals(tokenUri.Host, trustedHost, StringComparison.OrdinalIgnoreCase)
+            )
         )
             throw new InvalidOperationException(
                 "The authorization and token endpoints must use the FHIR host or the same explicitly trusted authorization host."
@@ -357,7 +363,9 @@ public static class EpicSync
                 "The SMART server does not advertise offline_access, which is required for scheduled refresh."
             );
         if (requested.Count == 0)
-            throw new InvalidOperationException("The SMART server advertises none of the record scopes this app can use.");
+            throw new InvalidOperationException(
+                "The SMART server advertises none of the record scopes this app can use."
+            );
         return requested;
     }
 
@@ -474,11 +482,13 @@ public static class EpicSync
         var failedSearches = 0;
         var searches = supportedScopes is null
             ? Searches
-            : Searches.Where(search =>
-            {
-                var resource = search[..search.IndexOf('?')];
-                return supportedScopes.Contains($"patient/{resource}.read");
-            }).ToArray();
+            : Searches
+                .Where(search =>
+                {
+                    var resource = search[..search.IndexOf('?')];
+                    return supportedScopes.Contains($"patient/{resource}.read");
+                })
+                .ToArray();
         foreach (var search in searches)
         {
             var next = $"{fhirBase}/{search.Replace("{p}", Uri.EscapeDataString(patient))}";
@@ -918,7 +928,10 @@ public static class EpicSync
         IReadOnlySet<string>? supportedScopes = null
     )
     {
-        if (supportedScopes is not null && !supportedScopes.Contains("patient/DocumentReference.read"))
+        if (
+            supportedScopes is not null
+            && !supportedScopes.Contains("patient/DocumentReference.read")
+        )
             return [];
         // Relative and root-relative links resolve against the endpoint the way a browser would.
         var baseUri = new Uri(fhirBase.TrimEnd('/') + "/");

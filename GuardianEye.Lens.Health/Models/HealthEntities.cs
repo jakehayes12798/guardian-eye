@@ -43,10 +43,13 @@ public class EpicConnection
 
     /// <summary>The Secrets Manager id of this health system's client secret (Epic issues one per organization and environment). Null means the default one in configuration.</summary>
     public string? ClientSecretId { get; set; }
+
     /// <summary>The public OAuth client id used for this connection; null uses the configured default.</summary>
     public string? ClientId { get; set; }
+
     /// <summary>True when this connection uses a public PKCE client and must never send a client secret.</summary>
     public bool PublicClient { get; set; }
+
     /// <summary>An explicitly trusted OAuth host for servers whose SMART endpoints are hosted separately from FHIR.</summary>
     public string? TrustedAuthorizationHost { get; set; }
     public string Status { get; set; } = Active;
