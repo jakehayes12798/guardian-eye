@@ -59,6 +59,21 @@ The Pets Lens, the Health Lens and a local gateway run all resolve the connectio
 
 Check the id with `$env:GuardianEye__Database__ConnectionStringSecretId`; it is the Bitwarden secret ID, not the connection string. The Gateway settings file contains the generated password for its restricted database role; do not paste its contents anywhere.
 
+### Naming secrets in Secrets Manager
+
+Config and User Secrets refer to a secret by its id, never its name, so a name is only a label for people. Keep the labels predictable:
+
+| Shape | Use | Examples |
+|---|---|---|
+| `<Service>:<Environment>:<Field>` | One account per service | `Plaid:Prod:ClientId`, `Plaid:NonProd:ClientSecret` |
+| `<Service>:<Instance>:<Environment>:<Field>` | One account per instance of a service, such as a health system | `Epic:Summa:Prod:ClientSecret`, `Epic:Summa:NonProd:ClientSecret` |
+| `<Service>:<Kind>:<id>` | Generated per record by the app | `Plaid:Item:<item id>`, `Epic:RefreshToken:<id>` |
+| `<Provider>:<Field>` | A login for a bill or account provider; no environment | `FirstEnergy:Password` |
+
+Rules: the environment is always written out (`Prod` or `NonProd`), never implied by its absence. Words are PascalCase and separated by colons, the field is last, and a name never contains a secret value. Renaming a secret is safe because nothing looks it up by name; the id stays the same.
+
+Existing secrets that predate this shape, to rename when convenient: `Epic:ClevelandClinic:ClientSecret` to `Epic:ClevelandClinic:Prod:ClientSecret`, `Epic:Summa:ClientSecret` to `Epic:Summa:Prod:ClientSecret`, and `Epic:ClientSecret:Sandbox` to `Epic:Default:NonProd:ClientSecret`. `Epic:ClientSecretId` and `Epic:RedirectUri` hold settings, not secrets, so check what uses them and move them to User Secrets if nothing needs them in Secrets Manager.
+
 ## 4. Backups
 
 What happens each night at 03:00 (scheduled task `GuardianEye backup`, runs as you while signed in; a missed run starts when the PC is next on):
