@@ -67,7 +67,7 @@ public class ImportAndToolTests(DbFixture fx)
             Pending("a.json", Bundle("Hypertension", obsId: id)),
             null
         );
-        Assert.Equal(2, first.Added);
+        Assert.Equal(5, first.Added); // two source resources, their Provenance records, and the DocumentReference
         Assert.Equal(1, first.Unsupported); // the Patient entry
         Assert.Equal(0, first.Skipped);
 
@@ -82,7 +82,7 @@ public class ImportAndToolTests(DbFixture fx)
         );
         Assert.True(again.DocumentAlreadyImported);
         Assert.Equal(0, again.Added);
-        Assert.Equal(2, again.Skipped);
+        Assert.Equal(3, again.Skipped); // two source resources and the DocumentReference
 
         // A changed observation with the same id is a new version; the old one is superseded, not overwritten.
         var changed = await Importer.ImportAsync(
@@ -142,7 +142,7 @@ public class ImportAndToolTests(DbFixture fx)
         var run = await db.IngestRuns.SingleAsync(r => r.ProviderId == prov.Id);
         Assert.Equal("failed", run.Outcome);
         Assert.NotNull(run.FinishedAt);
-        Assert.Equal(1, run.Added);
+        Assert.Equal(2, run.Added); // the saved Observation and its Provenance
         Assert.Contains("Import stopped", run.Warnings);
         Assert.True(await db.Resources.AnyAsync(r => r.SubjectId == owner.Id && r.FhirId == good));
     }
