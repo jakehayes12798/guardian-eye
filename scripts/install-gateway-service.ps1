@@ -37,6 +37,7 @@ $ErrorActionPreference = 'Stop'
 
 $ServiceName   = 'GuardianEyeGateway'
 $ServiceAcct   = "NT SERVICE\$ServiceName"
+$InteractiveAcct = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $InstallDir    = 'C:\Dev\guardianeye\gateway'
 $ConfigDir     = 'C:\ProgramData\GuardianEye'
 $ConfigFile    = Join-Path $ConfigDir 'gateway.settings.json'
@@ -46,6 +47,7 @@ $DbRole        = 'guardianeye_gateway'
 $RepoRoot      = Split-Path -Parent $PSScriptRoot
 $Project       = Join-Path $RepoRoot 'GuardianEye.Gateway'
 $HealthUrl     = 'http://127.0.0.1:5180/healthz'
+. (Join-Path $PSScriptRoot 'set-private-folder-acl.ps1')
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
@@ -224,7 +226,7 @@ try {
 # --== Settings file (written before the ACLs are tightened; contains the new DB password) ==-- #
 Write-Step "Writing $ConfigFile"
 New-Item -ItemType Directory -Force $ConfigDir | Out-Null
-icacls $ConfigDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+Set-GuardianEyePrivateFolderAcl -Path $ConfigDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess R
 $settings | ConvertTo-Json -Depth 10 | Set-Content -Path $ConfigFile -Encoding utf8
 
 # --== The service ==-- #
@@ -246,16 +248,23 @@ New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -N
 # --== Folder permissions for the service account only ==-- #
 Write-Step 'Granting the service account its folder access'
 New-Item -ItemType Directory -Force $LogDir | Out-Null
-icacls $ConfigDir /grant "${ServiceAcct}:(OI)(CI)R" | Out-Null          # settings: read
-icacls $InstallDir /grant "${ServiceAcct}:(OI)(CI)RX" | Out-Null        # program files: read and run
-icacls $LogDir /grant "${ServiceAcct}:(OI)(CI)M" | Out-Null             # logs: modify
-if (Test-Path $docRoot) { icacls $docRoot /grant "${ServiceAcct}:(OI)(CI)RX" | Out-Null }  # documents: read only
+Set-GuardianEyePrivateFolderAcl -Path $ConfigDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess R
+Set-GuardianEyePrivateFolderAcl -Path $InstallDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess RX
+Set-GuardianEyePrivateFolderAcl -Path $LogDir -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
 if ($epicOn -and (Test-Path $docRoot)) {
     # An Epic sign-in finished by the gateway imports the record: it writes the file to Pending, stores the original under health, and moves it to Processed.
     foreach ($sub in 'Pending', 'Processed', 'health') {
         $dir = Join-Path $docRoot $sub
         New-Item -ItemType Directory -Force $dir | Out-Null
-        icacls $dir /grant "${ServiceAcct}:(OI)(CI)M" | Out-Null
+    }
+}
+if (Test-Path $docRoot) {
+    Set-GuardianEyePrivateFolderAcl -Path $docRoot -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess R
+    if ($epicOn) {
+        foreach ($sub in 'Pending', 'Processed', 'health') {
+            $dir = Join-Path $docRoot $sub
+            Set-GuardianEyePrivateFolderAcl -Path $dir -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
+        }
     }
 }
 

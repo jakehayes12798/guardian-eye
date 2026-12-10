@@ -35,6 +35,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $SecretsProject) { $SecretsProject = Join-Path (Split-Path -Parent $PSCommandPath) '..\GuardianEye.Gateway' }
 $taskName = 'GuardianEye backup'
 $logFile = 'C:\Dev\logs\guardianeye-backup.log'
+. (Join-Path $PSScriptRoot 'set-private-folder-acl.ps1')
 
 function Write-Log([string]$msg) {
     $line = '{0:u} {1}' -f (Get-Date), $msg
@@ -62,6 +63,13 @@ if ($Register) {
     Write-Host "Registered '$taskName' (daily 03:00, runs as the current user while signed in; a missed run starts when the PC is next on)."
     return
 }
+
+$interactive = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+New-Item -ItemType Directory -Force $LocalDir | Out-Null
+New-Item -ItemType Directory -Force (Split-Path $logFile) | Out-Null
+Set-GuardianEyePrivateFolderAcl -Path $LocalDir -InteractiveAccount $interactive -InteractiveAccess M
+if (-not (Test-Path -LiteralPath $logFile)) { New-Item -ItemType File -Path $logFile | Out-Null }
+Set-GuardianEyePrivateFileAcl -Path $logFile -InteractiveAccount $interactive -InteractiveAccess M
 
 try {
     # --== Database password (never logged) ==-- #

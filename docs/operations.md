@@ -26,6 +26,8 @@ Useful paths:
 
 Production gateway logs default to Information, with ASP.NET Core and EF database-command categories at Warning to keep imports readable. For temporary troubleshooting, set `GuardianEye:Logging:MinimumLevel` to `Debug` in the Gateway User Secrets and rerun `scripts/install-gateway-service.ps1 -SkipPublish`; remove the setting and rerun the installer when finished. The setting is copied into the protected service configuration file.
 
+The installer and Lens publish scripts remove inherited folder grants from published programs. SYSTEM and Administrators retain full control. The gateway service can read and run its own program, read its settings and documents, write its logs, and (when chat-based Epic connections are configured) modify the document `Pending`, `Processed`, and `health` folders. The interactive account used to publish and run the Lenses can modify the Lens folders, documents, logs, and backups; it has read access to the Gateway program folder. The service has no backup access. The backup task reapplies the backup-folder and backup-log ACLs when it runs.
+
 ## 2. The scripts
 
 All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run from the repo folder.

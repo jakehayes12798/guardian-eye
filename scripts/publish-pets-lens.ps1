@@ -16,5 +16,8 @@ $repo = Split-Path -Parent $PSScriptRoot
 if (Test-Path (Join-Path $Output "GuardianEye.Lens.Pets.dll")) { Get-ChildItem $Output -Force | Remove-Item -Recurse -Force }
 dotnet publish (Join-Path $repo "GuardianEye.Lens.Pets") -c Release -o $Output
 if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
+. (Join-Path $PSScriptRoot 'set-private-folder-acl.ps1')
+$interactive = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+Set-GuardianEyePrivateFolderAcl -Path $Output -InteractiveAccount $interactive -InteractiveAccess M
 Write-Host "Published to $Output"
 Write-Host "Register with Claude Code:  claude mcp add guardianeye-pets -- dotnet `"$Output\GuardianEye.Lens.Pets.dll`""
