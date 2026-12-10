@@ -65,8 +65,7 @@ public static class BrandAssets
             Icons = McpIcons(),
         };
 
-    public static readonly string LandingPage =
-        """
+    public static readonly string LandingPage = """
         <!doctype html>
         <html lang="en">
         <head>
