@@ -3,37 +3,68 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Lens.Pets.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Lens.Pets.Services;
 
+/// <summary>The visits, weights and vaccinations copied from a pet owner's portal session.</summary>
 public sealed class PetPortalSnapshot
 {
+    /// <summary>Visits visible in the portal.</summary>
     public List<PetPortalVisit> Visits { get; set; } = [];
+
+    /// <summary>Weight readings visible in the portal.</summary>
     public List<PetPortalWeight> Weights { get; set; } = [];
+
+    /// <summary>Vaccination history visible in the portal.</summary>
     public List<PetPortalVaccination> Vaccinations { get; set; } = [];
 }
 
+/// <summary>One visit as shown in the portal.</summary>
 public sealed class PetPortalVisit
 {
+    /// <summary>Visit date, <c>yyyy-MM-dd</c>.</summary>
     public string Date { get; set; } = "";
+
+    /// <summary>Clinic name as shown, if any.</summary>
     public string? Clinic { get; set; }
+
+    /// <summary>Reason for the visit as shown, if any.</summary>
     public string? Reason { get; set; }
+
+    /// <summary>Visit summary or line items as shown, if any.</summary>
     public string? Summary { get; set; }
 }
 
+/// <summary>One weight reading as shown in the portal.</summary>
 public sealed class PetPortalWeight
 {
+    /// <summary>Reading date, <c>yyyy-MM-dd</c>.</summary>
     public string Date { get; set; } = "";
+
+    /// <summary>The weight value in <see cref="Unit">Unit</see>.</summary>
     public decimal Value { get; set; }
+
+    /// <summary>The unit as shown: kg, g, lb or oz.</summary>
     public string Unit { get; set; } = "";
 }
 
+/// <summary>One vaccination as shown in the portal.</summary>
 public sealed class PetPortalVaccination
 {
+    /// <summary>Vaccine name as shown.</summary>
     public string Vaccine { get; set; } = "";
+
+    /// <summary>Date given, <c>yyyy-MM-dd</c>.</summary>
     public string Date { get; set; } = "";
+
+    /// <summary>Next due date, <c>yyyy-MM-dd</c>, if shown.</summary>
     public string? NextDueOn { get; set; }
+
+    /// <summary>Manufacturer, if shown.</summary>
     public string? Manufacturer { get; set; }
+
+    /// <summary>Lot number, if shown.</summary>
     public string? LotNumber { get; set; }
 }
 
@@ -46,6 +77,14 @@ public static class PetPortalImporter
         WriteIndented = true,
     };
 
+    /// <summary>Validates a portal snapshot, retains it as a source document and adds the records that are not already held.</summary>
+    /// <param name="db">The pets database context.</param>
+    /// <param name="documents">The private document store that keeps the snapshot.</param>
+    /// <param name="household">The household that owns the pet.</param>
+    /// <param name="pet">The pet the records belong to.</param>
+    /// <param name="recordsJson">The snapshot as JSON.</param>
+    /// <returns>Counts of imported and skipped records and the source document id.</returns>
+    /// <exception cref="ArgumentException">The JSON is empty, too large, malformed or holds an invalid value.</exception>
     public static async Task<object> ImportAsync(
         PetsDbContext db,
         DocumentStore documents,
@@ -117,11 +156,14 @@ public static class PetPortalImporter
             "Visible Shepherd Pet Portal history; imported locally."
         );
 
-        var existingVisits = db.Visits.Where(x => x.PetId == pet.SubjectId).ToList();
-        var existingWeights = db
-            .Measurements.Where(x => x.PetId == pet.SubjectId && x.Kind == "weight")
-            .ToList();
-        var existingVaccinations = db.Vaccinations.Where(x => x.PetId == pet.SubjectId).ToList();
+        var existingVisits = await db.Visits.Where(x => x.PetId == pet.SubjectId).ToListAsync();
+        // Kind is stored as typed ("Weight" from record_measurement, "weight" here), so match it case-insensitively.
+        var existingWeights = await db
+            .Measurements.Where(x => x.PetId == pet.SubjectId && x.Kind.ToLower() == "weight")
+            .ToListAsync();
+        var existingVaccinations = await db
+            .Vaccinations.Where(x => x.PetId == pet.SubjectId)
+            .ToListAsync();
         var importedVisits = 0;
         var importedWeights = 0;
         var importedVaccinations = 0;
@@ -131,16 +173,15 @@ public static class PetPortalImporter
             if (
                 existingVisits.Any(x =>
                     x.Date == item.Date
-                    && Same(x.Clinic, item.Clinic)
-                    && Same(x.Reason, item.Reason)
-                    && Same(x.Summary, item.Summary)
+                    && Compatible(x.Clinic, item.Clinic)
+                    && Compatible(x.Reason, item.Reason)
                 )
             )
                 continue;
 
             var visit = new Visit
             {
-                Id = StableId(document.Sha256, "visit", item.Key),
+                Id = StableId(document.Sha256, pet.SubjectId, "visit", item.Key),
                 PetId = pet.SubjectId,
                 Date = item.Date,
                 Clinic = item.Clinic,
@@ -158,14 +199,14 @@ public static class PetPortalImporter
         {
             if (
                 existingWeights.Any(x =>
-                    x.ObservedOn == item.Date && x.Value == item.Value && Same(x.Unit, item.Unit)
+                    x.ObservedOn == item.Date && SameWeight(x.Value, x.Unit, item.Value, item.Unit)
                 )
             )
                 continue;
 
             var measurement = new Measurement
             {
-                Id = StableId(document.Sha256, "weight", item.Key),
+                Id = StableId(document.Sha256, pet.SubjectId, "weight", item.Key),
                 PetId = pet.SubjectId,
                 Kind = "weight",
                 Value = item.Value,
@@ -191,18 +232,14 @@ public static class PetPortalImporter
         {
             if (
                 existingVaccinations.Any(x =>
-                    Same(x.Vaccine, item.Vaccine)
-                    && x.AdministeredOn == item.Date
-                    && x.NextDueOn == item.NextDueOn
-                    && Same(x.Manufacturer, item.Manufacturer)
-                    && Same(x.LotNumber, item.LotNumber)
+                    Same(x.Vaccine, item.Vaccine) && x.AdministeredOn == item.Date
                 )
             )
                 continue;
 
             var vaccination = new Vaccination
             {
-                Id = StableId(document.Sha256, "vaccination", item.Key),
+                Id = StableId(document.Sha256, pet.SubjectId, "vaccination", item.Key),
                 PetId = pet.SubjectId,
                 Vaccine = item.Vaccine,
                 AdministeredOn = item.Date,
@@ -366,12 +403,37 @@ public static class PetPortalImporter
         return normalized;
     }
 
+    // A hand-entered record often lacks fields the portal shows, so a blank on either side is not a difference.
+    private static bool Compatible(string? left, string? right) =>
+        string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right) || Same(left, right);
+
+    // Weights match across units (55 lb is about 24.9 kg) within half a percent, which covers display rounding.
+    private static bool SameWeight(decimal left, string? leftUnit, decimal right, string rightUnit)
+    {
+        if (ToGrams(left, leftUnit) is not { } a || ToGrams(right, rightUnit) is not { } b)
+            return left == right && Same(leftUnit, rightUnit);
+        return Math.Abs(a - b) <= Math.Max(a, b) * 0.005m;
+    }
+
+    private static decimal? ToGrams(decimal value, string? unit) =>
+        unit?.Trim().ToLowerInvariant() switch
+        {
+            "kg" or "kilogram" or "kilograms" => value * 1000m,
+            "g" or "gram" or "grams" => value,
+            "lb" or "lbs" or "pound" or "pounds" or "[lb_av]" => value * 453.59237m,
+            "oz" or "ounce" or "ounces" or "[oz_av]" => value * 28.349523125m,
+            _ => null,
+        };
+
     private static bool Same(string? left, string? right) =>
         string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private static Guid StableId(string hash, string kind, string key)
+    // The pet is part of the id: the same snapshot can legitimately be imported for two pets, and a shared id would collide.
+    private static Guid StableId(string hash, Guid petId, string kind, string key)
     {
-        var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{hash}|{kind}|{key}"));
+        var bytes = SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{hash}|{petId:N}|{kind}|{key}")
+        );
         return new Guid(bytes.AsSpan(0, 16));
     }
 
