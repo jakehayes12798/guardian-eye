@@ -31,14 +31,26 @@ public static class SerilogSetup
     public static void Configure(
         bool includeConsoleSink,
         string path,
-        string serverUrl = "http://localhost:5341"
+        string serverUrl = "http://localhost:5341",
+        LogEventLevel minimumLevel = LogEventLevel.Debug,
+        bool quietFrameworkCategories = false
     )
     {
         string outputTemplate =
             @"[{Timestamp:HH:mm:ss} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}";
 
         var loggerConfiguration = new LoggerConfiguration()
-            .MinimumLevel.Debug()
+            .MinimumLevel.Is(minimumLevel);
+        if (quietFrameworkCategories)
+        {
+            loggerConfiguration.MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning);
+            loggerConfiguration.MinimumLevel.Override(
+                "Microsoft.EntityFrameworkCore.Database.Command",
+                LogEventLevel.Warning
+            );
+        }
+
+        loggerConfiguration = loggerConfiguration
             .Enrich.FromLogContext()
             .Filter.ByExcluding(CarriesSignInSecrets)
             .WriteTo.File(

@@ -124,7 +124,7 @@ function Set-Nested($root, [string]$path, $value) {
 # Which User Secrets the service receives. The Epic keys let the gateway finish a sign-in started from chat (ADR-0019): ids and addresses only, never a secret's value.
 $EpicKeys = 'GuardianEye:Epic:ClientId', 'GuardianEye:Epic:ClientSecretId', 'GuardianEye:Epic:RedirectUri', 'GuardianEye:Epic:TokenProjectId'
 function Test-Copied([string]$key) {
-    $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName' -or
+    $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName', 'GuardianEye:Logging:MinimumLevel' -or
         $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*' -or $key -like 'GuardianEye:Plaid:*'
 }
 $pwBytes = New-Object byte[] 32
