@@ -24,6 +24,9 @@ public class SerilogSetupTests
     [Theory]
     [InlineData("/epic/callback", "?code=abc&state=xyz")]
     [InlineData("/Epic/Callback", "?code=abc")]
+    [InlineData("/plaid/link", "?state=abc123")]
+    [InlineData("/Plaid/Link", "?state=abc123")]
+    [InlineData("/plaid/callback", "?state=abc123")]
     public void The_epic_callback_request_line_is_dropped(string path, string query) =>
         Assert.True(SerilogSetup.CarriesSignInSecrets(Event(path, query)));
 
@@ -33,6 +36,8 @@ public class SerilogSetupTests
     [InlineData("/healthz", null)]
     [InlineData("/epic/callback", "")]
     [InlineData("/epic/callback", null)]
+    [InlineData("/plaid/link", "")]
+    [InlineData("/plaid/webhook", null)]
     public void Other_request_lines_are_kept(string path, string? query) =>
         Assert.False(SerilogSetup.CarriesSignInSecrets(Event(path, query)));
 
