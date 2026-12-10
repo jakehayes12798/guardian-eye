@@ -1,0 +1,7 @@
+[mcp_servers.guardianeye-health]
+command = "dotnet"
+args = ["C:/Dev/guardianeye/health-lens/GuardianEye.Lens.Health.dll"]
+
+[mcp_servers.guardianeye-pets]
+command = "dotnet"
+args = ["C:/Dev/guardianeye/pets-lens/GuardianEye.Lens.Pets.dll"]
