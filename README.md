@@ -14,6 +14,9 @@ See [CONTEXT.md](CONTEXT.md), the [household intelligence roadmap](docs/roadmap/
 [home-node deployment guide](docs/architecture/home-node-deployment.md). For what runs where, the scripts, backups
 and what to do when something breaks, read the [operations guide](docs/operations.md).
 
+Setting up a separate Windows host? Start with the [host quickstart](docs/quickstart-host.md)
+for PostgreSQL, host secrets, identity, the Gateway service, and Tailscale Funnel.
+
 This README distinguishes what is **implemented** from what is **planned**. The
 architecture documents are decisions and blueprints, not claims that every component
 already exists.
