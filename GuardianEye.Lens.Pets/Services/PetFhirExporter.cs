@@ -88,7 +88,7 @@ public static class PetFhirExporter
             Id = visit.Id.ToString("D"),
             Status = Hl7.Fhir.Model.Encounter.EncounterStatus.Finished,
             Class = new Coding(ActCode, "AMB", "ambulatory"),
-            Subject = Reference("Patient", patientId),
+            Subject = Reference(patientId),
             Period = new Period
             {
                 Start = visit.Date.ToString("yyyy-MM-dd"),
@@ -106,7 +106,7 @@ public static class PetFhirExporter
             Id = vaccination.Id.ToString("D"),
             Status = Hl7.Fhir.Model.Immunization.ImmunizationStatusCodes.Completed,
             VaccineCode = Concept(vaccination.Vaccine),
-            Patient = Reference("Patient", patientId),
+            Patient = Reference(patientId),
             Occurrence = new FhirDateTime(vaccination.AdministeredOn.ToString("yyyy-MM-dd")),
             LotNumber = vaccination.LotNumber,
         };
@@ -123,7 +123,7 @@ public static class PetFhirExporter
                 ? Hl7.Fhir.Model.MedicationStatement.MedicationStatusCodes.Active
                 : Hl7.Fhir.Model.MedicationStatement.MedicationStatusCodes.Completed,
             Medication = Concept(medication.Name),
-            Subject = Reference("Patient", patientId),
+            Subject = Reference(patientId),
             ReasonCode = ConceptList(medication.Reason),
         };
         if (medication.StartedOn is not null || medication.EndedOn is not null)
@@ -161,7 +161,7 @@ public static class PetFhirExporter
                 ? null
                 : new CodeableConcept(ClinicalStatus, status) { Text = condition.Status },
             Code = Concept(condition.Name),
-            Subject = Reference("Patient", patientId),
+            Subject = Reference(patientId),
             Onset = condition.OnsetOn is { } onset
                 ? new FhirDateTime(onset.ToString("yyyy-MM-dd"))
                 : null,
@@ -177,7 +177,7 @@ public static class PetFhirExporter
             Id = measurement.Id.ToString("D"),
             Status = Hl7.Fhir.Model.ObservationStatus.Final,
             Code = Concept(measurement.Kind, measurement.Code),
-            Subject = Reference("Patient", patientId),
+            Subject = Reference(patientId),
             Effective = new FhirDateTime(measurement.ObservedOn.ToString("yyyy-MM-dd")),
             Value = new Quantity { Value = measurement.Value, Unit = measurement.Unit },
             ReferenceRange = string.IsNullOrWhiteSpace(measurement.ReferenceRange)
@@ -190,7 +190,7 @@ public static class PetFhirExporter
             new Bundle.EntryComponent { FullUrl = $"urn:uuid:{id:D}", Resource = resource }
         );
 
-    private static ResourceReference Reference(string type, string id) => new($"{type}/{id}");
+    private static ResourceReference Reference(string id) => new($"urn:uuid:{id}");
 
     private static List<CodeableConcept> ConceptList(string? text) =>
         string.IsNullOrWhiteSpace(text) ? [] : [Concept(text)];
