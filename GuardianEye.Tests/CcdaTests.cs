@@ -70,6 +70,30 @@ public class CcdaTests(DbFixture fx)
     }
 
     [Fact]
+    public void Ccda_mapped_condition_lab_and_medication_resources_pass_R4_validation()
+    {
+        var xml = Doc(
+            "mapping-validation",
+            Section("11450-4", Problem("Synthetic hypertension", "I10", "map-p1")),
+            Section("30954-2", Lab("map-l1", "95")),
+            Section("10160-0", Med("map-m1"))
+        );
+        var result = CcdaConverter.Convert(Encoding.UTF8.GetBytes(xml));
+
+        Assert.Equal(4, result.Resources.Count);
+        foreach (var mapped in result.Resources)
+        {
+            var resource = FhirR4.Parse(mapped.Json);
+            FhirR4.AssignSubjectIfMissing(resource, "synthetic-person");
+            var outcome = FhirR4.Validate(resource);
+            Assert.True(
+                outcome.Success,
+                $"{mapped.Type}: {string.Join("; ", outcome.Issue.Select(i => $"{i.Severity}/{i.Code}/{string.Join(",", i.Location)}: {i.Diagnostics} {i.Details?.Text}"))}"
+            );
+        }
+    }
+
+    [Fact]
     public void Mental_health_content_is_flagged_sensitive_and_ids_are_stable()
     {
         var xml = Doc(

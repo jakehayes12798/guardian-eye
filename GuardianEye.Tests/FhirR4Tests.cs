@@ -17,6 +17,34 @@ public class FhirR4Tests
         Assert.Equal("obs-1", resource.Id);
     }
 
+    [Fact]
+    public void Complete_observation_passes_the_R4_core_profile()
+    {
+        var resource = FhirR4.Parse(
+            """{"resourceType":"Observation","id":"obs-valid","status":"final","code":{"text":"Synthetic measure"}}"""
+        );
+
+        var result = FhirR4.Validate(resource);
+
+        Assert.True(result.Success, string.Join("; ", result.Issue.Select(i => i.Diagnostics)));
+    }
+
+    [Fact]
+    public void Missing_required_observation_status_fails_R4_validation()
+    {
+        var resource = FhirR4.Parse(
+            """{"resourceType":"Observation","id":"obs-invalid","code":{"text":"Synthetic measure"}}"""
+        );
+
+        var result = FhirR4.Validate(resource);
+
+        Assert.False(result.Success);
+        Assert.Contains(
+            result.Issue,
+            issue => issue.Severity == OperationOutcome.IssueSeverity.Error
+        );
+    }
+
     [Theory]
     [InlineData(
         """{"resourceType":"Condition","id":"c-1","code":{"text":"Synthetic condition"},"onsetDateTime":"2025"}"""
