@@ -27,7 +27,11 @@ public sealed record ImportResult(
 /// every other file type is stored as a source document with a DocumentReference and no extracted facts.
 /// The caller must already have authorized the import for the subject.
 /// </summary>
-public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, IDbContextFactory<CoreDbContext> coreFactory, string root)
+public class HealthImporter(
+    IDbContextFactory<HealthDbContext> dbFactory,
+    IDbContextFactory<CoreDbContext> coreFactory,
+    string root
+)
 {
     public const string MapperVersion = "fhir-r4-firely-1+ccda-1";
 
@@ -202,7 +206,10 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, IDbCon
     )
     {
         if (sourceKind is not ("portal" or "document" or "user"))
-            throw new ArgumentException("sourceKind must be portal, document, or user.", nameof(sourceKind));
+            throw new ArgumentException(
+                "sourceKind must be portal, document, or user.",
+                nameof(sourceKind)
+            );
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
         var baseSensitivity = Sensitivity.Max(provider.DefaultSensitivity, requestedSensitivity);
         var actor = AuditContext.Current;
@@ -331,31 +338,51 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, IDbCon
             }
 
             var healthResource = new HealthResource
-                {
-                    HouseholdId = householdId,
-                    SubjectId = subjectId,
-                    ResourceType = type,
-                    FhirId = fhirId,
-                    Version = version,
-                    Resource = raw,
-                    EffectiveAt = FhirFields.Effective(resource, type),
-                    CodeSystem = system,
-                    Code = code,
-                    Display = display,
-                    Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity),
-                    ProviderId = provider.Id,
-                    SourceKind = "provider",
-                    SourceType = sourceKind,
-                    AssertedAt = doc.ImportedAt,
-                    SourceDocumentId = doc.Id,
-                    IngestRunId = run.Id,
-                    SourceRecordId = fhirId,
-                    ContentHash = hash,
-                    MappingVersion = MapperVersion,
-                };
-            var factKey = string.Join('|', type, system ?? "", code ?? display ?? "", FhirFields.Effective(resource, type)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+            {
+                HouseholdId = householdId,
+                SubjectId = subjectId,
+                ResourceType = type,
+                FhirId = fhirId,
+                Version = version,
+                Resource = raw,
+                EffectiveAt = FhirFields.Effective(resource, type),
+                CodeSystem = system,
+                Code = code,
+                Display = display,
+                Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity),
+                ProviderId = provider.Id,
+                SourceKind = "provider",
+                SourceType = sourceKind,
+                AssertedAt = doc.ImportedAt,
+                SourceDocumentId = doc.Id,
+                IngestRunId = run.Id,
+                SourceRecordId = fhirId,
+                ContentHash = hash,
+                MappingVersion = MapperVersion,
+            };
+            var factKey = string.Join(
+                '|',
+                type,
+                system ?? "",
+                code ?? display ?? "",
+                FhirFields
+                    .Effective(resource, type)
+                    ?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    ?? ""
+            );
             var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
-            var assertion = await FactClaims.AssertAsync(claimDb, householdId, subjectId, "health", factKey, raw, sourceKind, claimSource, assertedAt: doc.ImportedAt, sourceDocumentId: doc.Id);
+            var assertion = await FactClaims.AssertAsync(
+                claimDb,
+                householdId,
+                subjectId,
+                "health",
+                factKey,
+                raw,
+                sourceKind,
+                claimSource,
+                assertedAt: doc.ImportedAt,
+                sourceDocumentId: doc.Id
+            );
             healthResource.FactClaimId = assertion.Claim.Id;
             db.Resources.Add(healthResource);
             await db.SaveChangesAsync();

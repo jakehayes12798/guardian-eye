@@ -139,16 +139,44 @@ public static class CoreModel
                 e.Property(x => x.ClaimType).IsRequired().HasMaxLength(30);
                 e.Property(x => x.ClaimStatus).IsRequired().HasMaxLength(20);
                 e.Property(x => x.Source).IsRequired().HasMaxLength(500);
-                e.HasIndex(x => new { x.SubjectId, x.Lens, x.FactKey, x.AssertedAt });
-                e.HasIndex(x => new { x.SubjectId, x.Lens, x.FactKey }).IsUnique().HasFilter("\"IsEffective\"");
+                e.HasIndex(x => new
+                {
+                    x.SubjectId,
+                    x.Lens,
+                    x.FactKey,
+                    x.AssertedAt,
+                });
+                e.HasIndex(x => new
+                    {
+                        x.SubjectId,
+                        x.Lens,
+                        x.FactKey,
+                    })
+                    .IsUnique()
+                    .HasFilter("\"IsEffective\"");
                 e.HasIndex(x => x.ActorSubjectId);
                 e.HasIndex(x => x.SupersedesId);
                 e.HasIndex(x => x.SourceDocumentId);
-                e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.ActorSubjectId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<SourceDocument>().WithMany().HasForeignKey(x => x.SourceDocumentId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<FactClaim>().WithMany().HasForeignKey(x => x.SupersedesId).OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<Household>()
+                    .WithMany()
+                    .HasForeignKey(x => x.HouseholdId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<DataSubject>()
+                    .WithMany()
+                    .HasForeignKey(x => x.SubjectId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<DataSubject>()
+                    .WithMany()
+                    .HasForeignKey(x => x.ActorSubjectId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<SourceDocument>()
+                    .WithMany()
+                    .HasForeignKey(x => x.SourceDocumentId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<FactClaim>()
+                    .WithMany()
+                    .HasForeignKey(x => x.SupersedesId)
+                    .OnDelete(DeleteBehavior.Restrict);
             });
             b.Entity<FactConflict>(e =>
             {
@@ -157,17 +185,41 @@ public static class CoreModel
                 e.Property(x => x.Lens).IsRequired().HasMaxLength(50);
                 e.Property(x => x.FactKey).IsRequired().HasMaxLength(500);
                 e.Property(x => x.Resolution).HasMaxLength(30);
-                e.HasIndex(x => new { x.SubjectId, x.Lens, x.FactKey, x.ResolvedAt });
+                e.HasIndex(x => new
+                {
+                    x.SubjectId,
+                    x.Lens,
+                    x.FactKey,
+                    x.ResolvedAt,
+                });
                 e.HasIndex(x => x.HouseholdId);
                 e.HasIndex(x => x.ExistingClaimId);
                 e.HasIndex(x => x.IncomingClaimId);
                 e.HasIndex(x => x.ResolvedClaimId);
-                e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<FactClaim>().WithMany().HasForeignKey(x => x.ExistingClaimId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<FactClaim>().WithMany().HasForeignKey(x => x.IncomingClaimId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<FactClaim>().WithMany().HasForeignKey(x => x.ResolvedClaimId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
-                e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.ResolvedBy).OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<Household>()
+                    .WithMany()
+                    .HasForeignKey(x => x.HouseholdId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<FactClaim>()
+                    .WithMany()
+                    .HasForeignKey(x => x.ExistingClaimId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<FactClaim>()
+                    .WithMany()
+                    .HasForeignKey(x => x.IncomingClaimId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<FactClaim>()
+                    .WithMany()
+                    .HasForeignKey(x => x.ResolvedClaimId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<DataSubject>()
+                    .WithMany()
+                    .HasForeignKey(x => x.SubjectId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<DataSubject>()
+                    .WithMany()
+                    .HasForeignKey(x => x.ResolvedBy)
+                    .OnDelete(DeleteBehavior.Restrict);
             });
         }
     }

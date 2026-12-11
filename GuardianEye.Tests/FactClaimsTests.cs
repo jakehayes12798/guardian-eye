@@ -1,6 +1,6 @@
+using System.Text.Json;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Tools;
-using System.Text.Json;
 
 namespace GuardianEye.Tests;
 
@@ -14,9 +14,36 @@ public class FactClaimsTests(DbFixture fixture)
     {
         var person = fixture.NewPerson("ClaimSubject");
         await using var db = fixture.Core();
-        var original = await FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "Condition|loinc|1234|2026-01-01", "{\"value\":\"present\"}", "portal", "portal:synthetic-a");
-        var replay = await FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "Condition|loinc|1234|2026-01-01", "{\"value\":\"present\"}", "portal", "portal:synthetic-a");
-        var competing = await FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "Condition|loinc|1234|2026-01-01", "{\"value\":\"absent\"}", "document", "document:synthetic-b");
+        var original = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|loinc|1234|2026-01-01",
+            "{\"value\":\"present\"}",
+            "portal",
+            "portal:synthetic-a"
+        );
+        var replay = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|loinc|1234|2026-01-01",
+            "{\"value\":\"present\"}",
+            "portal",
+            "portal:synthetic-a"
+        );
+        var competing = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|loinc|1234|2026-01-01",
+            "{\"value\":\"absent\"}",
+            "document",
+            "document:synthetic-b"
+        );
 
         Assert.Equal(original.Claim.Id, replay.Claim.Id);
         Assert.Null(replay.Conflict);
@@ -25,8 +52,17 @@ public class FactClaimsTests(DbFixture fixture)
         Assert.False(competing.Claim.IsEffective);
 
         await FactClaims.ResolveAsync(db, competing.Conflict!.Id, competing.Claim.Id, person.Id);
-        Assert.True(await db.FactClaims.Where(c => c.SubjectId == person.Id && c.IsEffective).AnyAsync(c => c.Id == competing.Claim.Id));
-        Assert.NotNull(await db.FactConflicts.Where(c => c.Id == competing.Conflict.Id).Select(c => c.ResolvedAt).SingleAsync());
+        Assert.True(
+            await db
+                .FactClaims.Where(c => c.SubjectId == person.Id && c.IsEffective)
+                .AnyAsync(c => c.Id == competing.Claim.Id)
+        );
+        Assert.NotNull(
+            await db
+                .FactConflicts.Where(c => c.Id == competing.Conflict.Id)
+                .Select(c => c.ResolvedAt)
+                .SingleAsync()
+        );
     }
 
     /// <summary>Rejects malformed claim values and unsupported source types with actionable validation messages.</summary>
@@ -35,8 +71,30 @@ public class FactClaimsTests(DbFixture fixture)
     {
         var person = fixture.NewPerson("ClaimValidation");
         await using var db = fixture.Core();
-        var valueError = await Assert.ThrowsAsync<ArgumentException>(() => FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "fact", "not-json", "portal", "synthetic"));
-        var sourceError = await Assert.ThrowsAsync<ArgumentException>(() => FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "fact", "{}", "unknown", "synthetic"));
+        var valueError = await Assert.ThrowsAsync<ArgumentException>(() =>
+            FactClaims.AssertAsync(
+                db,
+                fixture.HouseholdId,
+                person.Id,
+                "health",
+                "fact",
+                "not-json",
+                "portal",
+                "synthetic"
+            )
+        );
+        var sourceError = await Assert.ThrowsAsync<ArgumentException>(() =>
+            FactClaims.AssertAsync(
+                db,
+                fixture.HouseholdId,
+                person.Id,
+                "health",
+                "fact",
+                "{}",
+                "unknown",
+                "synthetic"
+            )
+        );
         Assert.Contains("valid JSON", valueError.Message);
         Assert.Contains("portal, document, or user", sourceError.Message);
     }
@@ -47,9 +105,29 @@ public class FactClaimsTests(DbFixture fixture)
     {
         var person = fixture.NewPerson("ClaimReactivation");
         await using var db = fixture.Core();
-        var first = await FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "Condition|synthetic", "{\"value\":\"present\"}", "user", "user:synthetic", claimType: "self_reported");
+        var first = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic",
+            "{\"value\":\"present\"}",
+            "user",
+            "user:synthetic",
+            claimType: "self_reported"
+        );
         await FactClaims.StopSelfReportAsync(db, first.Claim.Id, person.Id);
-        var reasserted = await FactClaims.AssertAsync(db, fixture.HouseholdId, person.Id, "health", "Condition|synthetic", "{\"value\":\"present\"}", "user", "user:synthetic", claimType: "self_reported");
+        var reasserted = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic",
+            "{\"value\":\"present\"}",
+            "user",
+            "user:synthetic",
+            claimType: "self_reported"
+        );
 
         Assert.NotEqual(first.Claim.Id, reasserted.Claim.Id);
         Assert.True(reasserted.Claim.IsEffective);
@@ -62,10 +140,14 @@ public class FactClaimsTests(DbFixture fixture)
     public async Task PetToolWritesSharedUserProvenance()
     {
         var tools = fixture.Get<PetsTools>();
-        var pet = JsonDocument.Parse(await tools.AddPet($"Synthetic Pet {Guid.NewGuid():N}", "Cat"));
+        var pet = JsonDocument.Parse(
+            await tools.AddPet($"Synthetic Pet {Guid.NewGuid():N}", "Cat")
+        );
         var subjectId = pet.RootElement.GetProperty("Id").GetGuid();
         using var db = fixture.Core();
-        var claim = await db.FactClaims.SingleAsync(c => c.SubjectId == subjectId && c.Lens == "pets" && c.FactKey == $"profile:{subjectId:N}");
+        var claim = await db.FactClaims.SingleAsync(c =>
+            c.SubjectId == subjectId && c.Lens == "pets" && c.FactKey == $"profile:{subjectId:N}"
+        );
 
         Assert.Equal("user", claim.SourceKind);
         Assert.NotEqual(default, claim.AssertedAt);

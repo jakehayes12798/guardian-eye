@@ -71,14 +71,19 @@ public class HealthResource
 
     /// <summary>Provider or self_reported, for Health Lens interpretation.</summary>
     public string SourceKind { get; set; } = "provider";
+
     /// <summary>Portal, document or user, for shared provenance across Lenses.</summary>
     public string SourceType { get; set; } = "document";
+
     /// <summary>Person who made the assertion; distinct from <see cref="SubjectId"/> for guardian reports.</summary>
     public Guid? ReporterId { get; set; }
+
     /// <summary>When this source asserted the resource, independent of clinical effective time.</summary>
     public DateTimeOffset AssertedAt { get; set; } = DateTimeOffset.UtcNow;
+
     /// <summary>Current or stopped; stopping creates a new version and keeps prior assertions.</summary>
     public string ClaimStatus { get; set; } = "current";
+
     /// <summary>Shared core claim row for this assertion.</summary>
     public Guid? FactClaimId { get; set; }
 

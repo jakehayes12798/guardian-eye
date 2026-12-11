@@ -480,7 +480,17 @@ public partial class PetsTools(
             }
         );
         await db.SaveChangesAsync();
-        await AssertPetFactAsync(p.SubjectId, p.SubjectId, "profile", new { name = p.Subject!.DisplayName, profile = p, aliases = p.Aliases.Select(a => a.Alias).ToArray() });
+        await AssertPetFactAsync(
+            p.SubjectId,
+            p.SubjectId,
+            "profile",
+            new
+            {
+                name = p.Subject!.DisplayName,
+                profile = p,
+                aliases = p.Aliases.Select(a => a.Alias).ToArray(),
+            }
+        );
         return Ser(new { updated = p.Subject!.DisplayName });
     }
 
@@ -740,7 +750,14 @@ public partial class PetsTools(
         var household = await Household(db);
         var p = await FindPet(db, pet);
         await using var core = await coreFactory.CreateDbContextAsync();
-        var result = await PetPortalImporter.ImportAsync(db, core, documents, household, p, recordsJson);
+        var result = await PetPortalImporter.ImportAsync(
+            db,
+            core,
+            documents,
+            household,
+            p,
+            recordsJson
+        );
         return Ser(result);
     }
 
@@ -777,7 +794,14 @@ public partial class PetsTools(
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
-    private async Task AssertPetFactAsync(Guid petId, Guid recordId, string kind, object value, Guid? sourceDocumentId = null, string? sourceKind = null)
+    private async Task AssertPetFactAsync(
+        Guid petId,
+        Guid recordId,
+        string kind,
+        object value,
+        Guid? sourceDocumentId = null,
+        string? sourceKind = null
+    )
     {
         await using var core = await coreFactory.CreateDbContextAsync();
         var subject = await core.DataSubjects.FirstAsync(s => s.Id == petId);
@@ -785,15 +809,26 @@ public partial class PetsTools(
         var factKey = value switch
         {
             Visit visit => $"visit:{visit.Date:yyyy-MM-dd}",
-            Vaccination vaccination => $"vaccination:{vaccination.Vaccine.Trim().ToLowerInvariant()}:{vaccination.AdministeredOn:yyyy-MM-dd}",
-            Medication medication => $"medication:{medication.Name.Trim().ToLowerInvariant()}:{medication.StartedOn:yyyy-MM-dd}",
+            Vaccination vaccination =>
+                $"vaccination:{vaccination.Vaccine.Trim().ToLowerInvariant()}:{vaccination.AdministeredOn:yyyy-MM-dd}",
+            Medication medication =>
+                $"medication:{medication.Name.Trim().ToLowerInvariant()}:{medication.StartedOn:yyyy-MM-dd}",
             Condition condition => $"condition:{condition.Name.Trim().ToLowerInvariant()}",
-            Measurement measurement => $"measurement:{measurement.Kind.Trim().ToLowerInvariant()}:{measurement.ObservedOn:yyyy-MM-dd}",
+            Measurement measurement =>
+                $"measurement:{measurement.Kind.Trim().ToLowerInvariant()}:{measurement.ObservedOn:yyyy-MM-dd}",
             _ => $"{kind}:{recordId:N}",
         };
-        await FactClaims.AssertAsync(core, subject.HouseholdId, petId, "pets", factKey,
-            JsonSerializer.Serialize(value), kindValue, $"{kindValue}:{sourceDocumentId?.ToString("N") ?? "household"}:{recordId:N}",
-            sourceDocumentId: sourceDocumentId);
+        await FactClaims.AssertAsync(
+            core,
+            subject.HouseholdId,
+            petId,
+            "pets",
+            factKey,
+            JsonSerializer.Serialize(value),
+            kindValue,
+            $"{kindValue}:{sourceDocumentId?.ToString("N") ?? "household"}:{recordId:N}",
+            sourceDocumentId: sourceDocumentId
+        );
     }
 
     private static DateOnly? D(string? s) =>

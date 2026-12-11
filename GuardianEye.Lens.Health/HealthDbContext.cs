@@ -90,9 +90,17 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
                 .HasDefaultValue(Models.Sensitivity.Standard);
             e.Property(x => x.SourceRecordId).HasMaxLength(200);
             e.Property(x => x.ContentHash).IsRequired().HasMaxLength(64);
-            e.HasOne<DataSubject>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.ReporterId)
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.FactClaimId).IsUnique();
-            e.HasIndex(x => new { x.SubjectId, x.SourceKind, x.AssertedAt });
+            e.HasIndex(x => new
+            {
+                x.SubjectId,
+                x.SourceKind,
+                x.AssertedAt,
+            });
             e.Property(x => x.MappingVersion).IsRequired().HasMaxLength(50);
             e.HasOne<DataSubject>()
                 .WithMany()

@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -13,7 +13,8 @@ public partial class AddFactClaims : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.Sql("""
+        migrationBuilder.Sql(
+            """
             CREATE TABLE core.fact_claim (
                 "Id" uuid PRIMARY KEY,
                 "HouseholdId" uuid NOT NULL REFERENCES core.household("Id") ON DELETE RESTRICT,
@@ -58,7 +59,8 @@ public partial class AddFactClaims : Migration
             CREATE INDEX ix_fact_conflict_existing_claim ON core.fact_conflict ("ExistingClaimId");
             CREATE INDEX ix_fact_conflict_incoming_claim ON core.fact_conflict ("IncomingClaimId");
             CREATE INDEX ix_fact_conflict_resolved_claim ON core.fact_conflict ("ResolvedClaimId");
-            """);
+            """
+        );
     }
 
     /// <inheritdoc />
