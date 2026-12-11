@@ -88,7 +88,10 @@ public class ProviderDirectoryTests(DbFixture fx)
         Assert.False(partialSync.NeedsSignIn);
         var partialError = Assert.IsType<string>(partialSync.LastError);
         Assert.Contains("imported available data", partialError);
-        Assert.Contains("document fetch skipped because the configured limit was reached", partialError);
+        Assert.Contains(
+            "document fetch skipped because the configured limit was reached",
+            partialError
+        );
         Assert.Contains("connection is still active", partialError);
         Assert.DoesNotContain("start_epic_connection", partialError);
         Assert.DoesNotContain(overview.Connections, c => c.Person == other.Name); // someone else's connection is not shown
