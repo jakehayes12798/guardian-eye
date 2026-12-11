@@ -9,6 +9,7 @@ using GuardianEye.Lens.Finance.Models;
 using GuardianEye.Lens.Finance.Services;
 using GuardianEye.Lens.Finance.Tools;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace GuardianEye.Tests;
 
@@ -849,5 +850,67 @@ public class FinanceTests(DbFixture fx)
         public DateTimeOffset Now { get; set; } = start;
 
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+}
+
+/// <summary>Checks Finance Lens selection of Plaid's production and sandbox API environments.</summary>
+public sealed class PlaidEnvironmentTests
+{
+    /// <summary>Uses Plaid Production when no environment setting is supplied.</summary>
+    [Fact]
+    public void Plaid_environment_defaults_to_production()
+    {
+        var options = PlaidLinkOptions.From(new ConfigurationBuilder().Build());
+
+        Assert.Equal(Going.Plaid.Environment.Production, options.PlaidEnvironment);
+    }
+
+    /// <summary>Maps an explicitly configured supported environment to its Plaid API environment.</summary>
+    /// <param name="configured">The environment name supplied in configuration.</param>
+    /// <param name="expected">The Plaid API environment selected by the Finance Lens.</param>
+    [Theory]
+    [InlineData("Production", Going.Plaid.Environment.Production)]
+    [InlineData("Sandbox", Going.Plaid.Environment.Sandbox)]
+    [InlineData("production", Going.Plaid.Environment.Production)]
+    public void Plaid_environment_maps_supported_configuration(
+        string configured,
+        Going.Plaid.Environment expected
+    )
+    {
+        var options = PlaidLinkOptions.From(
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["GuardianEye:Plaid:Environment"] = configured,
+                    }
+                )
+                .Build()
+        );
+
+        Assert.Equal(expected, options.PlaidEnvironment);
+    }
+
+    /// <summary>Rejects an unsupported environment with the setting name, value, and valid next steps.</summary>
+    /// <param name="configured">The invalid environment value.</param>
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("")]
+    public void Plaid_environment_rejects_unsupported_configuration(string configured)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?> { ["GuardianEye:Plaid:Environment"] = configured }
+            )
+            .Build();
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            PlaidLinkOptions.From(configuration)
+        );
+
+        Assert.Contains("GuardianEye:Plaid:Environment", exception.Message);
+        Assert.Contains(configured, exception.Message);
+        Assert.Contains("Production", exception.Message);
+        Assert.Contains("Sandbox", exception.Message);
     }
 }
