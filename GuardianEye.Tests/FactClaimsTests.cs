@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Tools;
+using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Tests;
 
