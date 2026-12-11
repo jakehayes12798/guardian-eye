@@ -20,6 +20,7 @@ public sealed class PlaidLinkOptions
     public string Environment { get; set; } = "Production";
 
     /// <summary>The Plaid API environment selected by <see cref="Environment">Environment</see>.</summary>
+    /// <exception cref="InvalidOperationException">When <see cref="Environment">Environment</see> is not <c>Production</c> or <c>Sandbox</c>.</exception>
     public Going.Plaid.Environment PlaidEnvironment =>
         string.Equals(Environment, "Production", StringComparison.OrdinalIgnoreCase)
             ? Going.Plaid.Environment.Production
