@@ -72,4 +72,96 @@ $otherSecret = $secretPlan | Where-Object { $_.name -eq 'SYNTHETIC_OTHER_SECRET'
 Assert-True ($allowList.value -eq 'synthetic-owner,synthetic-member') 'the Auth0 allow-list is updated with the planned identities'
 Assert-True ($null -eq $otherSecret.value) 'other Auth0 secret values are preserved by sending only their names'
 
+# Exercise the orchestration with mocked external boundaries and verify partial failures stop later writes.
+$global:OnboardingCalls = [System.Collections.Generic.List[string]]::new()
+$global:OnboardingFailure = ''
+function Get-GatewaySettings([string]$ProjectPath) {
+    return @{ 'Gateway:Authority' = $authority; 'Gateway:Users:0:Subject' = $ownerSubject }
+}
+function Test-Admin { return $true }
+function Get-Command {
+    param([string]$Name, [switch]$ErrorAction)
+    if ($Name -eq 'bws') { return [pscustomobject]@{ Name = 'bws'; Source = 'bws.exe' } }
+    return $null
+}
+function Read-Host { param([string]$Prompt, [switch]$AsSecureString) ConvertTo-SecureString 'synthetic-password' -AsPlainText -Force }
+function Get-Auth0AllowListAction { $global:OnboardingCalls.Add('auth0-read'); return [pscustomobject]@{ id = 'synthetic-action' } }
+function Invoke-CheckedDotnet {
+    param([string]$ProjectPath, [string[]]$Arguments, [string]$Step)
+    $global:OnboardingCalls.Add($Step)
+    if ($global:OnboardingFailure -eq $Step) { throw "synthetic failure at $Step" }
+}
+function Set-GatewayUserSecret {
+    param([string]$ProjectPath, [string]$Key, [string]$Value)
+    $global:OnboardingCalls.Add("secret:$Key")
+    if ($global:OnboardingFailure -eq "secret:$Key") { throw 'synthetic secret save failure' }
+}
+function Update-Auth0AllowList {
+    $global:OnboardingCalls.Add('auth0-update')
+    if ($global:OnboardingFailure -eq 'auth0-update') { throw 'synthetic Auth0 deploy failure' }
+}
+function Invoke-GatewayInstaller([hashtable]$Arguments) {
+    $global:OnboardingCalls.Add('installer')
+    $global:InstallerArguments = $Arguments
+    $global:LASTEXITCODE = 0
+    if ($global:OnboardingFailure -eq 'installer') { throw 'synthetic installer failure' }
+}
+
+$Name = 'Synthetic member'
+$Subject = $newSubject
+$Access = 'read'
+$Auth0ActionName = 'GuardianEye allow-list'
+$InstallDir = 'D:\Synthetic\gateway'
+$ConfigDir = 'D:\Synthetic\config'
+$LogDir = 'D:\Synthetic\logs'
+$DocumentRoot = 'D:\Synthetic\documents'
+$DryRun = $false
+$env:AUTH0_MANAGEMENT_TOKEN = 'synthetic-token'
+$env:BWS_ACCESS_TOKEN = 'synthetic-bws-token'
+try {
+    $global:OnboardingFailure = ''
+    $global:OnboardingCalls.Clear()
+    Invoke-HouseholdMemberOnboarding
+    Assert-True ((@($global:OnboardingCalls) -join '|') -eq 'auth0-read|Health Lens person creation|Health Lens account linking|secret:Gateway:Users:1:Subject|secret:Gateway:Users:1:Name|secret:Gateway:Users:1:Access|auth0-update|installer') 'successful onboarding follows the safe operation order'
+    foreach ($pathName in 'InstallDir', 'ConfigDir', 'LogDir', 'DocumentRoot') {
+        Assert-True ($global:InstallerArguments[$pathName] -eq (Get-Variable $pathName -ValueOnly)) "custom $pathName is forwarded to the Gateway installer"
+    }
+
+    $DryRun = $true
+    $global:OnboardingCalls.Clear()
+    Invoke-HouseholdMemberOnboarding
+    Assert-True ($global:OnboardingCalls.Count -eq 0) 'dry run does not call any external write operation'
+    $DryRun = $false
+
+    $global:OnboardingFailure = 'Health Lens person creation'
+    $global:OnboardingCalls.Clear()
+    $failure = $null
+    try { Invoke-HouseholdMemberOnboarding } catch { $failure = $_.Exception.Message }
+    Assert-True ($failure -like '*Health Lens person creation*') 'person creation failure is reported with its cause'
+    Assert-True (-not ($global:OnboardingCalls -contains 'auth0-update' -or $global:OnboardingCalls -contains 'installer')) 'a person creation failure prevents Auth0 and service updates'
+
+    $global:OnboardingFailure = 'secret:Gateway:Users:1:Name'
+    $global:OnboardingCalls.Clear()
+    $failure = $null
+    try { Invoke-HouseholdMemberOnboarding } catch { $failure = $_.Exception.Message }
+    Assert-True ($failure -like '*Gateway User Secrets were not fully updated*') 'a partial secret save reports that the member has not gained Gateway access'
+    Assert-True (-not ($global:OnboardingCalls -contains 'auth0-update' -or $global:OnboardingCalls -contains 'installer')) 'a partial secret save prevents Auth0 and service updates'
+
+    $global:OnboardingFailure = 'auth0-update'
+    $global:OnboardingCalls.Clear()
+    $failure = $null
+    try { Invoke-HouseholdMemberOnboarding } catch { $failure = $_.Exception.Message }
+    Assert-True ($failure -like '*Auth0 allow-list was not confirmed*') 'Auth0 failure reports completed writes and the remaining action'
+    Assert-True (-not ($global:OnboardingCalls -contains 'installer')) 'an Auth0 failure prevents the service reinstall'
+
+    $global:OnboardingFailure = 'installer'
+    $global:OnboardingCalls.Clear()
+    $failure = $null
+    try { Invoke-HouseholdMemberOnboarding } catch { $failure = $_.Exception.Message }
+    Assert-True ($failure -like '*Gateway service installation failed*') 'installer failure reports the completed steps and recovery command'
+} finally {
+    Remove-Item Env:AUTH0_MANAGEMENT_TOKEN, Env:BWS_ACCESS_TOKEN -ErrorAction SilentlyContinue
+    Remove-Item Function:\Get-Command, Function:\Read-Host -ErrorAction SilentlyContinue
+}
+
 Write-Host 'Household member onboarding checks passed.'

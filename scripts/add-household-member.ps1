@@ -13,6 +13,8 @@
 
   AUTH0_MANAGEMENT_TOKEN must contain a short-lived Auth0 Management API token with read:actions,
   update:actions and deploy:actions. The token is read from the environment and is never printed.
+  If the Gateway service uses custom folders, pass the same -InstallDir, -ConfigDir, -LogDir and
+  -DocumentRoot values used for its existing installation.
 #>
 [CmdletBinding()]
 param(
@@ -21,25 +23,20 @@ param(
     [ValidateSet('read', 'write')]
     [string]$Access = 'read',
     [string]$Auth0ActionName = 'GuardianEye allow-list',
+    [string]$InstallDir,
+    [string]$ConfigDir,
+    [string]$LogDir,
+    [string]$DocumentRoot,
     [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 
 function Get-GatewaySettings([string]$ProjectPath) {
-    $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
-    if (-not $dotnet) { throw "dotnet was not found on PATH. Install the .NET SDK, then rerun scripts/add-household-member.ps1." }
-    $lines = @(& $dotnet.Source user-secrets list --project $ProjectPath 2>&1)
-    $exitCode = $LASTEXITCODE
-    if ($exitCode -ne 0) {
-        $cause = [string]::Join(' ', [string[]]$lines)
-        if (-not $cause) { $cause = 'dotnet returned no diagnostic output.' }
-        throw "Could not read Gateway User Secrets (exit code $exitCode): $cause Next: run this as the Windows user who configured GuardianEye.Gateway User Secrets."
-    }
-    $settings = @{}
-    foreach ($line in $lines) {
-        if ([string]$line -match '^(?<key>.+?) = (?<value>.*)$') { $settings[$Matches.key] = $Matches.value }
-    }
+    $readerPath = Join-Path $PSScriptRoot 'gateway-secret-prompts.ps1'
+    if (-not (Test-Path -LiteralPath $readerPath)) { throw "Shared Gateway User Secrets reader was not found at '$readerPath'. Restore scripts/gateway-secret-prompts.ps1 before onboarding a member." }
+    . $readerPath
+    $settings = Read-GatewayUserSecrets -ProjectPath $ProjectPath
     if (-not $settings.ContainsKey('Gateway:Authority')) {
         throw "Gateway:Authority is missing from Gateway User Secrets. Set the Gateway OIDC issuer before onboarding a member."
     }
@@ -197,6 +194,11 @@ function Test-Admin {
     ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Invoke-GatewayInstaller([hashtable]$Arguments) {
+    $installer = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
+    & $installer @Arguments
+}
+
 function Invoke-HouseholdMemberOnboarding {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $gatewayProject = Join-Path $repoRoot 'GuardianEye.Gateway'
@@ -266,7 +268,12 @@ function Invoke-HouseholdMemberOnboarding {
     }
 
     $installer = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
-    try { & $installer -SkipPublish -PostgresAdminPassword $postgresPassword }
+    $installerArguments = @{ SkipPublish = $true; PostgresAdminPassword = $postgresPassword }
+    foreach ($pathName in 'InstallDir', 'ConfigDir', 'LogDir', 'DocumentRoot') {
+        $pathValue = Get-Variable -Name $pathName -ValueOnly -Scope 1 -ErrorAction SilentlyContinue
+        if (-not [string]::IsNullOrWhiteSpace([string]$pathValue)) { $installerArguments[$pathName] = $pathValue }
+    }
+    try { Invoke-GatewayInstaller $installerArguments }
     catch {
         throw "The person, account link, Gateway User Secrets and Auth0 allow-list were updated, but Gateway service installation failed: $($_.Exception.Message) Next: resolve the installer error and run scripts/install-gateway-service.ps1 -SkipPublish from an elevated PowerShell session."
     }
