@@ -16,8 +16,8 @@ namespace GuardianEye.Lens.Finance.Services;
 /// </summary>
 public sealed class PlaidLinkOptions
 {
-    /// <summary><c>Sandbox</c> or <c>Production</c>.</summary>
-    public string Environment { get; set; } = "Sandbox";
+    /// <summary><c>Production</c> by default; use <c>Sandbox</c> only when explicitly configured.</summary>
+    public string Environment { get; set; } = "Production";
     public string? ClientIdSecretId { get; set; }
     public string? ClientSecretSecretId { get; set; }
 
@@ -32,6 +32,13 @@ public sealed class PlaidLinkOptions
         var o = new PlaidLinkOptions();
         config.GetSection("GuardianEye:Plaid").Bind(o);
         o.PublicUrl ??= config["Gateway:PublicUrl"];
+        if (
+            !string.Equals(o.Environment, "Production", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(o.Environment, "Sandbox", StringComparison.OrdinalIgnoreCase)
+        )
+            throw new InvalidOperationException(
+                $"Unsupported GuardianEye:Plaid:Environment value '{o.Environment}'. Set it to 'Production' for live bank connections or 'Sandbox' for test data."
+            );
         return o;
     }
 
