@@ -4,6 +4,7 @@ using GuardianEye.Lens.Health.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GuardianEye.Lens.Health;
 
@@ -24,6 +25,7 @@ public static class HealthServiceCollectionExtensions
             o.UseGuardianEyePostgres(connectionString, HealthDbContext.Schema)
         );
         services.AddSingleton<AccessService>();
+        services.TryAddSingleton<CareReminderService>();
         services.AddSingleton<ProviderDirectory>();
         services.AddSingleton(sp => new HealthImporter(
             sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),

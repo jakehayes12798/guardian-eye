@@ -2,6 +2,7 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GuardianEye.Lens.Pets;
 
@@ -20,6 +21,7 @@ public static class PetsServiceCollectionExtensions
         services.AddDbContextFactory<PetsDbContext>(o =>
             o.UseGuardianEyePostgres(connectionString, PetsDbContext.Schema)
         );
+        services.TryAddSingleton<CareReminderService>();
         services.AddSingleton(sp => new DocumentStore(
             sp.GetRequiredService<IDbContextFactory<PetsDbContext>>(),
             documentRoot

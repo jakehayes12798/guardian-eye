@@ -8,6 +8,7 @@ public static class PetsInstructions
         + "names, ages, birthdays, breed, weight, vet visits, vaccinations and when they are due, medications, conditions, lab results, "
         + "microchips, vet documents), call these tools instead of answering from memory or asking the user to name the app. "
         + "By default only active pets are returned; include deceased or missing pets only when the user names one or asks about all pets they ever had. "
+        + "Use get_upcoming_due for scheduled vaccine and medication reminders. Items without explicit due dates are not reminders; reminder opt-in, completion, and dismissal do not change medical records. "
         + "Only state what the records contain, say plainly when something is missing or marked approximate, and never guess. "
         + "Writes (adding or correcting records) should be confirmed with the user in plain words first. "
         + "For a Shepherd Pet Portal import, the clinic Open API is clinic-controlled; do not ask a pet owner for clinic API keys or call it unless the clinic has explicitly configured an integration. "

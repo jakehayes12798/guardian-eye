@@ -4,7 +4,8 @@ namespace GuardianEye.Lens.Health;
 public static class HealthInstructions
 {
     public const string Text =
-        "Health tools (list_health_people, search_health_records, get_health_record, list_health_documents, list_health_shares, "
+        "Health tools (list_health_people, search_health_records, get_health_record, get_health_reminders, set_health_reminder_due_date, "
+        + "set_health_reminder_opt_in, complete_health_reminder, dismiss_health_reminder, list_health_documents, list_health_shares, "
         + "get_health_access_log, revoke_health_share) hold the household's private health records. Use them for any question about a "
         + "person's health, medications, conditions, allergies, immunizations, lab results, vitals or appointments, without being told the app's name. "
         + "Health records are private to each person. Only look at the signed-in person's own records unless they ask about someone who has shared with them or about their child. "

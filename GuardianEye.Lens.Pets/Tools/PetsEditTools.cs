@@ -115,9 +115,21 @@ public partial class PetsTools
     [
         McpServerTool(Name = "update_medication"),
         Description(
-            "Corrects a medication by id; also use it to set endedOn when a course finishes. Pass \"\" to clear a field. Logged in the change log."
+            "Corrects a medication by id; also use it to set endedOn when a course finishes and nextDueOn when a review or renewal is due. Pass \"\" to clear a field. Logged in the change log."
         )
     ]
+    /// <summary>Corrects a medication's recorded fields, including its review or renewal due date.</summary>
+    /// <param name="id">The medication identifier.</param>
+    /// <param name="name">The medication name.</param>
+    /// <param name="dose">The recorded dose.</param>
+    /// <param name="route">The recorded route.</param>
+    /// <param name="frequency">The recorded frequency.</param>
+    /// <param name="startedOn">The start date in yyyy-MM-dd format.</param>
+    /// <param name="endedOn">The end date in yyyy-MM-dd format.</param>
+    /// <param name="nextDueOn">The review or renewal date in yyyy-MM-dd format.</param>
+    /// <param name="reason">The recorded reason.</param>
+    /// <param name="sourceDocumentId">The source document identifier.</param>
+    /// <returns>The updated medication identifier.</returns>
     public async Task<string> UpdateMedication(
         string id,
         string? name = null,
@@ -126,6 +138,7 @@ public partial class PetsTools
         string? frequency = null,
         string? startedOn = null,
         string? endedOn = null,
+        string? nextDueOn = null,
         string? reason = null,
         string? sourceDocumentId = null
     )
@@ -141,6 +154,7 @@ public partial class PetsTools
         m.Reason = S(m.Reason, reason);
         m.StartedOn = Dt(m.StartedOn, startedOn);
         m.EndedOn = Dt(m.EndedOn, endedOn);
+        m.NextDueOn = Dt(m.NextDueOn, nextDueOn);
         m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
         Log(db, "update", "medication", m.Id, m.PetId, before, m);
         await db.SaveChangesAsync();
