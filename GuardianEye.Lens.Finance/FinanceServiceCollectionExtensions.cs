@@ -60,11 +60,7 @@ public static class FinanceServiceCollectionExtensions
     {
         var clientId = PlaidSecrets.Read(options.ClientIdSecretId, "Plaid client id");
         var secret = PlaidSecrets.Read(options.ClientSecretSecretId, "Plaid client secret");
-        return new PlaidClient(
-            options.PlaidEnvironment,
-            secret: secret,
-            clientId: clientId
-        );
+        return new PlaidClient(options.PlaidEnvironment, secret: secret, clientId: clientId);
     }
 }
 
