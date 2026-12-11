@@ -151,7 +151,9 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
                 + "VALUES (@id, now(), @action, @kind, @record_id, NULL, '{}'::jsonb, NULL, @actor, @origin, @request_id)";
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("action", "imported"));
-            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("kind", "source_document"));
+            petAuditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<string>("kind", "source_document")
+            );
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("record_id", Guid.NewGuid()));
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("actor", "Synthetic audit actor"));
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("origin", "test"));

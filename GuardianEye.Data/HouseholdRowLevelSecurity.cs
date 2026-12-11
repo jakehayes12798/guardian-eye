@@ -107,7 +107,7 @@ public static partial class HouseholdRowLevelSecurity
     {
         if (!IdentifierPattern().IsMatch(value))
             throw new ArgumentException(
-                $"'{value}' is not a valid PostgreSQL identifier.",
+                $"'{value}' is not a valid RLS identifier; use an ASCII letter followed by ASCII letters, digits, or underscores.",
                 nameof(value)
             );
     }
