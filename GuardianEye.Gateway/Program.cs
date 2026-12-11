@@ -163,9 +163,7 @@ builder.Services.AddSingleton(options);
 
 // The Gateway binds only to loopback. Trust one forwarded client address only when the direct peer is local; remote callers
 // cannot choose their rate-limit partition by supplying X-Forwarded-For.
-builder.Services.Configure<ForwardedHeadersOptions>(o =>
-    GatewayForwardedHeaders.Configure(o)
-);
+builder.Services.Configure<ForwardedHeadersOptions>(o => GatewayForwardedHeaders.Configure(o));
 
 string CallerPartition(HttpContext context)
 {
