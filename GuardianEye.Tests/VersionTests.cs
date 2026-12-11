@@ -42,4 +42,13 @@ public class VersionTests
         Assert.True(GatewayPolicy.Allows("write", "get_guardianeye_version"));
         Assert.False(GatewayPolicy.Allows(null, "get_guardianeye_version"));
     }
+
+    /// <summary>The pet FHIR export is available only to authenticated read or write accounts.</summary>
+    [Fact]
+    public void The_pet_FHIR_export_is_available_to_read_and_write_accounts_but_not_to_unknown_ones()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "export_pet_fhir"));
+        Assert.True(GatewayPolicy.Allows("write", "export_pet_fhir"));
+        Assert.False(GatewayPolicy.Allows(null, "export_pet_fhir"));
+    }
 }

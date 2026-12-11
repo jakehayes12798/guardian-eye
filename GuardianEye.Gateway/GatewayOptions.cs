@@ -142,6 +142,7 @@ public static class GatewayPolicy
     [
         "list_pets",
         "get_pet_record",
+        "export_pet_fhir",
         "get_measurement_history",
         "get_upcoming_due",
         "list_documents",
@@ -178,6 +179,7 @@ public static class GatewayPolicy
 
     // start_epic_connection is remote by design (ADR-0019): it only hands back a sign-in link, for a person the caller may connect.
     // start_plaid_link is remote by the same reasoning: it only hands back a Plaid Link address for a person the caller may link, and sync_finance_item only refreshes data the caller may already read.
+    // export_pet_fhir is remote by design: it is a read-only view of the same pet records that get_pet_record exposes.
     // Never remote: import_document and import_health_file (they read files on the host PC), import_pet_portal_records (it writes a user-supplied portal snapshot locally), share_health_data and add_health_provider (they widen access or add sources),
     // and every edit and delete tool. Health tools only ever return what the caller's linked person may see (ADR-0017).
 
