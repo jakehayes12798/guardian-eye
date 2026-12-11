@@ -113,6 +113,7 @@ public static partial class HouseholdRowLevelSecurity
     private static string SubjectExists(string subjectIdColumn) =>
         $"EXISTS (SELECT 1 FROM core.data_subject AS scoped_subject WHERE scoped_subject.\"Id\" = \"{subjectIdColumn}\" AND scoped_subject.\"HouseholdId\" = core.current_household_id())";
 
-    [GeneratedRegex("^[a-z][a-z0-9_]*$")]
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]*$")]
     private static partial Regex IdentifierPattern();
 }
+
