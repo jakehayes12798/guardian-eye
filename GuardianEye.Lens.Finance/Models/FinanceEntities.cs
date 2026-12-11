@@ -102,6 +102,9 @@ public class IngestRun
 public class FinanceChangeLogEntry
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>The owning household, supplied by the scoped database session.</summary>
+    public Guid HouseholdId { get; set; }
     public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
     public string Action { get; set; } = "";
     public string Kind { get; set; } = "";

@@ -17,7 +17,9 @@ public static partial class HouseholdRowLevelSecurity
     {
         ValidateIdentifier(subjectIdColumn);
         var exists = SubjectExists(subjectIdColumn);
-        return nullable ? $"(\"{subjectIdColumn}\" IS NULL OR {exists})" : exists;
+        return nullable
+            ? $"(core.current_household_id() IS NOT NULL AND (\"{subjectIdColumn}\" IS NULL OR {exists}))"
+            : exists;
     }
 
     /// <summary>Builds a policy predicate requiring a household id and optional subject reference to match.</summary>

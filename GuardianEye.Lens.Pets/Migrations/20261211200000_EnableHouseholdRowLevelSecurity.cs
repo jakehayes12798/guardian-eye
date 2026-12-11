@@ -9,7 +9,16 @@ namespace GuardianEye.Lens.Pets.Migrations;
 [Migration("20261211200000_EnableHouseholdRowLevelSecurity")]
 public sealed class EnableHouseholdRowLevelSecurity : Migration
 {
-    protected override void Up(MigrationBuilder migrationBuilder) =>
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<Guid>(
+            name: "HouseholdId",
+            schema: PetsDbContext.Schema,
+            table: "change_log",
+            type: "uuid",
+            nullable: false,
+            defaultValueSql: "core.current_household_id()"
+        );
         HouseholdRowLevelSecurity.Enable(
             migrationBuilder,
             PetsDbContext.Schema,
@@ -22,11 +31,17 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
                 ["medication"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
                 ["condition"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
                 ["measurement"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
-                ["change_log"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
+                ["change_log"] = HouseholdRowLevelSecurity.HouseholdPredicate(
+                    "HouseholdId",
+                    "PetId",
+                    subjectNullable: true
+                ),
             }
         );
+    }
 
-    protected override void Down(MigrationBuilder migrationBuilder) =>
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
         HouseholdRowLevelSecurity.Disable(
             migrationBuilder,
             PetsDbContext.Schema,
@@ -39,4 +54,10 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
             "measurement",
             "change_log"
         );
+        migrationBuilder.DropColumn(
+            name: "HouseholdId",
+            schema: PetsDbContext.Schema,
+            table: "change_log"
+        );
+    }
 }

@@ -9,7 +9,16 @@ namespace GuardianEye.Lens.Finance.Migrations;
 [Migration("20261211200000_EnableHouseholdRowLevelSecurity")]
 public sealed class EnableHouseholdRowLevelSecurity : Migration
 {
-    protected override void Up(MigrationBuilder migrationBuilder) =>
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<Guid>(
+            name: "HouseholdId",
+            schema: FinanceDbContext.Schema,
+            table: "change_log",
+            type: "uuid",
+            nullable: false,
+            defaultValueSql: "core.current_household_id()"
+        );
         HouseholdRowLevelSecurity.Enable(
             migrationBuilder,
             FinanceDbContext.Schema,
@@ -27,14 +36,17 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
                 ["ingest_run"] = HouseholdRowLevelSecurity.HouseholdPredicate(
                     subjectIdColumn: "SubjectId"
                 ),
-                ["change_log"] = HouseholdRowLevelSecurity.SubjectPredicate(
+                ["change_log"] = HouseholdRowLevelSecurity.HouseholdPredicate(
+                    "HouseholdId",
                     "SubjectId",
-                    nullable: true
+                    subjectNullable: true
                 ),
             }
         );
+    }
 
-    protected override void Down(MigrationBuilder migrationBuilder) =>
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
         HouseholdRowLevelSecurity.Disable(
             migrationBuilder,
             FinanceDbContext.Schema,
@@ -44,4 +56,10 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
             "ingest_run",
             "change_log"
         );
+        migrationBuilder.DropColumn(
+            name: "HouseholdId",
+            schema: FinanceDbContext.Schema,
+            table: "change_log"
+        );
+    }
 }

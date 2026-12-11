@@ -8,6 +8,14 @@ namespace GuardianEye.Tests;
 [Collection("db")]
 public sealed class RowLevelSecurityTests(DbFixture fx)
 {
+    private static readonly string[] AuditTables =
+    [
+        "core.access_log",
+        "finance.change_log",
+        "health.change_log",
+        "pets.change_log",
+    ];
+
     private static readonly string[] ProtectedTables =
     [
         "core.household",
@@ -94,6 +102,45 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             Assert.All(ProtectedTables, table => Assert.Contains(table, found));
         }
 
+        await using (var auditColumnCommand = connection.CreateCommand())
+        {
+            auditColumnCommand.CommandText =
+                "SELECT table_schema || '.' || table_name FROM information_schema.columns "
+                + "WHERE column_name = 'HouseholdId' "
+                + "AND table_schema || '.' || table_name = ANY (@tables)";
+            auditColumnCommand.Parameters.Add(new NpgsqlParameter<string[]>("tables", AuditTables));
+            await using var reader = await auditColumnCommand.ExecuteReaderAsync();
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            while (await reader.ReadAsync())
+                found.Add(reader.GetString(0));
+            Assert.Equal(AuditTables.Length, found.Count);
+            Assert.All(AuditTables, table => Assert.Contains(table, found));
+        }
+
+        var auditId = Guid.NewGuid();
+        await using (var auditInsertCommand = connection.CreateCommand())
+        {
+            auditInsertCommand.CommandText =
+                "INSERT INTO core.access_log "
+                + "(\"Id\", \"At\", \"CallerPersonId\", \"Actor\", \"SubjectId\", "
+                + "\"Domain\", \"Tool\", \"Outcome\", \"Count\", \"Origin\", \"RequestId\") "
+                + "VALUES (@id, now(), NULL, @actor, NULL, @domain, @tool, @outcome, 0, @origin, @request_id)";
+            auditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", auditId));
+            auditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<string>("actor", "Synthetic audit actor")
+            );
+            auditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("domain", "health"));
+            auditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<string>("tool", "rls_null_reference")
+            );
+            auditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("outcome", "denied"));
+            auditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("origin", "test"));
+            auditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<string>("request_id", Guid.NewGuid().ToString("N"))
+            );
+            Assert.Equal(1, await auditInsertCommand.ExecuteNonQueryAsync());
+        }
+
         var backendId = await ScalarAsync<int>(connection, "SELECT pg_backend_pid()");
         Assert.True(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
 
@@ -108,6 +155,13 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         }
         Assert.False(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
         Assert.False(await db.Households.AnyAsync());
+        await using (var auditReadCommand = connection.CreateCommand())
+        {
+            auditReadCommand.CommandText =
+                "SELECT EXISTS (SELECT 1 FROM core.access_log WHERE \"Id\" = @id)";
+            auditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", auditId));
+            Assert.False((bool)(await auditReadCommand.ExecuteScalarAsync())!);
+        }
 
         db.DataSubjects.Add(
             new DataSubject
@@ -128,6 +182,13 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         await db.Database.CloseConnectionAsync();
         await db.Database.OpenConnectionAsync();
         Assert.True(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
+        await using (var auditReadCommand = connection.CreateCommand())
+        {
+            auditReadCommand.CommandText =
+                "SELECT EXISTS (SELECT 1 FROM core.access_log WHERE \"Id\" = @id)";
+            auditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", auditId));
+            Assert.True((bool)(await auditReadCommand.ExecuteScalarAsync())!);
+        }
         Assert.Equal(backendId, await ScalarAsync<int>(connection, "SELECT pg_backend_pid()"));
     }
 

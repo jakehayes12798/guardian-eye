@@ -216,6 +216,11 @@ namespace GuardianEye.Lens.Health.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("HouseholdId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("core.current_household_id()");
+
                     b.Property<string>("Action")
                         .IsRequired()
                         .HasMaxLength(20)

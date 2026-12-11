@@ -27,6 +27,15 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
             """
         );
 
+        migrationBuilder.AddColumn<Guid>(
+            name: "HouseholdId",
+            schema: CoreModel.Schema,
+            table: "access_log",
+            type: "uuid",
+            nullable: false,
+            defaultValueSql: "core.current_household_id()"
+        );
+
         HouseholdRowLevelSecurity.Enable(
             migrationBuilder,
             CoreModel.Schema,
@@ -61,7 +70,9 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
                     + " AND "
                     + HouseholdRowLevelSecurity.SubjectPredicate("GranteeId"),
                 ["access_log"] =
-                    HouseholdRowLevelSecurity.SubjectPredicate("SubjectId", nullable: true)
+                    HouseholdRowLevelSecurity.HouseholdPredicate("HouseholdId")
+                    + " AND "
+                    + HouseholdRowLevelSecurity.SubjectPredicate("SubjectId", nullable: true)
                     + " AND "
                     + HouseholdRowLevelSecurity.SubjectPredicate("CallerPersonId", nullable: true),
             }
@@ -81,6 +92,11 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
             "access_grant",
             "grant_event",
             "access_log"
+        );
+        migrationBuilder.DropColumn(
+            name: "HouseholdId",
+            schema: CoreModel.Schema,
+            table: "access_log"
         );
         // The Finance, Health, and Pets migration histories are independent; their policies may still use this helper.
     }
