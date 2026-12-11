@@ -112,7 +112,8 @@ public sealed class ProviderDirectory(
                 + detail
                 + " Next step: ask the assistant to reconnect with start_epic_connection and complete sign-in.";
         if (!string.IsNullOrWhiteSpace(connection.LastError))
-            return "The last sync failed." + detail
+            return "The last sync failed."
+                + detail
                 + " Next step: wait for the next automatic sync; if it fails again, ask the assistant to reconnect with start_epic_connection.";
         return null;
     }
