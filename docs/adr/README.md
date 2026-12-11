@@ -31,4 +31,4 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0018 | Health Lens data model and file import | Accepted (first slice) |
 | 0019 | Connecting Epic records from chat | Accepted |
 | 0020 | Mobile tracker summaries in the Health Lens | Proposed (review before Android import) |
-| 0021 | Self-reported health facts and claims | Proposed |
+| 0021 | Self-reported health facts and claims | Accepted |

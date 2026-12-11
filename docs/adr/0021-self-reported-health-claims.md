@@ -1,6 +1,6 @@
 # Self-reported health facts and claims
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-11
 - Builds on: ADR-0008 (FHIR R4), ADR-0009 (provenance), ADR-0015 (fact claims and conflicts), ADR-0017 (person access), ADR-0018 (Health Lens storage)
 
