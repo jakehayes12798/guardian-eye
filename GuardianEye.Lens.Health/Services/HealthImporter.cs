@@ -313,12 +313,13 @@ public class HealthImporter(
                     ? s
                     : "h-" + hash[..16];
             var (system, code, display) = FhirFields.Coding(resource, type);
-            var sensitivity =
-                sensitiveHint
-                || FhirFields.LooksSensitive(system, code)
-                || FhirFields.LooksSensitiveMedication(type, display)
-                    ? Sensitivity.Sensitive
-                    : Sensitivity.Standard;
+            var sensitivity = FhirFields.ClassifySensitivity(
+                type,
+                system,
+                code,
+                display,
+                sensitiveHint ? Sensitivity.Sensitive : Sensitivity.Standard
+            );
             var current = await db.Resources.FirstOrDefaultAsync(r =>
                 r.SubjectId == subjectId
                 && r.ProviderId == provider.Id
@@ -619,6 +620,28 @@ public class HealthImporter(
 /// <summary>Field extraction from FHIR R4 JSON for the indexed columns. The full resource is always kept unchanged.</summary>
 public static class FhirFields
 {
+    /// <summary>Returns the strongest sensitivity required by a provider hint and the coded resource content.</summary>
+    /// <param name="type">FHIR resource type.</param>
+    /// <param name="system">Coding system, when present.</param>
+    /// <param name="code">Coded value, when present.</param>
+    /// <param name="display">Human-readable coded value, when present.</param>
+    /// <param name="minimum">Existing or provider-imposed sensitivity tier.</param>
+    /// <returns>The stronger of the supplied tier and automatic classification.</returns>
+    public static string ClassifySensitivity(
+        string type,
+        string? system,
+        string? code,
+        string? display,
+        string minimum = Sensitivity.Standard
+    )
+    {
+        var automatic =
+            LooksSensitive(system, code) || LooksSensitiveMedication(type, display)
+                ? Sensitivity.Sensitive
+                : Sensitivity.Standard;
+        return Sensitivity.Max(minimum, automatic);
+    }
+
     public static (string? System, string? Code, string? Display) Coding(JsonElement r, string type)
     {
         var path = type switch

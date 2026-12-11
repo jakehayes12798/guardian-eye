@@ -1,5 +1,7 @@
 using System.Text.Json;
+using GuardianEye.Data;
 using GuardianEye.Lens.Health.Tools;
+using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Tests;
 
@@ -99,5 +101,90 @@ public class SelfReportedHealthTests(DbFixture fixture)
         }
         using var db = fixture.Health();
         Assert.Empty(db.Resources.Where(r => r.SubjectId == person.Id && r.SourceType == "user"));
+    }
+
+    /// <summary>A selected source claim removes the rejected self-report from the current list.</summary>
+    [DbFact]
+    public async Task ResolvingToAnotherSourceHidesTheRejectedSelfReport()
+    {
+        var person = fixture.NewPerson("SyntheticConflictUser");
+        var tools = fixture.Get<HealthTools>();
+        var resource =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}";
+        using (DbFixture.As(person.Login))
+        {
+            var added = await tools.AddSelfReportedHealthFact(resource);
+            var recordId = JsonDocument.Parse(added).RootElement.GetProperty("recordId").GetGuid();
+            Guid conflictId;
+            await using (var health = fixture.Health())
+            await using (var core = fixture.Core())
+            {
+                var healthRecord = await health.Resources.SingleAsync(r => r.Id == recordId);
+                var originalClaim = await core.FactClaims.SingleAsync(c =>
+                    c.Id == healthRecord.FactClaimId
+                );
+                var competing = await FactClaims.AssertAsync(
+                    core,
+                    fixture.HouseholdId,
+                    person.Id,
+                    "health",
+                    originalClaim.FactKey,
+                    "{\"value\":\"source assertion\"}",
+                    "document",
+                    "document:synthetic-conflict"
+                );
+                conflictId = competing.Conflict!.Id;
+                await FactClaims.ResolveAsync(core, conflictId, competing.Claim.Id, person.Id);
+            }
+
+            var list = await tools.GetCurrentHealthList("medications");
+            Assert.DoesNotContain("self-reported", list, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A newly entered sensitive replacement stays sensitive when resolving a conflict.</summary>
+    [DbFact]
+    public async Task SensitiveConflictCorrectionRetainsAutomaticClassification()
+    {
+        var person = fixture.NewPerson("SyntheticSensitiveUser");
+        var tools = fixture.Get<HealthTools>();
+        var initial =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}";
+        using (DbFixture.As(person.Login))
+        {
+            var added = await tools.AddSelfReportedHealthFact(initial);
+            var recordId = JsonDocument.Parse(added).RootElement.GetProperty("recordId").GetGuid();
+            Guid conflictId;
+            await using (var health = fixture.Health())
+            await using (var core = fixture.Core())
+            {
+                var healthRecord = await health.Resources.SingleAsync(r => r.Id == recordId);
+                var originalClaim = await core.FactClaims.SingleAsync(c =>
+                    c.Id == healthRecord.FactClaimId
+                );
+                var competing = await FactClaims.AssertAsync(
+                    core,
+                    fixture.HouseholdId,
+                    person.Id,
+                    "health",
+                    originalClaim.FactKey,
+                    "{\"value\":\"source assertion\"}",
+                    "document",
+                    "document:synthetic-sensitive-conflict"
+                );
+                conflictId = competing.Conflict!.Id;
+            }
+
+            await tools.ResolveConflict(
+                conflictId.ToString(),
+                newValueJson: "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"lithium\"}}"
+            );
+        }
+
+        await using var resultDb = fixture.Health();
+        var corrected = await resultDb
+            .Resources.Where(r => r.SubjectId == person.Id && r.Display == "lithium")
+            .SingleAsync();
+        Assert.Equal(GuardianEye.Lens.Health.Models.Sensitivity.Sensitive, corrected.Sensitivity);
     }
 }

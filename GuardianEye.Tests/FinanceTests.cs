@@ -202,7 +202,9 @@ public class FinanceTests(DbFixture fx)
     public async Task Replaying_the_same_page_adds_nothing()
     {
         var (_, item, acc) = await LinkedPerson();
-        var page = Page(added: [Txn(Uid("t1"), acc), Txn(Uid("t2"), acc)]);
+        var firstId = Uid("t1");
+        var secondId = Uid("t2");
+        var page = Page(added: [Txn(firstId, acc), Txn(secondId, acc)]);
 
         var first = await Ingest(item, page, Account(acc));
         var second = await Ingest(item, page, Account(acc));
@@ -211,6 +213,15 @@ public class FinanceTests(DbFixture fx)
         Assert.Equal(0, second.Added);
         await using var db = fx.Finance();
         Assert.Equal(2, await db.Transactions.CountAsync(t => t.SubjectId == item.SubjectId));
+        await using var core = fx.Core();
+        Assert.Contains(
+            core.FactClaims,
+            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
+        );
+        Assert.Contains(
+            core.FactClaims,
+            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
+        );
     }
 
     [DbFact]

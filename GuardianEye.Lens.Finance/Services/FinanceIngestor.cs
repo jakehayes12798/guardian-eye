@@ -84,10 +84,19 @@ public sealed class FinanceIngestor(
                     cancellationToken: ct
                 );
             }
-            var claims = await db
+            var persistedClaims = await db
                 .Transactions.AsNoTracking()
                 .Where(t => t.IngestRunId == run.Id && t.IsCurrent)
                 .ToListAsync(ct);
+            var pendingClaims = db
+                .ChangeTracker.Entries<FinanceTransaction>()
+                .Where(e =>
+                    e.State is EntityState.Added or EntityState.Modified
+                    && e.Entity.IngestRunId == run.Id
+                    && e.Entity.IsCurrent
+                )
+                .Select(e => e.Entity);
+            var claims = persistedClaims.Concat(pendingClaims).DistinctBy(t => t.Id).ToList();
             foreach (var transaction in claims)
             {
                 var value = JsonSerializer.Serialize(

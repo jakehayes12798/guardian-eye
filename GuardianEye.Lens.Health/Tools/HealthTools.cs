@@ -351,11 +351,7 @@ public partial class HealthTools(
         using (var parsed = JsonDocument.Parse(raw))
         {
             (system, code, display) = FhirFields.Coding(parsed.RootElement, type!);
-            sensitivity =
-                FhirFields.LooksSensitive(system, code)
-                || FhirFields.LooksSensitiveMedication(type!, display)
-                    ? Sensitivity.Sensitive
-                    : Sensitivity.Standard;
+            sensitivity = FhirFields.ClassifySensitivity(type!, system, code, display);
         }
         DateTimeOffset? effectiveAt;
         using (var parsedResource = JsonDocument.Parse(raw))
@@ -717,7 +713,13 @@ public partial class HealthTools(
                 CodeSystem = coding.system,
                 Code = coding.code,
                 Display = coding.display,
-                Sensitivity = previous?.Sensitivity ?? Sensitivity.Standard,
+                Sensitivity = FhirFields.ClassifySensitivity(
+                    type!,
+                    coding.system,
+                    coding.code,
+                    coding.display,
+                    previous?.Sensitivity ?? Sensitivity.Standard
+                ),
                 SourceKind = "self_reported",
                 SourceType = "user",
                 ReporterId = me,
@@ -1063,6 +1065,8 @@ public partial class HealthTools(
                 && r.IsCurrent
                 && r.SourceKind == "self_reported"
                 && r.ClaimStatus == "current"
+                && r.FactClaimId != null
+                && effectiveClaimIds.Contains(r.FactClaimId.Value)
                 && types.Contains(r.ResourceType)
             )
             .OrderBy(r => r.Display)
