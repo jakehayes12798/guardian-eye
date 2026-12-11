@@ -107,7 +107,7 @@ function Read-GatewayBwsIdentifier {
     }
 }
 
-function Save-GatewayBwsIdentifier {
+function Save-GatewayUserSecret {
     param(
         [Parameter(Mandatory)][string]$Key,
         [Parameter(Mandatory)][string]$Value,
@@ -119,9 +119,19 @@ function Save-GatewayBwsIdentifier {
     if ($exitCode -ne 0) {
         $diagnostic = [string]::Join(" ", [string[]]$saveOutput)
         if ([string]::IsNullOrWhiteSpace($diagnostic)) { $diagnostic = "dotnet returned no diagnostic output." }
-        $diagnostic = $diagnostic.Replace($Value, "<redacted BWS ID>")
-        throw "dotnet user-secrets set failed for '$Key' (exit code $exitCode): $diagnostic"
+        $diagnostic = $diagnostic.Replace($Value, "<redacted secret value>")
+        throw "dotnet user-secrets set failed for '$Key' (exit code $exitCode): $diagnostic The secret value was not printed. Next: verify the Gateway project path and User Secrets configuration, then retry the command."
     }
+}
+
+function Save-GatewayBwsIdentifier {
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][string]$Value,
+        [Parameter(Mandatory)][string]$ProjectPath
+    )
+
+    Save-GatewayUserSecret -Key $Key -Value $Value -ProjectPath $ProjectPath
 }
 
 function Set-GatewayBwsIdentifiers {

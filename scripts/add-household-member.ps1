@@ -31,11 +31,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$gatewaySecretHelperPath = Join-Path $PSScriptRoot 'gateway-secret-prompts.ps1'
+if (-not (Test-Path -LiteralPath $gatewaySecretHelperPath)) { throw "Shared Gateway User Secrets helpers were not found at '$gatewaySecretHelperPath'. Restore scripts/gateway-secret-prompts.ps1 before onboarding a member." }
+. $gatewaySecretHelperPath
 
 function Get-GatewaySettings([string]$ProjectPath) {
-    $readerPath = Join-Path $PSScriptRoot 'gateway-secret-prompts.ps1'
-    if (-not (Test-Path -LiteralPath $readerPath)) { throw "Shared Gateway User Secrets reader was not found at '$readerPath'. Restore scripts/gateway-secret-prompts.ps1 before onboarding a member." }
-    . $readerPath
     $settings = Read-GatewayUserSecrets -ProjectPath $ProjectPath
     if (-not $settings.ContainsKey('Gateway:Authority')) {
         throw "Gateway:Authority is missing from Gateway User Secrets. Set the Gateway OIDC issuer before onboarding a member."
@@ -115,15 +115,7 @@ function Invoke-CheckedDotnet([string]$ProjectPath, [string[]]$Arguments, [strin
 }
 
 function Set-GatewayUserSecret([string]$ProjectPath, [string]$Key, [string]$Value) {
-    $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
-    $output = @(& $dotnet user-secrets set $Key $Value --project $ProjectPath 2>&1)
-    $exitCode = $LASTEXITCODE
-    if ($exitCode -ne 0) {
-        $cause = [string]::Join(' ', [string[]]$output)
-        if (-not $cause) { $cause = 'dotnet returned no diagnostic output.' }
-        $cause = $cause.Replace($Value, '<redacted value>')
-        throw "Could not save Gateway User Secret '$Key' (exit code $exitCode): $cause Next: verify the Gateway project path and User Secrets configuration, then rerun this command."
-    }
+    Save-GatewayUserSecret -ProjectPath $ProjectPath -Key $Key -Value $Value
 }
 
 function Invoke-Auth0ManagementApi([string]$Method, [string]$Uri, [string]$Token, $Body = $null) {
