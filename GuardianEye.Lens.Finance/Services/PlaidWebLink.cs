@@ -11,8 +11,8 @@ using Serilog;
 namespace GuardianEye.Lens.Finance.Services;
 
 /// <summary>
-/// Settings for linking a bank from chat, read from <c>GuardianEye:Plaid</c>. Configuration holds only Secrets Manager ids;
-/// the Plaid client id and secret themselves are read from the vault on first use.
+/// Settings for linking a bank from chat, read from <c>GuardianEye:Plaid</c>. The public client id may be stored directly in
+/// configuration; the confidential client secret and linked-bank access tokens are read from Secrets Manager.
 /// </summary>
 public sealed class PlaidLinkOptions
 {
@@ -30,6 +30,10 @@ public sealed class PlaidLinkOptions
             $"Unsupported GuardianEye:Plaid:Environment value '{Environment}'. Set it to 'Production' for live bank connections or 'Sandbox' for test data."
         );
 
+    /// <summary>The public Plaid client id. Prefer configuration over storing this non-secret value in Secrets Manager.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>Legacy Secrets Manager id for the public client id; used only when <see cref="ClientId">ClientId</see> is empty.</summary>
     public string? ClientIdSecretId { get; set; }
     public string? ClientSecretSecretId { get; set; }
 
@@ -50,7 +54,7 @@ public sealed class PlaidLinkOptions
 
     /// <summary>True when everything needed to link an account and receive webhooks is set.</summary>
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(ClientIdSecretId)
+        (!string.IsNullOrWhiteSpace(ClientId) || !string.IsNullOrWhiteSpace(ClientIdSecretId))
         && !string.IsNullOrWhiteSpace(ClientSecretSecretId)
         && !string.IsNullOrWhiteSpace(TokenProjectId)
         && Uri.TryCreate(PublicUrl, UriKind.Absolute, out var u)

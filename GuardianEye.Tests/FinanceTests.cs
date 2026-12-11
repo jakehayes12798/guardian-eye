@@ -856,6 +856,44 @@ public class FinanceTests(DbFixture fx)
 /// <summary>Checks Finance Lens selection of Plaid's production and sandbox API environments.</summary>
 public sealed class PlaidEnvironmentTests
 {
+    /// <summary>Accepts a public Plaid client id directly from application configuration.</summary>
+    [Fact]
+    public void Plaid_client_id_can_come_from_configuration()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["GuardianEye:Plaid:ClientId"] = " synthetic-public-client-id ",
+                    ["GuardianEye:Plaid:ClientSecretSecretId"] = "synthetic-secret-id",
+                    ["GuardianEye:Plaid:TokenProjectId"] = "synthetic-project-id",
+                    ["GuardianEye:Plaid:PublicUrl"] = "https://example.test",
+                }
+            )
+            .Build();
+
+        var options = PlaidLinkOptions.From(configuration);
+
+        Assert.True(options.IsConfigured);
+        Assert.Equal(
+            "synthetic-public-client-id",
+            PlaidSecrets.ReadClientId(options.ClientId, options.ClientIdSecretId)
+        );
+    }
+
+    /// <summary>Explains the configuration keys to set when the Plaid client id is missing.</summary>
+    [Fact]
+    public void Plaid_client_id_reports_direct_and_legacy_configuration_keys_when_missing()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            PlaidSecrets.ReadClientId(null, null)
+        );
+
+        Assert.Contains("GuardianEye:Plaid:ClientId", exception.Message);
+        Assert.Contains("GuardianEye:Plaid:ClientIdSecretId", exception.Message);
+        Assert.Contains("BWS item id", exception.Message);
+    }
+
     /// <summary>Uses Plaid Production when no environment setting is supplied.</summary>
     [Fact]
     public void Plaid_environment_defaults_to_production()
