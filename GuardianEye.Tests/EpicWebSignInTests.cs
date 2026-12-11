@@ -595,6 +595,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.True(conn.PublicClient);
     }
 
+    /// <summary>A system-specific BWS client ID overrides direct and default IDs and survives public authorization and persistence.</summary>
     [DbFact]
     public async Task A_system_BWS_client_id_takes_precedence_and_is_persisted_through_public_sign_in()
     {
@@ -630,6 +631,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.True(conn.PublicClient);
     }
 
+    /// <summary>The default BWS client ID is used when a system has no client ID override.</summary>
     [DbFact]
     public async Task A_default_BWS_client_id_is_used_when_the_system_has_no_client_id_override()
     {
@@ -653,6 +655,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.Equal("synthetic-default-bws-client-id", pending!.ClientId);
     }
 
+    /// <summary>A blank BWS client ID stops sign-in before endpoint discovery or pending-state creation.</summary>
     [DbFact]
     public async Task A_blank_BWS_client_id_prevents_sign_in_creation()
     {
@@ -677,6 +680,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.Empty(setup.Server.TokenRequests);
     }
 
+    /// <summary>An unreadable BWS client ID stops sign-in before endpoint discovery or pending-state creation.</summary>
     [DbFact]
     public async Task An_unreadable_BWS_client_id_prevents_sign_in_creation()
     {
