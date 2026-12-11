@@ -146,8 +146,8 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         {
             petAuditInsertCommand.CommandText =
                 "INSERT INTO pets.change_log "
-                + "(\\"Id\\", \\"At\\", \\"Action\\", \\"Kind\\", \\"RecordId\\", "
-                + "\\"PetId\\", \\"Before\\", \\"After\\", \\"Actor\\", \\"Origin\\", \\"RequestId\\") "
+                + "(\"Id\", \"At\", \"Action\", \"Kind\", \"RecordId\", "
+                + "\"PetId\", \"Before\", \"After\", \"Actor\", \"Origin\", \"RequestId\") "
                 + "VALUES (@id, now(), @action, @kind, @record_id, NULL, '{}'::jsonb, NULL, @actor, @origin, @request_id)";
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("action", "imported"));
@@ -185,7 +185,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         await using (var petAuditReadCommand = connection.CreateCommand())
         {
             petAuditReadCommand.CommandText =
-                "SELECT EXISTS (SELECT 1 FROM pets.change_log WHERE \\"Id\\" = @id)";
+                "SELECT EXISTS (SELECT 1 FROM pets.change_log WHERE \"Id\" = @id)";
             petAuditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
             Assert.False((bool)(await petAuditReadCommand.ExecuteScalarAsync())!);
         }
@@ -219,7 +219,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         await using (var petAuditReadCommand = connection.CreateCommand())
         {
             petAuditReadCommand.CommandText =
-                "SELECT EXISTS (SELECT 1 FROM pets.change_log WHERE \\"Id\\" = @id)";
+                "SELECT EXISTS (SELECT 1 FROM pets.change_log WHERE \"Id\" = @id)";
             petAuditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
             Assert.True((bool)(await petAuditReadCommand.ExecuteScalarAsync())!);
         }
