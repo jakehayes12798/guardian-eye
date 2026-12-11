@@ -231,8 +231,10 @@ public static class FactClaims
                 && c.IsEffective
             )
             .ToListAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         foreach (var claim in claims)
             claim.IsEffective = false;
+        await db.SaveChangesAsync(cancellationToken);
         selected.IsEffective = true;
         conflict.ResolvedAt = DateTimeOffset.UtcNow;
         conflict.ResolvedBy = actorId;
@@ -240,6 +242,7 @@ public static class FactClaims
         conflict.Resolution =
             selected.ClaimType == "correction" ? "keep-correction" : "accept-source";
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>Resolves a conflict by recording a new household correction as the effective claim.</summary>
