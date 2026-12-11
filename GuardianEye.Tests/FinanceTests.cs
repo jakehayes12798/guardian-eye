@@ -880,7 +880,10 @@ public sealed class PlaidEnvironmentTests
         var options = PlaidLinkOptions.From(
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["GuardianEye:Plaid:Environment"] = configured }
+                    new Dictionary<string, string?>
+                    {
+                        ["GuardianEye:Plaid:Environment"] = configured,
+                    }
                 )
                 .Build()
         );
