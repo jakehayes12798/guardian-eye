@@ -21,7 +21,7 @@ public sealed class CareReminder
     /// <summary>Gets or sets the kind of due item, such as vaccination or medication.</summary>
     public string ItemKind { get; set; } = "";
 
-    /// <summary>Gets or sets the display label copied from the source record.</summary>
+    /// <summary>Gets or sets the display label copied from the source record, up to 500 characters.</summary>
     public string ItemDisplay { get; set; } = "";
 
     /// <summary>Gets or sets the explicitly recorded due date, if one is known.</summary>

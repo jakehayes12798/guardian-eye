@@ -159,13 +159,25 @@ public sealed class CareReminderTests(DbFixture fx)
             "Synthetic medication",
             overdueResource
         );
+        var longDisplay = new string('L', 350);
+        var longLabelDueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(10));
+        await AddHealthResource(
+            owner.Id,
+            "Immunization",
+            longDisplay,
+            $$"""{"resourceType":"Immunization","id":"long-label-vaccine","dueDate":"{{longLabelDueOn:yyyy-MM-dd}}"}"""
+        );
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
         var due = DateOnly.FromDateTime(DateTime.Today.AddDays(5));
 
         using (DbFixture.As(owner.Login))
         {
             using var beforeScheduling = JsonDocument.Parse(await tools.GetHealthReminders("me"));
-            var unscheduled = Assert.Single(beforeScheduling.RootElement.EnumerateArray());
+            var unscheduled = Assert.Single(
+                beforeScheduling
+                    .RootElement.EnumerateArray()
+                    .Where(r => r.GetProperty("item").GetString() == "Synthetic medication")
+            );
             Assert.Equal("Synthetic medication", unscheduled.GetProperty("item").GetString());
             Assert.Equal("overdue", unscheduled.GetProperty("status").GetString());
             await tools.SetHealthReminderDueDate(
@@ -176,7 +188,8 @@ public sealed class CareReminderTests(DbFixture fx)
             using var list = JsonDocument.Parse(await tools.GetHealthReminders("me"));
             using var repeated = JsonDocument.Parse(await tools.GetHealthReminders("me"));
             var reminderRows = list.RootElement.EnumerateArray().ToArray();
-            Assert.Equal(2, reminderRows.Length);
+            Assert.Equal(3, reminderRows.Length);
+            Assert.Contains(reminderRows, r => r.GetProperty("item").GetString() == longDisplay);
             var reminder = reminderRows.Single(r =>
                 r.GetProperty("item").GetString() == "Synthetic vaccine"
             );

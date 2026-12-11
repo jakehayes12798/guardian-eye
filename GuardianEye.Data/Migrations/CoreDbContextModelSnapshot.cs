@@ -171,7 +171,7 @@ namespace GuardianEye.Data.Migrations
                     b.Property<DateOnly?>("DueOn").HasColumnType("date");
                     b.Property<string>("EventKey").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
                     b.Property<Guid>("HouseholdId").HasColumnType("uuid");
-                    b.Property<string>("ItemDisplay").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+                    b.Property<string>("ItemDisplay").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
                     b.Property<string>("ItemKind").IsRequired().HasMaxLength(40).HasColumnType("character varying(40)");
                     b.Property<bool>("OptedIn").HasColumnType("boolean");
                     b.Property<string>("Status").IsRequired().ValueGeneratedOnAdd().HasMaxLength(20)

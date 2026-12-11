@@ -98,7 +98,7 @@ public static class CoreModel
             e.Property(x => x.Domain).IsRequired().HasMaxLength(30);
             e.Property(x => x.EventKey).IsRequired().HasMaxLength(300);
             e.Property(x => x.ItemKind).IsRequired().HasMaxLength(40);
-            e.Property(x => x.ItemDisplay).IsRequired().HasMaxLength(300);
+            e.Property(x => x.ItemDisplay).IsRequired().HasMaxLength(500);
             e.Property(x => x.DueDateIsManual).IsRequired().HasDefaultValue(false);
             e.Property(x => x.Status)
                 .IsRequired()

@@ -165,8 +165,8 @@ partial class _20261211193513_AddCareReminders
 
                 b.Property<string>("ItemDisplay")
                     .IsRequired()
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
 
                 b.Property<string>("ItemKind")
                     .IsRequired()
