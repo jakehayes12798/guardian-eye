@@ -128,20 +128,27 @@ public sealed class FinanceIngestor(
             }
             foreach (var removedId in page.RemovedTransactionIds)
             {
-                var removal = await FactClaims.AssertAsync(
-                    core,
-                    householdId,
-                    subjectId,
-                    "finance",
-                    $"transaction|{removedId}",
-                    "{\"removed\":true}",
-                    "portal",
-                    $"portal:{plaidItemId}:{removedId}:removed",
-                    cancellationToken: ct
+                var source = $"portal:{plaidItemId}:{removedId}";
+                var importedClaim = await core.FactClaims.FirstOrDefaultAsync(
+                    c =>
+                        c.HouseholdId == householdId
+                        && c.SubjectId == subjectId
+                        && c.Lens == "finance"
+                        && c.FactKey == $"transaction|{removedId}"
+                        && c.Source == source
+                        && c.ClaimStatus == "active"
+                        && !core.FactClaims.Any(stopped =>
+                            stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
+                        ),
+                    ct
                 );
-                removal.Claim.IsEffective = false;
-                removal.Claim.ClaimStatus = "stopped";
-                await core.SaveChangesAsync(ct);
+                if (importedClaim is not null)
+                    await FactClaims.StopClaimAsync(
+                        core,
+                        importedClaim.Id,
+                        $"portal-removal:{plaidItemId}:{removedId}:{run.Id}",
+                        cancellationToken: ct
+                    );
             }
         }
 

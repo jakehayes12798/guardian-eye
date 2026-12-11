@@ -187,4 +187,67 @@ public class SelfReportedHealthTests(DbFixture fixture)
             .SingleAsync();
         Assert.Equal(GuardianEye.Lens.Health.Models.Sensitivity.Sensitive, corrected.Sensitivity);
     }
+
+    /// <summary>A different active guardian can correct a report and stop the resulting correction.</summary>
+    [DbFact]
+    public async Task AnotherGuardianCanCorrectAndStopAReportedFact()
+    {
+        var firstGuardian = fixture.NewPerson("SyntheticFirstGuardian");
+        var secondGuardian = fixture.NewPerson("SyntheticSecondGuardian");
+        var child = fixture.NewPerson("SyntheticReportedChild");
+        using (var core = fixture.Core())
+        {
+            foreach (var guardian in new[] { firstGuardian, secondGuardian })
+                core.Guardianships.Add(
+                    new GuardianEye.Data.Guardianship
+                    {
+                        HouseholdId = fixture.HouseholdId,
+                        GuardianId = guardian.Id,
+                        ChildId = child.Id,
+                        StartsOn = DateOnly.FromDateTime(DateTime.UtcNow),
+                    }
+                );
+            core.SaveChanges();
+        }
+
+        var tools = fixture.Get<HealthTools>();
+        Guid originalRecordId;
+        using (DbFixture.As(firstGuardian.Login))
+        {
+            var result = await tools.AddSelfReportedHealthFact(
+                "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}",
+                child.Name
+            );
+            originalRecordId = JsonDocument
+                .Parse(result)
+                .RootElement.GetProperty("recordId")
+                .GetGuid();
+        }
+
+        Guid correctedRecordId;
+        using (DbFixture.As(secondGuardian.Login))
+        {
+            var corrected = await tools.CorrectSelfReportedHealthFact(
+                originalRecordId.ToString(),
+                "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic corrected medicine\"}}",
+                child.Name
+            );
+            correctedRecordId = JsonDocument
+                .Parse(corrected)
+                .RootElement.GetProperty("recordId")
+                .GetGuid();
+            using var core = fixture.Core();
+            Assert.Contains(
+                core.FactClaims,
+                c => c.SubjectId == child.Id && c.ClaimType == "correction" && c.IsEffective
+            );
+            await tools.StopSelfReportedHealthFact(correctedRecordId.ToString());
+        }
+
+        using var health = fixture.Health();
+        Assert.Equal(
+            "stopped",
+            health.Resources.Single(r => r.Id == correctedRecordId).ClaimStatus
+        );
+    }
 }

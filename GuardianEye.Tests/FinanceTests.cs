@@ -250,6 +250,51 @@ public class FinanceTests(DbFixture fx)
         Assert.False(rows[1].Pending);
     }
 
+    /// <summary>A reasserted historical account value becomes effective after a same-source change.</summary>
+    [DbFact]
+    public async Task A_same_source_value_that_returns_after_change_becomes_effective_again()
+    {
+        var person = fx.NewPerson("SyntheticFinanceClaimSubject");
+        await using var core = fx.Core();
+        const string key = "account|synthetic-account";
+        var first = await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-account",
+            assertedAt: DateTimeOffset.UtcNow.AddMinutes(-2)
+        );
+        await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":80}",
+            "portal",
+            "portal:synthetic-account",
+            assertedAt: DateTimeOffset.UtcNow.AddMinutes(-1)
+        );
+        var returned = await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-account"
+        );
+
+        Assert.NotEqual(first.Claim.Id, returned.Claim.Id);
+        Assert.True(returned.Claim.IsEffective);
+        Assert.Null(returned.Conflict);
+    }
+
     [DbFact]
     public async Task A_removed_transaction_is_no_longer_current_but_is_kept()
     {
@@ -267,6 +312,14 @@ public class FinanceTests(DbFixture fx)
         var row = await db.Transactions.SingleAsync(t => t.PlaidTransactionId == id);
         Assert.False(row.IsCurrent);
         Assert.NotNull(row.SupersededAt);
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c =>
+                c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{id}"
+            )
+            .ToListAsync();
+        Assert.DoesNotContain(claims, c => c.IsEffective);
+        Assert.Single(claims, c => c.ClaimStatus == "stopped");
     }
 
     [DbFact]

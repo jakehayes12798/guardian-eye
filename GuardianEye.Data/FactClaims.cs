@@ -91,6 +91,7 @@ public static class FactClaims
                 && c.FactKey == factKey
                 && c.Source == source
                 && c.SourceDocumentId == sourceDocumentId
+                && c.IsEffective
                 && c.Value == jsonValue
                 && !db.FactClaims.Any(stopped =>
                     stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
@@ -180,6 +181,78 @@ public static class FactClaims
         );
         await db.SaveChangesAsync(cancellationToken);
         return (incoming, conflict);
+    }
+
+    /// <summary>Stops one sourced claim by appending a lifecycle assertion and clearing its effective state.</summary>
+    /// <param name="db">The core database context holding the claim.</param>
+    /// <param name="claimId">The active claim to stop.</param>
+    /// <param name="source">The source event that stopped the claim.</param>
+    /// <param name="actorSubjectId">The person who recorded the stop, when known.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The appended stopped claim.</returns>
+    /// <exception cref="InvalidOperationException">The claim is absent or already stopped.</exception>
+    public static async Task<FactClaim> StopClaimAsync(
+        CoreDbContext db,
+        Guid claimId,
+        string source,
+        Guid? actorSubjectId = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var current =
+            await db.FactClaims.FirstOrDefaultAsync(
+                c =>
+                    c.Id == claimId
+                    && c.ClaimStatus == "active"
+                    && !db.FactClaims.Any(stopped =>
+                        stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
+                    ),
+                cancellationToken
+            )
+            ?? throw new InvalidOperationException(
+                $"Active fact claim '{claimId}' was not found; refresh the claim and retry."
+            );
+        if (string.IsNullOrWhiteSpace(source) || source.Length > 500)
+            throw new ArgumentException(
+                "Stop source must contain 1 to 500 characters.",
+                nameof(source)
+            );
+        current.IsEffective = false;
+        var stopped = new FactClaim
+        {
+            HouseholdId = current.HouseholdId,
+            SubjectId = current.SubjectId,
+            Lens = current.Lens,
+            FactKey = current.FactKey,
+            Value = current.Value,
+            SourceKind = current.SourceKind,
+            ClaimType = current.ClaimType,
+            ClaimStatus = "stopped",
+            Source = source,
+            ActorSubjectId = actorSubjectId,
+            AssertedAt = DateTimeOffset.UtcNow,
+            IsEffective = false,
+            SupersedesId = current.Id,
+        };
+        db.FactClaims.Add(stopped);
+        await db.SaveChangesAsync(cancellationToken);
+        var audit = AuditContext.Current;
+        db.AccessLog.Add(
+            new AccessLogEntry
+            {
+                CallerPersonId = actorSubjectId,
+                Actor = audit.Actor,
+                SubjectId = current.SubjectId,
+                Domain = current.Lens,
+                Tool = "stop_fact_claim",
+                Outcome = "allowed",
+                Count = 1,
+                Origin = audit.Origin,
+                RequestId = audit.RequestId,
+            }
+        );
+        await db.SaveChangesAsync(cancellationToken);
+        return stopped;
     }
 
     /// <summary>Resolves an open conflict to one of its claims or a newly asserted correction.</summary>
@@ -288,7 +361,7 @@ public static class FactClaims
         return effective;
     }
 
-    /// <summary>Appends a stopped status for a self-reported claim while retaining the original assertion.</summary>
+    /// <summary>Appends a stopped status for a self-reported claim or user correction while retaining its assertion.</summary>
     public static async Task<FactClaim> StopSelfReportAsync(
         CoreDbContext db,
         Guid claimId,
@@ -301,31 +374,19 @@ public static class FactClaims
                 c =>
                     c.Id == claimId
                     && c.SourceKind == "user"
-                    && c.ClaimType == "self_reported"
+                    && (c.ClaimType is "self_reported" or "correction")
                     && c.ClaimStatus == "active",
                 cancellationToken
             )
             ?? throw new InvalidOperationException(
                 $"Current self-reported claim '{claimId}' was not found; search current claims and retry."
             );
-        current.IsEffective = false;
-        var stopped = new FactClaim
-        {
-            HouseholdId = current.HouseholdId,
-            SubjectId = current.SubjectId,
-            Lens = current.Lens,
-            FactKey = current.FactKey,
-            Value = current.Value,
-            SourceKind = "user",
-            ClaimType = "self_reported",
-            ClaimStatus = "stopped",
-            Source = $"user-stop:{actorId}:{current.Id}:{Guid.NewGuid():N}",
-            ActorSubjectId = actorId,
-            IsEffective = false,
-            SupersedesId = current.Id,
-        };
-        db.FactClaims.Add(stopped);
-        await db.SaveChangesAsync(cancellationToken);
-        return stopped;
+        return await StopClaimAsync(
+            db,
+            current.Id,
+            $"user-stop:{actorId}:{current.Id}:{Guid.NewGuid():N}",
+            actorId,
+            cancellationToken
+        );
     }
 }

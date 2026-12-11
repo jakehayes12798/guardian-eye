@@ -39,6 +39,80 @@ public partial class HealthTools(
     private static bool Allowed(Reach reach, string sensitivity) =>
         reach == Reach.All || (reach == Reach.Standard && sensitivity == Sensitivity.Standard);
 
+    private static void NormalizeSelfReportedResource(
+        JsonObject node,
+        string type,
+        Guid subjectId,
+        Guid reporterId,
+        DateTimeOffset assertedAt,
+        string fhirId
+    )
+    {
+        node["id"] = fhirId;
+        var patientRef = new JsonObject { ["reference"] = "Patient/" + subjectId.ToString("N") };
+        if (type is "AllergyIntolerance" or "Immunization")
+            node["patient"] = patientRef;
+        else
+            node["subject"] = patientRef;
+        var actorRef = new JsonObject
+        {
+            ["reference"] =
+                (reporterId == subjectId ? "Patient/" : "RelatedPerson/")
+                + reporterId.ToString("N"),
+        };
+        switch (type)
+        {
+            case "MedicationStatement":
+                node["informationSource"] = actorRef;
+                node["dateAsserted"] = assertedAt.ToString("O");
+                break;
+            case "Condition":
+                node["asserter"] = actorRef;
+                node["recordedDate"] = assertedAt.ToString("O");
+                node["verificationStatus"] ??= new JsonObject
+                {
+                    ["coding"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["system"] =
+                                "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+                            ["code"] = "unconfirmed",
+                        }
+                    ),
+                };
+                break;
+            case "AllergyIntolerance":
+                node["asserter"] = actorRef;
+                node["recordedDate"] = assertedAt.ToString("O");
+                node["verificationStatus"] ??= new JsonObject
+                {
+                    ["coding"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["system"] =
+                                "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+                            ["code"] = "unconfirmed",
+                        }
+                    ),
+                };
+                break;
+            case "Immunization":
+                node["primarySource"] = false;
+                node["reportOrigin"] = new JsonObject
+                {
+                    ["coding"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["system"] =
+                                "http://terminology.hl7.org/CodeSystem/immunization-origin",
+                            ["code"] = "recall",
+                        }
+                    ),
+                };
+                break;
+        }
+    }
+
     /// <summary>Adds a self-reported FHIR R4 health fact for the caller or their child.</summary>
     [McpServerTool(Name = "add_self_reported_health_fact")]
     [Description(
@@ -245,73 +319,6 @@ public partial class HealthTools(
                     }
                 );
         }
-        node["id"] = previous?.FhirId ?? "sr-" + Guid.NewGuid().ToString("N");
-        var patientRef = new JsonObject { ["reference"] = "Patient/" + subject.Id.ToString("N") };
-        if (type is "AllergyIntolerance" or "Immunization")
-            node["patient"] = patientRef;
-        else
-            node["subject"] = patientRef;
-        var actorRef = new JsonObject
-        {
-            ["reference"] = (me == subject.Id ? "Patient/" : "RelatedPerson/") + me.ToString("N"),
-        };
-        switch (type)
-        {
-            case "MedicationStatement":
-                node["informationSource"] = actorRef;
-                node["dateAsserted"] = now.ToString("O");
-                break;
-            case "Condition":
-                node["asserter"] = actorRef;
-                node["recordedDate"] = now.ToString("O");
-                node["verificationStatus"] ??= new JsonObject
-                {
-                    ["coding"] = new JsonArray(
-                        new JsonObject
-                        {
-                            ["system"] =
-                                "http://terminology.hl7.org/CodeSystem/condition-ver-status",
-                            ["code"] = "unconfirmed",
-                        }
-                    ),
-                };
-                break;
-            case "AllergyIntolerance":
-                node["asserter"] = actorRef;
-                node["recordedDate"] = now.ToString("O");
-                node["verificationStatus"] ??= new JsonObject
-                {
-                    ["coding"] = new JsonArray(
-                        new JsonObject
-                        {
-                            ["system"] =
-                                "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
-                            ["code"] = "unconfirmed",
-                        }
-                    ),
-                };
-                break;
-            case "Immunization":
-                node["primarySource"] = false;
-                node["reportOrigin"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray(
-                        new JsonObject
-                        {
-                            ["system"] =
-                                "http://terminology.hl7.org/CodeSystem/immunization-origin",
-                            ["code"] = "recall",
-                        }
-                    ),
-                };
-                break;
-        }
-        var raw = node.ToJsonString();
-        var validation = FhirR4.Validate(FhirR4.Parse(raw));
-        if (!validation.Success)
-            throw new ArgumentException(
-                $"FHIR R4 validation rejected the {type} resource with {validation.Errors} errors; correct its required fields and retry."
-            );
         if (correctRecordId is not null)
         {
             if (!Guid.TryParse(correctRecordId, out var priorId))
@@ -333,10 +340,25 @@ public partial class HealthTools(
                 throw new ArgumentException(
                     $"Replacement resourceType '{type}' does not match existing record type '{previous.ResourceType}'; submit the matching FHIR R4 resource type."
                 );
-            previous.IsCurrent = false;
+        }
+        NormalizeSelfReportedResource(
+            node,
+            type!,
+            subject.Id,
+            me,
+            now,
+            previous?.FhirId ?? "sr-" + Guid.NewGuid().ToString("N")
+        );
+        var raw = node.ToJsonString();
+        var validation = FhirR4.Validate(FhirR4.Parse(raw));
+        if (!validation.Success)
+            throw new ArgumentException(
+                $"FHIR R4 validation rejected the {type} resource with {validation.Errors} errors; correct its required fields and retry."
+            );
+        if (correctRecordId is not null)
+        {
+            previous!.IsCurrent = false;
             previous.SupersededAt = now;
-            node["id"] = previous.FhirId;
-            raw = node.ToJsonString();
         }
         var hash =
             action == "add"
@@ -380,13 +402,20 @@ public partial class HealthTools(
                     ContentHash = hash,
                     MappingVersion = "self-reported-fhir-r4-1",
                 };
-        var key = string.Join(
-            '|',
-            type,
-            system ?? "",
-            code ?? display ?? "",
-            effectiveAt?.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""
-        );
+        var key =
+            action == "correct" && previous?.FactClaimId is { } previousClaimId
+                ? await core
+                    .FactClaims.Where(c => c.Id == previousClaimId)
+                    .Select(c => c.FactKey)
+                    .SingleAsync()
+                : string.Join(
+                    '|',
+                    type,
+                    system ?? "",
+                    code ?? display ?? "",
+                    effectiveAt?.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                        ?? ""
+                );
         var assertion = await FactClaims.AssertAsync(
             core,
             subject.HouseholdId,
@@ -397,7 +426,7 @@ public partial class HealthTools(
             "user",
             $"user:{me}:{resource.FhirId}",
             me,
-            claimType: "self_reported",
+            claimType: action == "correct" ? "correction" : "self_reported",
             assertedAt: now
         );
         resource.FactClaimId = assertion.Claim.Id;
@@ -601,71 +630,8 @@ public partial class HealthTools(
                     "newValueJson resourceType must be MedicationStatement, Condition, AllergyIntolerance, or Immunization."
                 );
             var now = DateTimeOffset.UtcNow;
-            node["id"] = "sr-" + Guid.NewGuid().ToString("N");
-            var patientRef = new JsonObject
-            {
-                ["reference"] = "Patient/" + conflict.SubjectId.ToString("N"),
-            };
-            if (type is "AllergyIntolerance" or "Immunization")
-                node["patient"] = patientRef;
-            else
-                node["subject"] = patientRef;
-            var actorRef = new JsonObject
-            {
-                ["reference"] =
-                    (me == conflict.SubjectId ? "Patient/" : "RelatedPerson/") + me.ToString("N"),
-            };
-            switch (type)
-            {
-                case "MedicationStatement":
-                    node["informationSource"] = actorRef;
-                    node["dateAsserted"] = now.ToString("O");
-                    break;
-                case "Condition":
-                    node["asserter"] = actorRef;
-                    node["recordedDate"] = now.ToString("O");
-                    node["verificationStatus"] ??= new JsonObject
-                    {
-                        ["coding"] = new JsonArray(
-                            new JsonObject
-                            {
-                                ["system"] =
-                                    "http://terminology.hl7.org/CodeSystem/condition-ver-status",
-                                ["code"] = "unconfirmed",
-                            }
-                        ),
-                    };
-                    break;
-                case "AllergyIntolerance":
-                    node["asserter"] = actorRef;
-                    node["recordedDate"] = now.ToString("O");
-                    node["verificationStatus"] ??= new JsonObject
-                    {
-                        ["coding"] = new JsonArray(
-                            new JsonObject
-                            {
-                                ["system"] =
-                                    "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
-                                ["code"] = "unconfirmed",
-                            }
-                        ),
-                    };
-                    break;
-                case "Immunization":
-                    node["primarySource"] = false;
-                    node["reportOrigin"] = new JsonObject
-                    {
-                        ["coding"] = new JsonArray(
-                            new JsonObject
-                            {
-                                ["system"] =
-                                    "http://terminology.hl7.org/CodeSystem/immunization-origin",
-                                ["code"] = "recall",
-                            }
-                        ),
-                    };
-                    break;
-            }
+            var fhirId = "sr-" + Guid.NewGuid().ToString("N");
+            NormalizeSelfReportedResource(node, type!, conflict.SubjectId, me, now, fhirId);
             var raw = node.ToJsonString();
             var validation = FhirR4.Validate(FhirR4.Parse(raw));
             if (!validation.Success)
@@ -681,7 +647,8 @@ public partial class HealthTools(
                 );
             if (previous is not null)
             {
-                node["id"] = previous.FhirId;
+                fhirId = previous.FhirId;
+                NormalizeSelfReportedResource(node, type!, conflict.SubjectId, me, now, fhirId);
                 raw = node.ToJsonString();
             }
             var selected = await FactClaims.ResolveWithCorrectionAsync(core, conflictKey, raw, me);
