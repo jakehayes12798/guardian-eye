@@ -374,7 +374,7 @@ public static class FactClaims
                 c =>
                     c.Id == claimId
                     && c.SourceKind == "user"
-                    && (c.ClaimType is "self_reported" or "correction")
+                    && (c.ClaimType == "self_reported" || c.ClaimType == "correction")
                     && c.ClaimStatus == "active",
                 cancellationToken
             )
