@@ -286,20 +286,20 @@ public sealed class CareReminderTests(DbFixture fx)
             .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id.ToString())))
             .ToLowerInvariant();
         await using var db = fx.Health();
-        db.Resources.Add(
-            new HealthResource
-            {
-                HouseholdId = fx.HouseholdId,
-                SubjectId = subjectId,
-                ResourceType = type,
-                FhirId = id.ToString("N"),
-                Resource = resource,
-                Display = display,
-                ContentHash = hash,
-                MappingVersion = "test-v1",
-            }
-        );
+        var healthResource = new HealthResource
+        {
+            Id = id,
+            HouseholdId = fx.HouseholdId,
+            SubjectId = subjectId,
+            ResourceType = type,
+            FhirId = id.ToString("N"),
+            Resource = resource,
+            Display = display,
+            ContentHash = hash,
+            MappingVersion = "test-v1",
+        };
+        db.Resources.Add(healthResource);
         await db.SaveChangesAsync();
-        return id;
+        return healthResource.Id;
     }
 }
