@@ -1,0 +1,141 @@
+using GuardianEye.Data;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace GuardianEye.Tests;
+
+/// <summary>Verifies PostgreSQL row-level security using the configured application database role.</summary>
+public sealed class RowLevelSecurityTests(DbFixture fx)
+{
+    private static readonly string[] ProtectedTables =
+    [
+        "core.household",
+        "core.data_subject",
+        "core.source_document",
+        "core.person_account",
+        "core.guardianship",
+        "core.access_grant",
+        "core.grant_event",
+        "core.access_log",
+        "finance.plaid_item",
+        "finance.account",
+        "finance.finance_transaction",
+        "finance.ingest_run",
+        "finance.change_log",
+        "health.provider",
+        "health.epic_connection",
+        "health.resource",
+        "health.ingest_run",
+        "health.change_log",
+        "pets.pet",
+        "pets.pet_alias",
+        "pets.visit",
+        "pets.vaccination",
+        "pets.medication",
+        "pets.condition",
+        "pets.measurement",
+        "pets.change_log",
+    ];
+
+    /// <summary>Verifies RLS coverage, runtime-role restrictions, household filtering, and pooled-session reset.</summary>
+    [DbFact]
+    public async Task RuntimeRoleScopesRowsAndResetsHouseholdOnPooledConnections()
+    {
+        var person = fx.NewPerson("Rls");
+        var connectionString = new NpgsqlConnectionStringBuilder(fx.ConnectionString)
+        {
+            MaxPoolSize = 1,
+        }.ConnectionString;
+        var options = new DbContextOptionsBuilder<CoreDbContext>()
+            .UseGuardianEyePostgres(connectionString, CoreModel.Schema)
+            .Options;
+        await using var db = new CoreDbContext(options);
+        var connection = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync();
+
+        var expectedRole = new NpgsqlConnectionStringBuilder(connectionString).Username;
+        await using (var roleCommand = connection.CreateCommand())
+        {
+            roleCommand.CommandText =
+                "SELECT current_user, role.rolsuper, role.rolbypassrls "
+                + "FROM pg_roles AS role WHERE role.rolname = current_user";
+            await using var reader = await roleCommand.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal(expectedRole, reader.GetString(0));
+            Assert.False(reader.GetBoolean(1), "The test connection role must not be a superuser.");
+            Assert.False(reader.GetBoolean(2), "The test connection role must not have BYPASSRLS.");
+        }
+
+        await using (var policyCommand = connection.CreateCommand())
+        {
+            policyCommand.CommandText =
+                "SELECT namespace.nspname || '.' || table_info.relname, "
+                + "table_info.relrowsecurity, table_info.relforcerowsecurity "
+                + "FROM pg_class AS table_info "
+                + "JOIN pg_namespace AS namespace ON namespace.oid = table_info.relnamespace "
+                + "WHERE (namespace.nspname || '.' || table_info.relname) = ANY (@tables)";
+            policyCommand.Parameters.Add(new NpgsqlParameter<string[]>("tables", ProtectedTables));
+            await using var reader = await policyCommand.ExecuteReaderAsync();
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            while (await reader.ReadAsync())
+            {
+                found.Add(reader.GetString(0));
+                Assert.True(
+                    reader.GetBoolean(1),
+                    $"{reader.GetString(0)} must enable row-level security."
+                );
+                Assert.True(
+                    reader.GetBoolean(2),
+                    $"{reader.GetString(0)} must force row-level security for its table owner."
+                );
+            }
+            Assert.Equal(ProtectedTables.Length, found.Count);
+            Assert.All(ProtectedTables, table => Assert.Contains(table, found));
+        }
+
+        var backendId = await ScalarAsync<int>(connection, "SELECT pg_backend_pid()");
+        Assert.True(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
+
+        await using (var settingCommand = connection.CreateCommand())
+        {
+            settingCommand.CommandText =
+                "SELECT set_config('guardianeye.household_id', @other_household, false)";
+            settingCommand.Parameters.Add(
+                new NpgsqlParameter<string>("other_household", Guid.NewGuid().ToString())
+            );
+            await settingCommand.ExecuteScalarAsync();
+        }
+        Assert.False(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
+        Assert.False(await db.Households.AnyAsync());
+
+        db.DataSubjects.Add(
+            new DataSubject
+            {
+                HouseholdId = Guid.NewGuid(),
+                Kind = DataSubjectKind.Person,
+                DisplayName = "Synthetic cross-household row",
+            }
+        );
+        var rejected = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Contains(
+            "row-level security policy",
+            rejected.GetBaseException().Message,
+            StringComparison.OrdinalIgnoreCase
+        );
+        db.ChangeTracker.Clear();
+
+        await db.Database.CloseConnectionAsync();
+        Assert.True(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
+        Assert.Equal(backendId, await ScalarAsync<int>(connection, "SELECT pg_backend_pid()"));
+    }
+
+    private static async Task<T> ScalarAsync<T>(
+        System.Data.Common.DbConnection connection,
+        string sql
+    )
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (T)(await command.ExecuteScalarAsync())!;
+    }
+}
