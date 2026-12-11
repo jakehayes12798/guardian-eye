@@ -18,6 +18,17 @@ public sealed class PlaidLinkOptions
 {
     /// <summary><c>Production</c> by default; use <c>Sandbox</c> only when explicitly configured.</summary>
     public string Environment { get; set; } = "Production";
+
+    /// <summary>The Plaid API environment selected by <see cref="Environment">Environment</see>.</summary>
+    public Going.Plaid.Environment PlaidEnvironment =>
+        string.Equals(Environment, "Production", StringComparison.OrdinalIgnoreCase)
+            ? Going.Plaid.Environment.Production
+            : string.Equals(Environment, "Sandbox", StringComparison.OrdinalIgnoreCase)
+                ? Going.Plaid.Environment.Sandbox
+                : throw new InvalidOperationException(
+                    $"Unsupported GuardianEye:Plaid:Environment value '{Environment}'. Set it to 'Production' for live bank connections or 'Sandbox' for test data."
+                );
+
     public string? ClientIdSecretId { get; set; }
     public string? ClientSecretSecretId { get; set; }
 
@@ -32,13 +43,7 @@ public sealed class PlaidLinkOptions
         var o = new PlaidLinkOptions();
         config.GetSection("GuardianEye:Plaid").Bind(o);
         o.PublicUrl ??= config["Gateway:PublicUrl"];
-        if (
-            !string.Equals(o.Environment, "Production", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(o.Environment, "Sandbox", StringComparison.OrdinalIgnoreCase)
-        )
-            throw new InvalidOperationException(
-                $"Unsupported GuardianEye:Plaid:Environment value '{o.Environment}'. Set it to 'Production' for live bank connections or 'Sandbox' for test data."
-            );
+        _ = o.PlaidEnvironment;
         return o;
     }
 
