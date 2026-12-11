@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -193,6 +194,24 @@ public static class GatewayPolicy
             "read" => ReadTools.Contains(tool),
             _ => false,
         };
+}
+
+/// <summary>Sets the proxy and network allow-list used for forwarded client addresses.</summary>
+public static class GatewayForwardedHeaders
+{
+    /// <summary>Trusts forwarded addresses only when the direct peer is an IPv4 or IPv6 loopback proxy.</summary>
+    /// <param name="options">The forwarded-header options to configure.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    public static void Configure(ForwardedHeadersOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(System.Net.IPAddress.Loopback);
+        options.KnownProxies.Add(System.Net.IPAddress.IPv6Loopback);
+    }
 }
 
 /// <summary>Adds the household access level to an authenticated caller if (and only if) they are on the allow-list.</summary>
