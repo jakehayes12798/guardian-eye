@@ -51,4 +51,13 @@ public class VersionTests
         Assert.True(GatewayPolicy.Allows("write", "export_pet_fhir"));
         Assert.False(GatewayPolicy.Allows(null, "export_pet_fhir"));
     }
+
+    /// <summary>Health connection status is available only to authenticated read or write accounts.</summary>
+    [Fact]
+    public void Health_connection_status_is_available_to_read_and_write_accounts_but_not_to_unknown_ones()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "list_health_providers"));
+        Assert.True(GatewayPolicy.Allows("write", "list_health_providers"));
+        Assert.False(GatewayPolicy.Allows(null, "list_health_providers"));
+    }
 }

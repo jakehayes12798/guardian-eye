@@ -151,6 +151,7 @@ public static class GatewayPolicy
         "search_health_records",
         "get_health_record",
         "list_health_documents",
+        "list_health_providers",
         "list_health_shares",
         "get_health_access_log",
         "get_current_health_list",
