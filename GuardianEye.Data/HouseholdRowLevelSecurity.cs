@@ -116,4 +116,3 @@ public static partial class HouseholdRowLevelSecurity
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]*$")]
     private static partial Regex IdentifierPattern();
 }
-
