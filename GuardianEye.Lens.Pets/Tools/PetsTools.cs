@@ -185,7 +185,8 @@ public partial class PetsTools(
     {
         if (days is < 0 or > 3650)
             throw new ArgumentOutOfRangeException(
-                nameof(days), days,
+                nameof(days),
+                days,
                 "Look-ahead days must be between 0 and 3650. Choose a smaller date window and retry."
             );
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -196,33 +197,60 @@ public partial class PetsTools(
             .GroupBy(v => new { v.PetId, v.Vaccine })
             .Select(g => g.OrderByDescending(v => v.AdministeredOn).First())
             .ToListAsync();
-        var activePets = await db.Pets.Include(p => p.Subject).Where(p => p.Status == "Active").ToListAsync();
+        var activePets = await db
+            .Pets.Include(p => p.Subject)
+            .Where(p => p.Status == "Active")
+            .ToListAsync();
         var names = activePets.ToDictionary(p => p.SubjectId, p => p.Subject!.DisplayName);
         var householdId = (await Household(db)).Id;
         var scheduledEventKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var vaccine in latest.Where(v => names.ContainsKey(v.PetId) && v.NextDueOn <= horizon))
+        foreach (
+            var vaccine in latest.Where(v => names.ContainsKey(v.PetId) && v.NextDueOn <= horizon)
+        )
         {
             scheduledEventKeys.Add($"vaccination:{vaccine.Id:N}");
-            await reminders.EnsureAsync(new CareDueEvent(
-                householdId, vaccine.PetId, Domain, $"vaccination:{vaccine.Id:N}",
-                "vaccination", vaccine.Vaccine, vaccine.NextDueOn
-            ));
+            await reminders.EnsureAsync(
+                new CareDueEvent(
+                    householdId,
+                    vaccine.PetId,
+                    Domain,
+                    $"vaccination:{vaccine.Id:N}",
+                    "vaccination",
+                    vaccine.Vaccine,
+                    vaccine.NextDueOn
+                )
+            );
         }
-        var dueMeds = await db.Medications
-            .Where(m => m.NextDueOn != null && (m.EndedOn == null || m.EndedOn >= today))
+        var dueMeds = await db
+            .Medications.Where(m =>
+                m.NextDueOn != null && (m.EndedOn == null || m.EndedOn >= today)
+            )
             .ToListAsync();
-        foreach (var medication in dueMeds.Where(m => names.ContainsKey(m.PetId) && m.NextDueOn <= horizon))
+        foreach (
+            var medication in dueMeds.Where(m =>
+                names.ContainsKey(m.PetId) && m.NextDueOn <= horizon
+            )
+        )
         {
             scheduledEventKeys.Add($"medication:{medication.Id:N}");
-            await reminders.EnsureAsync(new CareDueEvent(
-                householdId, medication.PetId, Domain, $"medication:{medication.Id:N}",
-                "medication", medication.Name, medication.NextDueOn
-            ));
+            await reminders.EnsureAsync(
+                new CareDueEvent(
+                    householdId,
+                    medication.PetId,
+                    Domain,
+                    $"medication:{medication.Id:N}",
+                    "medication",
+                    medication.Name,
+                    medication.NextDueOn
+                )
+            );
         }
         var stored = await reminders.ListAsync(Domain, names.Keys.ToList());
         return Ser(
             stored
-                .Where(r => scheduledEventKeys.Contains(r.EventKey) && r.DueOn is { } due && due <= horizon)
+                .Where(r =>
+                    scheduledEventKeys.Contains(r.EventKey) && r.DueOn is { } due && due <= horizon
+                )
                 .Select(r => new
                 {
                     id = r.Id,
@@ -230,9 +258,11 @@ public partial class PetsTools(
                     item = r.ItemDisplay,
                     kind = r.ItemKind,
                     dueOn = r.DueOn,
-                    status = r.Status == CareReminder.Completed || r.Status == CareReminder.Dismissed
+                    status = r.Status == CareReminder.Completed
+                    || r.Status == CareReminder.Dismissed
                         ? r.Status
-                        : r.DueOn < today ? "overdue" : "upcoming",
+                    : r.DueOn < today ? "overdue"
+                    : "upcoming",
                     r.OptedIn,
                 })
                 .OrderBy(x => x.dueOn)
@@ -532,7 +562,9 @@ public partial class PetsTools(
 
     [
         McpServerTool(Name = "record_medication"),
-        Description("Records a medication a pet is or was on, including an optional explicit review or renewal due date.")
+        Description(
+            "Records a medication a pet is or was on, including an optional explicit review or renewal due date."
+        )
     ]
     /// <summary>Records a pet medication and its optional explicit review or renewal date.</summary>
     /// <param name="pet">The pet's name.</param>

@@ -19,15 +19,43 @@ public partial class _20261211193513_AddCareReminders : Migration
                 Id = table.Column<Guid>(type: "uuid", nullable: false),
                 HouseholdId = table.Column<Guid>(type: "uuid", nullable: false),
                 SubjectId = table.Column<Guid>(type: "uuid", nullable: false),
-                Domain = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
-                EventKey = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
-                ItemKind = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
-                ItemDisplay = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
+                Domain = table.Column<string>(
+                    type: "character varying(30)",
+                    maxLength: 30,
+                    nullable: false
+                ),
+                EventKey = table.Column<string>(
+                    type: "character varying(300)",
+                    maxLength: 300,
+                    nullable: false
+                ),
+                ItemKind = table.Column<string>(
+                    type: "character varying(40)",
+                    maxLength: 40,
+                    nullable: false
+                ),
+                ItemDisplay = table.Column<string>(
+                    type: "character varying(300)",
+                    maxLength: 300,
+                    nullable: false
+                ),
                 DueOn = table.Column<DateOnly>(type: "date", nullable: true),
-                DueDateIsManual = table.Column<bool>(type: "boolean", nullable: false, defaultValue: false),
+                DueDateIsManual = table.Column<bool>(
+                    type: "boolean",
+                    nullable: false,
+                    defaultValue: false
+                ),
                 OptedIn = table.Column<bool>(type: "boolean", nullable: false),
-                Status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false, defaultValue: "active"),
-                UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                Status = table.Column<string>(
+                    type: "character varying(20)",
+                    maxLength: 20,
+                    nullable: false,
+                    defaultValue: "active"
+                ),
+                UpdatedAt = table.Column<DateTimeOffset>(
+                    type: "timestamp with time zone",
+                    nullable: false
+                ),
             },
             constraints: table =>
             {
@@ -38,41 +66,45 @@ public partial class _20261211193513_AddCareReminders : Migration
                     principalSchema: "core",
                     principalTable: "data_subject",
                     principalColumn: "Id",
-                    onDelete: ReferentialAction.Restrict);
+                    onDelete: ReferentialAction.Restrict
+                );
                 table.ForeignKey(
                     name: "FK_care_reminder_household_HouseholdId",
                     column: x => x.HouseholdId,
                     principalSchema: "core",
                     principalTable: "household",
                     principalColumn: "Id",
-                    onDelete: ReferentialAction.Restrict);
-            });
+                    onDelete: ReferentialAction.Restrict
+                );
+            }
+        );
 
         migrationBuilder.CreateIndex(
             name: "IX_care_reminder_Domain_SubjectId_DueOn",
             schema: "core",
             table: "care_reminder",
-            columns: new[] { "Domain", "SubjectId", "DueOn" });
+            columns: new[] { "Domain", "SubjectId", "DueOn" }
+        );
 
         migrationBuilder.CreateIndex(
             name: "IX_care_reminder_HouseholdId_Domain_EventKey",
             schema: "core",
             table: "care_reminder",
             columns: new[] { "HouseholdId", "Domain", "EventKey" },
-            unique: true);
+            unique: true
+        );
 
         migrationBuilder.CreateIndex(
             name: "IX_care_reminder_SubjectId",
             schema: "core",
             table: "care_reminder",
-            column: "SubjectId");
+            column: "SubjectId"
+        );
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropTable(
-            name: "care_reminder",
-            schema: "core");
+        migrationBuilder.DropTable(name: "care_reminder", schema: "core");
     }
 }

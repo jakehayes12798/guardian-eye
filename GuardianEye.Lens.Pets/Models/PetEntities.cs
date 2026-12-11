@@ -73,6 +73,7 @@ public class Medication
     public string? Frequency { get; set; }
     public DateOnly? StartedOn { get; set; }
     public DateOnly? EndedOn { get; set; }
+
     /// <summary>An explicitly recorded date when the medication needs review or renewal.</summary>
     public DateOnly? NextDueOn { get; set; }
     public string? Reason { get; set; }

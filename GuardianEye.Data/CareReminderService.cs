@@ -31,10 +31,12 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
             );
 
         await using var db = await coreFactory.CreateDbContextAsync(cancellationToken);
-        if (!await db.DataSubjects.AnyAsync(
-            x => x.Id == dueEvent.SubjectId && x.HouseholdId == dueEvent.HouseholdId,
-            cancellationToken
-        ))
+        if (
+            !await db.DataSubjects.AnyAsync(
+                x => x.Id == dueEvent.SubjectId && x.HouseholdId == dueEvent.HouseholdId,
+                cancellationToken
+            )
+        )
             throw new ArgumentException(
                 $"Subject '{dueEvent.SubjectId}' is not part of household '{dueEvent.HouseholdId}'. Correct the source mapping and retry.",
                 nameof(dueEvent)
@@ -84,12 +86,15 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
         catch (DbUpdateException)
         {
             await using var retryDb = await coreFactory.CreateDbContextAsync(cancellationToken);
-            var concurrent = await retryDb.CareReminders.AsNoTracking().FirstOrDefaultAsync(
-                x => x.HouseholdId == dueEvent.HouseholdId
-                    && x.Domain == dueEvent.Domain
-                    && x.EventKey == dueEvent.EventKey,
-                cancellationToken
-            );
+            var concurrent = await retryDb
+                .CareReminders.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x =>
+                        x.HouseholdId == dueEvent.HouseholdId
+                        && x.Domain == dueEvent.Domain
+                        && x.EventKey == dueEvent.EventKey,
+                    cancellationToken
+                );
             if (concurrent is null)
                 throw;
             return concurrent;
@@ -130,12 +135,12 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
     )
     {
         await using var db = await coreFactory.CreateDbContextAsync(cancellationToken);
-        return await db.CareReminders.AsNoTracking().FirstOrDefaultAsync(
-            x => x.Id == id && x.Domain == domain,
-            cancellationToken
-        ) ?? throw new InvalidOperationException(
-            $"No reminder with id '{id}' exists in the {domain} Lens. Refresh that Lens's reminder list and use its current id."
-        );
+        return await db
+                .CareReminders.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == id && x.Domain == domain, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"No reminder with id '{id}' exists in the {domain} Lens. Refresh that Lens's reminder list and use its current id."
+            );
     }
 
     /// <summary>Changes whether the caller has opted in to a stored reminder.</summary>
@@ -225,7 +230,10 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
         Guid id,
         CancellationToken cancellationToken
     ) =>
-        await db.CareReminders.FirstOrDefaultAsync(x => x.Id == id && x.Domain == domain, cancellationToken)
+        await db.CareReminders.FirstOrDefaultAsync(
+            x => x.Id == id && x.Domain == domain,
+            cancellationToken
+        )
         ?? throw new InvalidOperationException(
             $"No reminder with id '{id}' exists. Refresh the reminder list and use its current id."
         );

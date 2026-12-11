@@ -22,21 +22,29 @@ public sealed class CareReminderTests(DbFixture fx)
         await tools.AddPet(name, "Cat");
         await using (var db = fx.Pets())
         {
-            var pet = await db.Pets.Include(p => p.Subject).FirstAsync(p => p.Subject!.DisplayName == name);
-            db.Vaccinations.Add(new Vaccination
-            {
-                PetId = pet.SubjectId,
-                Vaccine = "Synthetic vaccine",
-                AdministeredOn = DateOnly.FromDateTime(DateTime.Today.AddMonths(-1)),
-                NextDueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(2)),
-            });
-            db.Medications.Add(new Medication
-            {
-                PetId = pet.SubjectId,
-                Name = "Synthetic medication",
-                NextDueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(-1)),
-            });
-            db.Medications.Add(new Medication { PetId = pet.SubjectId, Name = "Unscheduled synthetic medication" });
+            var pet = await db
+                .Pets.Include(p => p.Subject)
+                .FirstAsync(p => p.Subject!.DisplayName == name);
+            db.Vaccinations.Add(
+                new Vaccination
+                {
+                    PetId = pet.SubjectId,
+                    Vaccine = "Synthetic vaccine",
+                    AdministeredOn = DateOnly.FromDateTime(DateTime.Today.AddMonths(-1)),
+                    NextDueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(2)),
+                }
+            );
+            db.Medications.Add(
+                new Medication
+                {
+                    PetId = pet.SubjectId,
+                    Name = "Synthetic medication",
+                    NextDueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(-1)),
+                }
+            );
+            db.Medications.Add(
+                new Medication { PetId = pet.SubjectId, Name = "Unscheduled synthetic medication" }
+            );
             await db.SaveChangesAsync();
         }
 
@@ -45,9 +53,14 @@ public sealed class CareReminderTests(DbFixture fx)
         var firstRows = first.RootElement.EnumerateArray().ToArray();
         var secondRows = second.RootElement.EnumerateArray().ToArray();
         Assert.Equal(2, firstRows.Length);
-        Assert.Equal(firstRows.Select(x => x.GetProperty("id").GetGuid()).Order(),
-            secondRows.Select(x => x.GetProperty("id").GetGuid()).Order());
-        Assert.DoesNotContain(firstRows, x => x.GetProperty("item").GetString() == "Unscheduled synthetic medication");
+        Assert.Equal(
+            firstRows.Select(x => x.GetProperty("id").GetGuid()).Order(),
+            secondRows.Select(x => x.GetProperty("id").GetGuid()).Order()
+        );
+        Assert.DoesNotContain(
+            firstRows,
+            x => x.GetProperty("item").GetString() == "Unscheduled synthetic medication"
+        );
         Assert.Contains(firstRows, x => x.GetProperty("status").GetString() == "overdue");
         Assert.Contains(firstRows, x => x.GetProperty("status").GetString() == "upcoming");
     }
@@ -60,27 +73,61 @@ public sealed class CareReminderTests(DbFixture fx)
         var tools = fx.Get<GuardianEye.Lens.Pets.Tools.PetsTools>();
         await tools.AddPet(name, "Dog");
         var due = DateOnly.FromDateTime(DateTime.Today.AddDays(4));
-        var medicationId = JsonDocument.Parse(await tools.RecordMedication(name, "Synthetic course", nextDueOn: due.ToString("yyyy-MM-dd")))
-            .RootElement.GetProperty("Id").GetGuid();
-        var vaccinationId = JsonDocument.Parse(await tools.RecordVaccination(name, "Synthetic vaccine", DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd"), due.ToString("yyyy-MM-dd")))
-            .RootElement.GetProperty("Id").GetGuid();
+        var medicationId = JsonDocument
+            .Parse(
+                await tools.RecordMedication(
+                    name,
+                    "Synthetic course",
+                    nextDueOn: due.ToString("yyyy-MM-dd")
+                )
+            )
+            .RootElement.GetProperty("Id")
+            .GetGuid();
+        var vaccinationId = JsonDocument
+            .Parse(
+                await tools.RecordVaccination(
+                    name,
+                    "Synthetic vaccine",
+                    DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd"),
+                    due.ToString("yyyy-MM-dd")
+                )
+            )
+            .RootElement.GetProperty("Id")
+            .GetGuid();
 
         using var list = JsonDocument.Parse(await tools.GetUpcomingDue());
         var reminders = list.RootElement.EnumerateArray().ToArray();
-        var medicationReminder = reminders.Single(x => x.GetProperty("kind").GetString() == "medication");
-        var vaccineReminder = reminders.Single(x => x.GetProperty("kind").GetString() == "vaccination");
+        var medicationReminder = reminders.Single(x =>
+            x.GetProperty("kind").GetString() == "medication"
+        );
+        var vaccineReminder = reminders.Single(x =>
+            x.GetProperty("kind").GetString() == "vaccination"
+        );
         var medicationReminderId = medicationReminder.GetProperty("id").GetGuid().ToString();
         var vaccineReminderId = vaccineReminder.GetProperty("id").GetGuid().ToString();
 
         await tools.SetPetCareReminderOptIn(medicationReminderId, true);
-        using var completed = JsonDocument.Parse(await tools.CompletePetCareReminder(medicationReminderId));
-        using var dismissed = JsonDocument.Parse(await tools.DismissPetCareReminder(vaccineReminderId));
-        Assert.Equal(CareReminder.Completed, completed.RootElement.GetProperty("Status").GetString());
-        Assert.Equal(CareReminder.Dismissed, dismissed.RootElement.GetProperty("Status").GetString());
+        using var completed = JsonDocument.Parse(
+            await tools.CompletePetCareReminder(medicationReminderId)
+        );
+        using var dismissed = JsonDocument.Parse(
+            await tools.DismissPetCareReminder(vaccineReminderId)
+        );
+        Assert.Equal(
+            CareReminder.Completed,
+            completed.RootElement.GetProperty("Status").GetString()
+        );
+        Assert.Equal(
+            CareReminder.Dismissed,
+            dismissed.RootElement.GetProperty("Status").GetString()
+        );
 
         await using var db = fx.Pets();
         Assert.Equal(due, (await db.Medications.SingleAsync(x => x.Id == medicationId)).NextDueOn);
-        Assert.Equal(due, (await db.Vaccinations.SingleAsync(x => x.Id == vaccinationId)).NextDueOn);
+        Assert.Equal(
+            due,
+            (await db.Vaccinations.SingleAsync(x => x.Id == vaccinationId)).NextDueOn
+        );
     }
 
     /// <summary>Allows a person to set a missing health due date and keeps the result under the shared lifecycle.</summary>
@@ -88,10 +135,21 @@ public sealed class CareReminderTests(DbFixture fx)
     public async Task Health_reminders_accept_explicit_due_dates_without_editing_the_source_resource()
     {
         var owner = fx.NewPerson("ReminderOwner");
-        var resourceId = await AddHealthResource(owner.Id, "Immunization", "Synthetic vaccine", "{\"resourceType\":\"Immunization\",\"id\":\"test-vaccine\"}");
+        var resourceId = await AddHealthResource(
+            owner.Id,
+            "Immunization",
+            "Synthetic vaccine",
+            "{\"resourceType\":\"Immunization\",\"id\":\"test-vaccine\"}"
+        );
         var overdueDueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(-5));
-        var overdueResource = $$"""{"resourceType":"MedicationRequest","id":"test-med","nextDueOn":"{{overdueDueOn:yyyy-MM-dd}}"}""";
-        var overdueId = await AddHealthResource(owner.Id, "MedicationRequest", "Synthetic medication", overdueResource);
+        var overdueResource =
+            $$"""{"resourceType":"MedicationRequest","id":"test-med","nextDueOn":"{{overdueDueOn:yyyy-MM-dd}}"}""";
+        var overdueId = await AddHealthResource(
+            owner.Id,
+            "MedicationRequest",
+            "Synthetic medication",
+            overdueResource
+        );
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
         var due = DateOnly.FromDateTime(DateTime.Today.AddDays(5));
 
@@ -101,36 +159,64 @@ public sealed class CareReminderTests(DbFixture fx)
             var unscheduled = Assert.Single(beforeScheduling.RootElement.EnumerateArray());
             Assert.Equal("Synthetic medication", unscheduled.GetProperty("item").GetString());
             Assert.Equal("overdue", unscheduled.GetProperty("status").GetString());
-            await tools.SetHealthReminderDueDate(resourceId.ToString(), due.ToString("yyyy-MM-dd"), "me");
+            await tools.SetHealthReminderDueDate(
+                resourceId.ToString(),
+                due.ToString("yyyy-MM-dd"),
+                "me"
+            );
             using var list = JsonDocument.Parse(await tools.GetHealthReminders("me"));
             using var repeated = JsonDocument.Parse(await tools.GetHealthReminders("me"));
             var reminderRows = list.RootElement.EnumerateArray().ToArray();
             Assert.Equal(2, reminderRows.Length);
-            var reminder = reminderRows.Single(r => r.GetProperty("item").GetString() == "Synthetic vaccine");
+            var reminder = reminderRows.Single(r =>
+                r.GetProperty("item").GetString() == "Synthetic vaccine"
+            );
             Assert.Equal("upcoming", reminder.GetProperty("status").GetString());
             Assert.False(reminder.GetProperty("optedIn").GetBoolean());
-            var overdue = reminderRows.Single(r => r.GetProperty("item").GetString() == "Synthetic medication");
+            var overdue = reminderRows.Single(r =>
+                r.GetProperty("item").GetString() == "Synthetic medication"
+            );
             Assert.Equal("overdue", overdue.GetProperty("status").GetString());
             Assert.Equal(
                 reminderRows.Select(r => r.GetProperty("id").GetGuid()).Order(),
-                repeated.RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).Order()
+                repeated
+                    .RootElement.EnumerateArray()
+                    .Select(r => r.GetProperty("id").GetGuid())
+                    .Order()
             );
             var reminderId = reminder.GetProperty("id").GetGuid().ToString();
             var overdueReminderId = overdue.GetProperty("id").GetGuid().ToString();
             await tools.SetHealthReminderOptIn(reminderId, true, "me");
-            using var completed = JsonDocument.Parse(await tools.CompleteHealthReminder(reminderId, "me"));
-            using var dismissed = JsonDocument.Parse(await tools.DismissHealthReminder(overdueReminderId, "me"));
-            Assert.Equal(CareReminder.Completed, completed.RootElement.GetProperty("status").GetString());
-            Assert.Equal(CareReminder.Dismissed, dismissed.RootElement.GetProperty("status").GetString());
+            using var completed = JsonDocument.Parse(
+                await tools.CompleteHealthReminder(reminderId, "me")
+            );
+            using var dismissed = JsonDocument.Parse(
+                await tools.DismissHealthReminder(overdueReminderId, "me")
+            );
+            Assert.Equal(
+                CareReminder.Completed,
+                completed.RootElement.GetProperty("status").GetString()
+            );
+            Assert.Equal(
+                CareReminder.Dismissed,
+                dismissed.RootElement.GetProperty("status").GetString()
+            );
         }
 
         await using var db = fx.Health();
-        using var sourceVaccine = JsonDocument.Parse((await db.Resources.SingleAsync(x => x.Id == resourceId)).Resource);
-        using var sourceMedication = JsonDocument.Parse((await db.Resources.SingleAsync(x => x.Id == overdueId)).Resource);
+        using var sourceVaccine = JsonDocument.Parse(
+            (await db.Resources.SingleAsync(x => x.Id == resourceId)).Resource
+        );
+        using var sourceMedication = JsonDocument.Parse(
+            (await db.Resources.SingleAsync(x => x.Id == overdueId)).Resource
+        );
         Assert.Equal("test-vaccine", sourceVaccine.RootElement.GetProperty("id").GetString());
         Assert.False(sourceVaccine.RootElement.TryGetProperty("dueDate", out _));
         Assert.Equal("test-med", sourceMedication.RootElement.GetProperty("id").GetString());
-        Assert.Equal(overdueDueOn.ToString("yyyy-MM-dd"), sourceMedication.RootElement.GetProperty("nextDueOn").GetString());
+        Assert.Equal(
+            overdueDueOn.ToString("yyyy-MM-dd"),
+            sourceMedication.RootElement.GetProperty("nextDueOn").GetString()
+        );
     }
 
     /// <summary>Allows read grants but prevents a grantee from changing another person's reminders.</summary>
@@ -139,10 +225,22 @@ public sealed class CareReminderTests(DbFixture fx)
     {
         var owner = fx.NewPerson("ReminderOwner");
         var viewer = fx.NewPerson("ReminderViewer");
-        var resourceId = await AddHealthResource(owner.Id, "MedicationRequest", "Synthetic medication", "{\"resourceType\":\"MedicationRequest\",\"id\":\"test-med\",\"nextDueOn\":\"2026-12-30\"}");
+        var resourceId = await AddHealthResource(
+            owner.Id,
+            "MedicationRequest",
+            "Synthetic medication",
+            "{\"resourceType\":\"MedicationRequest\",\"id\":\"test-med\",\"nextDueOn\":\"2026-12-30\"}"
+        );
         var access = fx.Get<AccessService>();
         using (DbFixture.As(owner.Login))
-            await access.CreateGrantAsync(await access.GetCallerAsync(), owner.Id, viewer.Id, false, null, null);
+            await access.CreateGrantAsync(
+                await access.GetCallerAsync(),
+                owner.Id,
+                viewer.Id,
+                false,
+                null,
+                null
+            );
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
 
         using (DbFixture.As(owner.Login))
@@ -150,31 +248,48 @@ public sealed class CareReminderTests(DbFixture fx)
         using (DbFixture.As(viewer.Login))
         {
             using var list = JsonDocument.Parse(await tools.GetHealthReminders(owner.Name));
-            var id = Assert.Single(list.RootElement.EnumerateArray()).GetProperty("id").GetGuid().ToString();
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.CompleteHealthReminder(id, owner.Name));
+            var id = Assert
+                .Single(list.RootElement.EnumerateArray())
+                .GetProperty("id")
+                .GetGuid()
+                .ToString();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.CompleteHealthReminder(id, owner.Name)
+            );
         }
         await using var db = fx.Health();
-        using var source = JsonDocument.Parse((await db.Resources.SingleAsync(x => x.Id == resourceId)).Resource);
+        using var source = JsonDocument.Parse(
+            (await db.Resources.SingleAsync(x => x.Id == resourceId)).Resource
+        );
         Assert.Equal("test-med", source.RootElement.GetProperty("id").GetString());
         Assert.Equal("2026-12-30", source.RootElement.GetProperty("nextDueOn").GetString());
     }
 
-    private async Task<Guid> AddHealthResource(Guid subjectId, string type, string display, string resource)
+    private async Task<Guid> AddHealthResource(
+        Guid subjectId,
+        string type,
+        string display,
+        string resource
+    )
     {
         var id = Guid.NewGuid();
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id.ToString()))).ToLowerInvariant();
+        var hash = Convert
+            .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id.ToString())))
+            .ToLowerInvariant();
         await using var db = fx.Health();
-        db.Resources.Add(new HealthResource
-        {
-            HouseholdId = fx.HouseholdId,
-            SubjectId = subjectId,
-            ResourceType = type,
-            FhirId = id.ToString("N"),
-            Resource = resource,
-            Display = display,
-            ContentHash = hash,
-            MappingVersion = "test-v1",
-        });
+        db.Resources.Add(
+            new HealthResource
+            {
+                HouseholdId = fx.HouseholdId,
+                SubjectId = subjectId,
+                ResourceType = type,
+                FhirId = id.ToString("N"),
+                Resource = resource,
+                Display = display,
+                ContentHash = hash,
+                MappingVersion = "test-v1",
+            }
+        );
         await db.SaveChangesAsync();
         return id;
     }
