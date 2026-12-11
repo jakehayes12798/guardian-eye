@@ -42,7 +42,11 @@ public sealed class GatewaySecretPromptScriptTests
 
     private static string FindRepositoryRoot()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        for (
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            directory is not null;
+            directory = directory.Parent
+        )
         {
             if (File.Exists(Path.Combine(directory.FullName, "GuardianEye.slnx")))
             {
@@ -50,6 +54,8 @@ public sealed class GatewaySecretPromptScriptTests
             }
         }
 
-        throw new DirectoryNotFoundException($"Could not find GuardianEye.slnx above '{AppContext.BaseDirectory}'.");
+        throw new DirectoryNotFoundException(
+            $"Could not find GuardianEye.slnx above '{AppContext.BaseDirectory}'."
+        );
     }
 }
