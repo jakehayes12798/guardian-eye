@@ -50,3 +50,5 @@ Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehay
 - Whenever you move an issue to Done, check the other open roadmap issues for work that this completion unblocks. Move each newly actionable issue to Ready only after confirming all of its prerequisites are complete and its next action is clear. Leave uncertain cases in Todo and report what still blocks them.
 
 If project access prevents a status update, report the issue number and the needed status change in the handoff.
+
+When working on GuardianEye, do not use HRM tools for any reason.
