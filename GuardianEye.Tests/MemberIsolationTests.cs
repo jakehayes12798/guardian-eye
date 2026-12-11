@@ -60,6 +60,27 @@ public class MemberIsolationTests(DbFixture fx)
         return (owner, provider, id);
     }
 
+    private async Task<Guid> AddSensitiveRecord(
+        (Guid Id, string Login, string Name) owner,
+        Provider provider
+    )
+    {
+        var fhirId = Uid("sensitive");
+        var observation =
+            $"{{\"resourceType\":\"Observation\",\"id\":\"{fhirId}\",\"status\":\"final\",\"code\":{{\"text\":\"Synthetic sensitive datum\"}},\"valueString\":\"synthetic value\"}}";
+        var bundle =
+            $"{{\"resourceType\":\"Bundle\",\"type\":\"collection\",\"entry\":[{{\"resource\":{observation}}}]}}";
+        var file = fhirId + ".json";
+        File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", file), bundle);
+        await Importer.ImportAsync(fx.HouseholdId, owner.Id, provider, "sensitive", file, null);
+        await using var db = fx.Health();
+        return await db
+            .Resources.AsNoTracking()
+            .Where(r => r.SubjectId == owner.Id && r.FhirId == fhirId)
+            .Select(r => r.Id)
+            .SingleAsync();
+    }
+
     [DbFact]
     public async Task A_member_with_no_grant_is_refused_by_every_tool_that_names_another_person()
     {
@@ -175,6 +196,125 @@ public class MemberIsolationTests(DbFixture fx)
         // The refused revoke changed nothing: the friend still has access.
         using (DbFixture.As(friend.Login))
             Assert.Contains("Systolic", await Tools.SearchHealthRecords(owner.Name));
+    }
+
+    /// <summary>Verifies cross-member health grants in both directions, including sensitivity, audit, and revocation.</summary>
+    [DbFact]
+    public async Task Cross_member_sharing_is_scoped_audited_and_revocable_in_both_directions()
+    {
+        var (first, firstProvider, firstObservationId) = await OwnerWithRecords();
+        var (second, secondProvider, secondObservationId) = await OwnerWithRecords();
+        var firstSensitiveId = await AddSensitiveRecord(first, firstProvider);
+        var secondSensitiveId = await AddSensitiveRecord(second, secondProvider);
+
+        string firstToSecondShare;
+        using (DbFixture.As(first.Login))
+            firstToSecondShare = JsonDocument
+                .Parse(await Tools.ShareHealthData(second.Name))
+                .RootElement.GetProperty("shareId")
+                .GetString()!;
+
+        using (DbFixture.As(second.Login))
+        {
+            using var firstRecords = JsonDocument.Parse(
+                await Tools.SearchHealthRecords(first.Name)
+            );
+            Assert.Contains(firstObservationId.ToString(), firstRecords.RootElement.GetRawText());
+            Assert.DoesNotContain(
+                "Synthetic sensitive datum",
+                firstRecords.RootElement.GetRawText()
+            );
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Tools.GetHealthRecord(firstSensitiveId.ToString())
+            );
+            using var visiblePeople = JsonDocument.Parse(await Tools.ListHealthPeople());
+            var sharedPerson = visiblePeople
+                .RootElement.GetProperty("people")
+                .EnumerateArray()
+                .Single(p => p.GetProperty("name").GetString() == first.Name);
+            Assert.False(sharedPerson.GetProperty("includesSensitive").GetBoolean());
+        }
+        using (DbFixture.As(first.Login))
+        {
+            using var accessLog = JsonDocument.Parse(await Tools.GetHealthAccessLog());
+            Assert.Contains(
+                accessLog.RootElement.EnumerateArray(),
+                entry =>
+                    entry.GetProperty("viewedBy").GetString() == second.Name
+                    && entry.GetProperty("tool").GetString() == "search_health_records"
+                    && entry.GetProperty("outcome").GetString() == "allowed"
+            );
+        }
+
+        // A grant in the reverse direction is independent and remains one way.
+        string secondToFirstShare;
+        using (DbFixture.As(second.Login))
+            secondToFirstShare = JsonDocument
+                .Parse(await Tools.ShareHealthData(first.Name))
+                .RootElement.GetProperty("shareId")
+                .GetString()!;
+        using (DbFixture.As(first.Login))
+        {
+            using var secondRecords = JsonDocument.Parse(
+                await Tools.SearchHealthRecords(second.Name)
+            );
+            Assert.Contains(secondObservationId.ToString(), secondRecords.RootElement.GetRawText());
+            Assert.DoesNotContain(
+                "Synthetic sensitive datum",
+                secondRecords.RootElement.GetRawText()
+            );
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Tools.GetHealthRecord(secondSensitiveId.ToString())
+            );
+        }
+        using (DbFixture.As(second.Login))
+        {
+            using var accessLog = JsonDocument.Parse(await Tools.GetHealthAccessLog());
+            Assert.Contains(
+                accessLog.RootElement.EnumerateArray(),
+                entry =>
+                    entry.GetProperty("viewedBy").GetString() == first.Name
+                    && entry.GetProperty("tool").GetString() == "search_health_records"
+                    && entry.GetProperty("outcome").GetString() == "allowed"
+            );
+        }
+
+        // Explicitly including sensitive records reveals that tier to the grantee.
+        string sensitiveShare;
+        using (DbFixture.As(first.Login))
+        {
+            await Tools.RevokeHealthShare(firstToSecondShare);
+            sensitiveShare = JsonDocument
+                .Parse(await Tools.ShareHealthData(second.Name, includeSensitive: true))
+                .RootElement.GetProperty("shareId")
+                .GetString()!;
+        }
+        using (DbFixture.As(second.Login))
+        {
+            Assert.Contains(
+                "Synthetic sensitive datum",
+                await Tools.SearchHealthRecords(first.Name)
+            );
+            Assert.Contains(
+                "Synthetic sensitive datum",
+                await Tools.GetHealthRecord(firstSensitiveId.ToString())
+            );
+            await Tools.RevokeHealthShare(secondToFirstShare);
+        }
+
+        // Revoking the reverse grant removes first's access to second on the next request.
+        using (DbFixture.As(first.Login))
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.SearchHealthRecords(second.Name)
+            );
+
+        // Revoking the sensitive grant removes second's access to first on the next request.
+        using (DbFixture.As(first.Login))
+            await Tools.RevokeHealthShare(sensitiveShare);
+        using (DbFixture.As(second.Login))
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.SearchHealthRecords(first.Name)
+            );
     }
 
     [DbFact]
