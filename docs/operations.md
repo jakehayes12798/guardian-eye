@@ -125,15 +125,17 @@ Two checks must both allow a person: Auth0 (the Action) and the gateway (its own
 
 **Add a person**
 
-1. Have them open the connector and try to sign in once. It will be refused, but Auth0 still creates the user.
-2. In Auth0 go to User Management, then Users, and copy the user's ID. Google IDs use the `google-oauth2|<user-id>` format.
-3. Auth0: Actions, Library, `GuardianEye allow-list`, Secrets. Append the ID to `ALLOWED_USERS` (comma-separated, no spaces needed), save, and click Deploy.
-4. Gateway: add three User Secrets with the next free N: `Gateway:Users:N:Subject`, `:Name` and `:Access` (`read` or `write`). The Subject is issuer-qualified and must match exactly: `https://<auth0-tenant>.auth0.com/|google-oauth2|<user-id>` (note the trailing slash and the `|` after it). Example: `dotnet user-secrets set "Gateway:Users:<n>:Subject" "<value>" --project GuardianEye.Gateway`.
-5. Run `install-gateway-service.ps1 -SkipPublish` in an elevated terminal, then have them sign in again.
-6. For health data, create a person record and link the user's login to it (run from the repo folder; the login is the same `https://<auth0-tenant>.auth0.com/|google-oauth2|<user-id>` string as in step 4):
-   `dotnet run --project GuardianEye.Lens.Health -- --add-person "Name"`
-   `dotnet run --project GuardianEye.Lens.Health -- --link-account "<login>" --person "Name"`
-   Without this link they can reach the gateway but see no health records.
+1. Have the member open the connector and sign in once. Auth0 must create their user before onboarding; the sign-in will be refused until the allow-list is updated.
+2. In an elevated PowerShell session, as the same Windows user whose Gateway User Secrets are configured, set `AUTH0_MANAGEMENT_TOKEN` to a short-lived Auth0 Management API token with `read:actions`, `update:actions` and `deploy:actions`. Keep `BWS_ACCESS_TOKEN` available for the Gateway installer. Do not save either token in the repository or paste it into chat.
+3. Run the single onboarding command from the repository root, using the exact issuer-qualified Auth0 subject (for Google, the suffix looks like `google-oauth2|<user-id>`):
+
+   ```powershell
+   .\scripts\add-household-member.ps1 -Name "<display name>" -Subject "https://<auth0-tenant>.auth0.com/|google-oauth2|<user-id>" -Access read
+   ```
+
+The command creates or reuses the Health Lens person and login link, reuses the matching `Gateway:Users:N` slot or selects the first free index, updates the Gateway User Secrets, rebuilds and deploys the Auth0 Action `ALLOWED_USERS` secret from the Gateway subject list, then runs `install-gateway-service.ps1 -SkipPublish`. Re-running it with the same subject and name is safe. Use `-Access write` only when the member needs write access to Gateway tools. `-DryRun` validates the Gateway settings and previews the planned changes without changing Auth0, User Secrets, the database or service.
+
+If a later step fails, the error identifies which parts already completed and gives the recovery command. The Health Lens person and account link can safely be retried. After onboarding, have the member sign in again and confirm they can reach only the intended household data; without the Health Lens account link, they cannot see health records.
 
 **Remove a person**: delete their ID from the Action secret (redeploy) and from User Secrets, then re-run the installer. Their person record and any records stay; to stop access, delete their `core.person_account` row (and revoke shares).
 
