@@ -50,8 +50,14 @@ public sealed class CareReminderTests(DbFixture fx)
 
         using var first = JsonDocument.Parse(await tools.GetUpcomingDue());
         using var second = JsonDocument.Parse(await tools.GetUpcomingDue());
-        var firstRows = first.RootElement.EnumerateArray().ToArray();
-        var secondRows = second.RootElement.EnumerateArray().ToArray();
+        var firstRows = first
+            .RootElement.EnumerateArray()
+            .Where(x => x.GetProperty("pet").GetString() == name)
+            .ToArray();
+        var secondRows = second
+            .RootElement.EnumerateArray()
+            .Where(x => x.GetProperty("pet").GetString() == name)
+            .ToArray();
         Assert.Equal(2, firstRows.Length);
         Assert.Equal(
             firstRows.Select(x => x.GetProperty("id").GetGuid()).Order(),
@@ -96,7 +102,10 @@ public sealed class CareReminderTests(DbFixture fx)
             .GetGuid();
 
         using var list = JsonDocument.Parse(await tools.GetUpcomingDue());
-        var reminders = list.RootElement.EnumerateArray().ToArray();
+        var reminders = list
+            .RootElement.EnumerateArray()
+            .Where(x => x.GetProperty("pet").GetString() == name)
+            .ToArray();
         var medicationReminder = reminders.Single(x =>
             x.GetProperty("kind").GetString() == "medication"
         );

@@ -348,7 +348,7 @@ public partial class HealthTools
     {
         if (value is null)
             return null;
-        var dateText = value.Length >= 10 && value[10] == 'T' ? value[..10] : value;
+        var dateText = value.Length > 10 && value[10] == 'T' ? value[..10] : value;
         return DateOnly.TryParseExact(
             dateText,
             "yyyy-MM-dd",
