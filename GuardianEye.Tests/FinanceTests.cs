@@ -853,7 +853,6 @@ public class FinanceTests(DbFixture fx)
     }
 }
 
-
 /// <summary>Checks Finance Lens selection of Plaid's production and sandbox API environments.</summary>
 public sealed class PlaidEnvironmentTests
 {
