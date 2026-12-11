@@ -899,19 +899,17 @@ public sealed class PlaidEnvironmentTests
     [InlineData("")]
     public void Plaid_environment_rejects_unsupported_configuration(string configured)
     {
-        var options = PlaidLinkOptions.From(
-            new ConfigurationBuilder()
-                .AddInMemoryCollection(
-                    new Dictionary<string, string?>
-                    {
-                        ["GuardianEye:Plaid:Environment"] = configured,
-                    }
-                )
-                .Build()
-        );
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["GuardianEye:Plaid:Environment"] = configured,
+                }
+            )
+            .Build();
 
         var exception = Assert.Throws<InvalidOperationException>(
-            () => _ = options.PlaidEnvironment
+            () => PlaidLinkOptions.From(configuration)
         );
 
         Assert.Contains("GuardianEye:Plaid:Environment", exception.Message);
