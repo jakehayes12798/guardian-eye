@@ -138,7 +138,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
             }
 
             var list = await tools.GetCurrentHealthList("medications");
-            Assert.DoesNotContain("self-reported", list, StringComparison.Ordinal);
+            Assert.Contains("No current list", list, StringComparison.Ordinal);
         }
     }
 
