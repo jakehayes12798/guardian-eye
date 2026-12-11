@@ -45,6 +45,11 @@ public sealed class EpicSystem
 public sealed class EpicWebOptions
 {
     public string? ClientId { get; set; }
+
+    /// <summary>
+    /// Optional BWS item id whose value is the default public OAuth client id. Per-system client ID settings take precedence;
+    /// this reference takes precedence over the direct default <see cref="ClientId"/> value.
+    /// </summary>
     public string? ClientIdSecretId { get; set; }
     public string? ClientSecretId { get; set; }
 
