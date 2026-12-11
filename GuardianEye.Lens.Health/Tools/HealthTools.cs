@@ -207,7 +207,7 @@ public partial class HealthTools(
             );
         var dedupNode = (JsonObject)node.DeepClone();
         foreach (
-            var key in new[]
+            var propertyToRemove in new[]
             {
                 "id",
                 "meta",
@@ -220,7 +220,7 @@ public partial class HealthTools(
                 "reportOrigin",
             }
         )
-            dedupNode.Remove(key);
+            dedupNode.Remove(propertyToRemove);
         var dedupHash = Convert
             .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dedupNode.ToJsonString())))
             .ToLowerInvariant();
@@ -358,8 +358,8 @@ public partial class HealthTools(
                     : Sensitivity.Standard;
         }
         DateTimeOffset? effectiveAt;
-        using (var resourceJson = JsonDocument.Parse(raw))
-            effectiveAt = FhirFields.Effective(resourceJson.RootElement, type!);
+        using (var parsedResource = JsonDocument.Parse(raw))
+            effectiveAt = FhirFields.Effective(parsedResource.RootElement, type!);
         var resource =
             previous is { ClaimStatus: "stopped" } && action == "add"
                 ? previous
