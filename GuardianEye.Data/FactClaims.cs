@@ -108,32 +108,16 @@ public static class FactClaims
                 && c.IsEffective,
             cancellationToken
         );
-        var competingUser =
-            sourceKind == "user"
-                ? null
-                : await db.FactClaims.FirstOrDefaultAsync(
-                    c =>
-                        c.HouseholdId == householdId
-                        && c.SubjectId == subjectId
-                        && c.Lens == lens
-                        && c.FactKey == factKey
-                        && c.SourceKind == "user"
-                        && c.ClaimType == "self_reported"
-                        && c.ClaimStatus == "active"
-                        && c.Value != jsonValue
-                        && !db.FactClaims.Any(stopped =>
-                            stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
-                        ),
-                    cancellationToken
-                );
         var sameSource =
             current is not null && current.SourceKind == sourceKind && current.Source == source;
+        var disagreesWithCurrent = current is not null && current.Value != jsonValue;
         var reactivating = current?.ClaimStatus == "stopped" && claimType == "self_reported";
         var assertionTime = assertedAt ?? DateTimeOffset.UtcNow;
         var newerImport =
             current is not null
             && sourceKind != "user"
             && current.SourceKind != "user"
+            && !disagreesWithCurrent
             && assertionTime >= current.AssertedAt;
         var incoming = new FactClaim
         {
@@ -156,7 +140,7 @@ public static class FactClaims
                 || claimType == "correction",
             SupersedesId = current?.Id,
         };
-        if (competingUser is not null)
+        if (disagreesWithCurrent && !sameSource && claimType != "correction")
             incoming.IsEffective = false;
         db.FactClaims.Add(incoming);
         FactConflict? conflict = null;
@@ -164,7 +148,7 @@ public static class FactClaims
         {
             if (incoming.IsEffective)
                 current.IsEffective = false;
-            else if (competingUser is not null || current.Value != incoming.Value)
+            else if (disagreesWithCurrent && !sameSource)
             {
                 conflict = new FactConflict
                 {
@@ -172,24 +156,11 @@ public static class FactClaims
                     SubjectId = subjectId,
                     Lens = lens,
                     FactKey = factKey,
-                    ExistingClaimId = (competingUser ?? current).Id,
+                    ExistingClaimId = current.Id,
                     IncomingClaimId = incoming.Id,
                 };
                 db.FactConflicts.Add(conflict);
             }
-        }
-        else if (competingUser is not null)
-        {
-            conflict = new FactConflict
-            {
-                HouseholdId = householdId,
-                SubjectId = subjectId,
-                Lens = lens,
-                FactKey = factKey,
-                ExistingClaimId = competingUser.Id,
-                IncomingClaimId = incoming.Id,
-            };
-            db.FactConflicts.Add(conflict);
         }
         await db.SaveChangesAsync(cancellationToken);
         var audit = AuditContext.Current;

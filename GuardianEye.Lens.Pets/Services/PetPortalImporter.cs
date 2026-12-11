@@ -11,6 +11,9 @@ namespace GuardianEye.Lens.Pets.Services;
 /// <summary>The visits, weights and vaccinations copied from a pet owner's portal session.</summary>
 public sealed class PetPortalSnapshot
 {
+    /// <summary>Pet subject that owns this retained portal snapshot.</summary>
+    public Guid? SubjectId { get; set; }
+
     /// <summary>Visits visible in the portal.</summary>
     public List<PetPortalVisit> Visits { get; set; } = [];
 
@@ -144,6 +147,7 @@ public static class PetPortalImporter
             .ToList();
         var normalized = new PetPortalSnapshot
         {
+            SubjectId = pet.SubjectId,
             Visits = visits.Select(x => x.Source).ToList(),
             Weights = weights.Select(x => x.Source).ToList(),
             Vaccinations = vaccinations.Select(x => x.Source).ToList(),
