@@ -11,16 +11,26 @@ public static class VaultSecrets
     {
         if (secretId is not { Length: > 0 })
             return null;
-        var fromVault = new ConfigurationBuilder()
-            .AddSecretsManager([new SecretMapping(secretId, "Secret")])
-            .Build();
-        return fromVault["Secret"]?.Trim()
-            ?? throw new InvalidOperationException(
-                $"Could not read the {what} from Secrets Manager (is BWS_ACCESS_TOKEN set and bws installed?)."
+        try
+        {
+            var fromVault = new ConfigurationBuilder()
+                .AddSecretsManager([new SecretMapping(secretId, "Secret")])
+                .Build();
+            return fromVault["Secret"]?.Trim()
+                ?? throw new InvalidOperationException(
+                    $"Secrets Manager item '{secretId}' returned no value for the {what}. Verify the item ID and project access."
+                );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                $"Could not read the {what} from Secrets Manager item '{secretId}': {ex.Message} Check BWS_ACCESS_TOKEN, bws availability, and project access.",
+                ex
             );
+        }
     }
 
-    /// <summary>The Epic client secret for a secret id, read off the calling thread because the CLI call blocks.</summary>
+    /// <summary>Reads OAuth client IDs or client secrets off the calling thread because the CLI call blocks.</summary>
     public static Task<string?> ReadAsync(string? secretId, CancellationToken ct) =>
-        Task.Run(() => Read(secretId, "Epic client secret"), ct);
+        Task.Run(() => Read(secretId, "Epic or Healow OAuth client ID or client secret"), ct);
 }

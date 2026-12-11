@@ -145,8 +145,8 @@ foreach ($key in ($secrets.Keys | Sort-Object)) {
 # The gateway reads Secrets Manager through the bws CLI, which needs the machine-account token. A service has no user profile, so the token goes into
 # the same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. Only when portal sync is set up.
 $bwsToken = $env:BWS_ACCESS_TOKEN
-$hasEpicDefaultClient = $secrets.ContainsKey('GuardianEye:Epic:ClientId')
-$hasSystemClient = $secrets.Keys | Where-Object { $_ -match '^GuardianEye:Epic:Systems:\d+:ClientId$' } | Select-Object -First 1
+$hasEpicDefaultClient = $secrets.ContainsKey('GuardianEye:Epic:ClientId') -or $secrets.ContainsKey('GuardianEye:Epic:ClientIdSecretId')
+$hasSystemClient = $secrets.Keys | Where-Object { $_ -match '^GuardianEye:Epic:Systems:\d+:(ClientId|ClientIdSecretId)$' } | Select-Object -First 1
 $epicOn = ($hasEpicDefaultClient -or $hasSystemClient) -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
 $plaidOn = $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
 if ($plaidOn -and $bwsToken) { Set-Nested $settings 'GuardianEye:Plaid:BwsAccessToken' $bwsToken }

@@ -1,6 +1,6 @@
 # Health data: sources and live-feed options
 
-**Status:** Research draft. The AxessPointe/eClinicalWorks details below were checked against public provider and vendor sources, including live FHIR metadata, on 2026-12-10. App registration and patient-authorized record access are not verified.
+**Status:** Research draft. The AxessPointe/eClinicalWorks details below were checked against public provider and vendor sources, including live FHIR metadata, on 2026-12-10. GuardianEye's public app is registered; patient-authorized record access is not verified.
 
 This repository is public, so this document describes kinds of sources and platforms, not which providers any household member uses. Provider details live only in the private database.
 
@@ -11,7 +11,7 @@ The Health Lens starts with file import ([ADR-0018](../adr/0018-health-lens-data
 | Kind of source | Platform | Live feed | Works today without approval |
 |---|---|---|---|
 | Health system or clinic using Epic MyChart | Epic | Patient-standalone SMART on FHIR app through Epic on FHIR | MyChart "Download My Record" or Sharing Hub: usually a PDF plus a C-CDA XML |
-| AxessPointe Community Health Centers | eClinicalWorks / Healow | Patient-authorized SMART on FHIR R4 at its active Healow endpoint (verified); registered public app required | Patient portal or records request |
+| AxessPointe Community Health Centers | eClinicalWorks / Healow | Patient-authorized SMART on FHIR R4 at its active Healow endpoint (verified); GuardianEye public app registered, patient consent still required | Patient portal or records request |
 | Health system on the Oracle Cerner EHR | Oracle Health | Oracle Health consumer-access FHIR R4 APIs, if the organization has enabled them | Written records request; check whether its portal has a download feature |
 | Small specialty practice (psychiatry, dental, community clinic) | Varies | Unlikely: small-practice portals rarely offer patient API connections | Records request (see below) |
 | Google Fit and Health Connect | Android | Health Connect companion app (Fit APIs are being retired) | Google Takeout for old Fit history |
@@ -31,7 +31,7 @@ The public Healow FHIR endpoint directory lists **Axess Pointe Community Health 
 
 The endpoint advertises read scopes for the Health Lens' existing patient queries for Patient, Condition, AllergyIntolerance, MedicationRequest, Observation, Immunization, Encounter, Procedure, DiagnosticReport, and DocumentReference. It does not advertise the connector's Coverage, ExplanationOfBenefit, or List scopes; the SMART flow must request only advertised scopes and skip those queries.
 
-Use the shared SMART public-client path described in [operations](../operations.md#6-common-jobs). The endpoint is verified, but this public metadata does not establish that GuardianEye's app has been registered or approved for the practice, nor does it verify patient sign-in or a live record import. Those require a registered client ID and an authorized patient connection. Keep registration identifiers and all patient data out of this public repository.
+Use the shared SMART public-client path described in [operations](../operations.md#6-common-jobs). The endpoint is verified and GuardianEye's public app is registered, but public metadata does not verify patient sign-in, AxessPointe tenant approval, or a live record import. Those still require an authorized patient connection. Keep registration identifiers and all patient data out of this public repository.
 
 ## Oracle Cerner
 
