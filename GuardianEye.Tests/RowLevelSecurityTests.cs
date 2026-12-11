@@ -154,8 +154,12 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             petAuditInsertCommand.Parameters.Add(
                 new NpgsqlParameter<string>("kind", "source_document")
             );
-            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("record_id", Guid.NewGuid()));
-            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("actor", "Synthetic audit actor"));
+            petAuditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<Guid>("record_id", Guid.NewGuid())
+            );
+            petAuditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<string>("actor", "Synthetic audit actor")
+            );
             petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("origin", "test"));
             petAuditInsertCommand.Parameters.Add(
                 new NpgsqlParameter<string>("request_id", Guid.NewGuid().ToString("N"))
