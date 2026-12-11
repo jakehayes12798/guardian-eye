@@ -134,36 +134,88 @@ public class AccessLogEntry
 /// <summary>A sourced assertion about one fact in any Lens. Claims are append-only; corrections create new rows.</summary>
 public class FactClaim
 {
+    /// <summary>Gets or sets the unique claim identifier.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>Gets or sets the owning household identifier.</summary>
     public Guid HouseholdId { get; set; }
+
+    /// <summary>Gets or sets the subject whose fact is asserted.</summary>
     public Guid SubjectId { get; set; }
+
+    /// <summary>Gets or sets the Lens that owns the fact.</summary>
     public string Lens { get; set; } = "";
+
+    /// <summary>Gets or sets the stable key identifying the asserted fact.</summary>
     public string FactKey { get; set; } = "";
+
+    /// <summary>Gets or sets the JSON value asserted by this claim.</summary>
     public string Value { get; set; } = "";
+
+    /// <summary>Gets or sets whether the source is a portal, document, or user.</summary>
     public string SourceKind { get; set; } = "document";
+
+    /// <summary>Gets or sets whether this is a fact, correction, or self-reported assertion.</summary>
     public string ClaimType { get; set; } = "fact";
+
+    /// <summary>Gets or sets the claim lifecycle status, such as active or stopped.</summary>
     public string ClaimStatus { get; set; } = "active";
+
+    /// <summary>Gets or sets the source identifier or description.</summary>
     public string Source { get; set; } = "";
+
+    /// <summary>Gets or sets when the source asserted the value.</summary>
     public DateTimeOffset AssertedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Gets or sets the person who entered or corrected the claim, when known.</summary>
     public Guid? ActorSubjectId { get; set; }
+
+    /// <summary>Gets or sets the linked source document, when one exists.</summary>
     public Guid? SourceDocumentId { get; set; }
+
+    /// <summary>Gets or sets whether this claim currently provides the effective value.</summary>
     public bool IsEffective { get; set; }
+
+    /// <summary>Gets or sets the earlier claim this assertion supersedes.</summary>
     public Guid? SupersedesId { get; set; }
 }
 
 /// <summary>An unresolved disagreement between claims, retained until a household member resolves it.</summary>
 public class FactConflict
 {
+    /// <summary>Gets or sets the unique conflict identifier.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>Gets or sets the household that owns the conflict.</summary>
     public Guid HouseholdId { get; set; }
+
+    /// <summary>Gets or sets the subject whose claims disagree.</summary>
     public Guid SubjectId { get; set; }
+
+    /// <summary>Gets or sets the Lens that owns the fact.</summary>
     public string Lens { get; set; } = "";
+
+    /// <summary>Gets or sets the key identifying the disagreeing fact.</summary>
     public string FactKey { get; set; } = "";
+
+    /// <summary>Gets or sets the retained existing claim identifier.</summary>
     public Guid ExistingClaimId { get; set; }
+
+    /// <summary>Gets or sets the newly received competing claim identifier.</summary>
     public Guid IncomingClaimId { get; set; }
+
+    /// <summary>Gets or sets when the conflict was recorded.</summary>
     public DateTimeOffset OpenedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Gets or sets when the conflict was resolved, or null while it is open.</summary>
     public DateTimeOffset? ResolvedAt { get; set; }
+
+    /// <summary>Gets or sets the recorded resolution decision.</summary>
     public string? Resolution { get; set; }
+
+    /// <summary>Gets or sets the claim selected as effective after resolution.</summary>
     public Guid? ResolvedClaimId { get; set; }
+
+    /// <summary>Gets or sets the person who resolved the conflict.</summary>
     public Guid? ResolvedBy { get; set; }
 }
