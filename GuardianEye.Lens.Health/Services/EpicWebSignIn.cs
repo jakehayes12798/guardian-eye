@@ -25,6 +25,9 @@ public sealed class EpicSystem
     /// <summary>Secrets Manager id of this system's client secret; empty means <see cref="EpicWebOptions.ClientSecretId"/>.</summary>
     public string? ClientSecretId { get; set; }
 
+    /// <summary>Optional BWS item id containing this system's public OAuth client id; takes precedence over the direct client id.</summary>
+    public string? ClientIdSecretId { get; set; }
+
     /// <summary>Optional OAuth client id for this system; empty uses the configured default.</summary>
     public string? ClientId { get; set; }
 
@@ -42,6 +45,12 @@ public sealed class EpicSystem
 public sealed class EpicWebOptions
 {
     public string? ClientId { get; set; }
+
+    /// <summary>
+    /// Optional BWS item id whose value is the default public OAuth client id. Per-system client ID settings take precedence;
+    /// this reference takes precedence over the direct default <see cref="ClientId">ClientId</see> value.
+    /// </summary>
+    public string? ClientIdSecretId { get; set; }
     public string? ClientSecretId { get; set; }
 
     /// <summary>The https address registered with Epic, served by the gateway (<c>/epic/callback</c>).</summary>
@@ -71,7 +80,11 @@ public sealed class EpicWebOptions
     public bool IsConfigured =>
         (
             !string.IsNullOrWhiteSpace(ClientId)
-            || Systems.Any(s => !string.IsNullOrWhiteSpace(s.ClientId))
+            || !string.IsNullOrWhiteSpace(ClientIdSecretId)
+            || Systems.Any(s =>
+                !string.IsNullOrWhiteSpace(s.ClientId)
+                || !string.IsNullOrWhiteSpace(s.ClientIdSecretId)
+            )
         )
         && !string.IsNullOrWhiteSpace(TokenProjectId)
         && Systems.Count > 0
@@ -319,7 +332,7 @@ public sealed class EpicWebSignIn(
     IDbContextFactory<CoreDbContext> coreFactory,
     EpicConnector connector,
     HttpClient http,
-    Func<string?, CancellationToken, Task<string?>> readSecret,
+    Func<string?, string, CancellationToken, Task<string?>> readSecret,
     EpicSyncGate gate
 )
 {
@@ -390,12 +403,40 @@ public sealed class EpicWebSignIn(
                 );
 
         var origin = system.FhirBase.TrimEnd('/');
-        var clientId = string.IsNullOrWhiteSpace(system.ClientId)
-            ? options.ClientId
-            : system.ClientId;
+        string? clientId;
+        string setting;
+        if (!string.IsNullOrWhiteSpace(system.ClientIdSecretId))
+        {
+            clientId = await readSecret(
+                system.ClientIdSecretId,
+                $"OAuth client ID for {system.DisplayName}",
+                ct
+            );
+            setting = "GuardianEye:Epic:Systems:<n>:ClientIdSecretId";
+        }
+        else if (!string.IsNullOrWhiteSpace(system.ClientId))
+        {
+            clientId = system.ClientId;
+            setting = "GuardianEye:Epic:Systems:<n>:ClientId";
+        }
+        else if (!string.IsNullOrWhiteSpace(options.ClientIdSecretId))
+        {
+            clientId = await readSecret(
+                options.ClientIdSecretId,
+                $"OAuth client ID for {system.DisplayName}",
+                ct
+            );
+            setting = "GuardianEye:Epic:ClientIdSecretId";
+        }
+        else
+        {
+            clientId = options.ClientId;
+            setting = "GuardianEye:Epic:ClientId";
+        }
+
         if (string.IsNullOrWhiteSpace(clientId))
             throw new InvalidOperationException(
-                $"No OAuth client id is configured for {system.DisplayName}. Add GuardianEye:Epic:Systems:<n>:ClientId or a default GuardianEye:Epic:ClientId."
+                $"No OAuth client id is configured for {system.DisplayName}. Set {setting} to a valid value and confirm its BWS item is readable."
             );
         if (origin.Contains("fhir.epic.com", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
@@ -517,7 +558,11 @@ public sealed class EpicWebSignIn(
             );
             var secret = pending.PublicClient
                 ? null
-                : await readSecret(pending.ClientSecretId ?? options.ClientSecretId, ct);
+                : await readSecret(
+                    pending.ClientSecretId ?? options.ClientSecretId,
+                    $"OAuth client secret for {new Uri(pending.FhirBase).Host}",
+                    ct
+                );
             tokens = await EpicSync.ExchangeCodeAsync(
                 http,
                 tokenUrl,
