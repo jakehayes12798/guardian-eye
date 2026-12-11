@@ -22,26 +22,27 @@ is tracked separately.
 ## 1. Prepare the PC
 
 Use a Windows PC with administrator access and enough free space for PostgreSQL,
-documents, and backups. The scripts keep these defaults for compatibility:
+documents, and backups. Select host-local folders for the Gateway program,
+protected settings, logs, and documents. Use the same folders on later updates.
 
-| `install-gateway-service.ps1` option | Default | Stores |
-| --- | --- | --- |
-| `-InstallDir` | `C:\Dev\guardianeye\gateway` | Gateway program files |
-| `-ConfigDir` | `C:\ProgramData\GuardianEye` | Protected Gateway settings |
-| `-LogDir` | `C:\Dev\logs` | Gateway and backup logs |
-| `-DocumentRoot` | `C:\Dev\guardianeye-documents` | Household documents |
+| `install-gateway-service.ps1` option | Stores |
+| --- | --- |
+| `-InstallDir` | Gateway program files |
+| `-ConfigDir` | Protected Gateway settings |
+| `-LogDir` | Gateway and backup logs |
+| `-DocumentRoot` | Household documents |
 
-Pass a different path when you install, for example:
+Replace the placeholders below with absolute paths selected for the host:
 
 ```powershell
-.\scripts\install-gateway-service.ps1 -InstallDir 'D:\GuardianEye\gateway' -ConfigDir 'D:\GuardianEye\settings' -LogDir 'D:\GuardianEye\logs' -DocumentRoot 'D:\GuardianEye\documents'
+.\scripts\install-gateway-service.ps1 -InstallDir '<InstallDir>' -ConfigDir '<ConfigDir>' -LogDir '<LogDir>' -DocumentRoot '<DocumentRoot>'
 ```
 
 `republish-all.ps1` accepts the same four options plus `-PetsLensDir` and
-`-HealthLensDir` (defaulting to `C:\Dev\guardianeye\pets-lens` and
-`C:\Dev\guardianeye\health-lens`). Reuse the same values on every update. The
-standalone Pets, Health and Bills Lens programs still log to `C:\Dev\logs`. The
-backup script accepts `-LocalDir`, `-DocumentRoot`, `-LogDir`, and `-PgBin`; pass
+`-HealthLensDir`. Omit the Lens options to use the component publishers'
+configured defaults. Reuse custom folder values on every update. The standalone
+Pets, Health and Bills Lens programs use their configured log folder. The backup
+script accepts `-LocalDir`, `-DocumentRoot`, `-LogDir`, and `-PgBin`; pass
 them again when registering its scheduled task so the task keeps those values.
 The standalone Lens publishers accept `-Output`. Keep the PC awake on AC power
 and turn on full-disk encryption before storing private records.
@@ -212,6 +213,25 @@ writes a locked-down `gateway.settings.json` in `-ConfigDir`, and starts the
 and `/healthz` answers 200. If it does not, check
 `<LogDir>\guardianeye-gateway.log` and the Windows Application event log.
 Never post those logs without reviewing and redacting them.
+
+For future releases, `scripts/republish-all.ps1` checks Gateway User Secrets for
+the database BWS ID and IDs used by any configured Epic or Plaid integration. It
+prompts only for missing IDs and saves them to the Gateway project before asking
+for the PostgreSQL password, building, stopping services, or migrating. Enter the
+Bitwarden secret ID or project ID when asked; the input is hidden. Never enter
+the credential value.
+Blank input or cancellation exits before services are stopped. Add
+`-RepromptAllSecrets` to enter every applicable ID again, including saved IDs:
+
+```powershell
+.\scripts\republish-all.ps1 -RepromptAllSecrets
+```
+
+The script's explicit list is maintained in
+`scripts/gateway-secret-prompts.ps1`; update it in the same change as Gateway BWS
+ID requirements. Plaid's public client ID and Epic public client IDs come from
+regular Gateway configuration, so only their BWS secret or project IDs are
+prompted. Confidential Epic OAuth secrets are checked per configured system.
 
 ## 7. Enable Funnel and verify the host
 
