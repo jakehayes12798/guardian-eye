@@ -169,6 +169,9 @@ public class EpicWebSignInTests(DbFixture fx)
     {
         public List<Dictionary<string, string>> TokenRequests { get; } = [];
 
+        /// <summary>Counts SMART discovery requests so failure tests can verify discovery was not attempted.</summary>
+        public int DiscoveryRequests { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken ct
@@ -176,11 +179,14 @@ public class EpicWebSignInTests(DbFixture fx)
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/.well-known/smart-configuration"))
+            {
+                DiscoveryRequests++;
                 return Json(
                     "{\"authorization_endpoint\":\""
                         + Base
                         + "/auth\",\"token_endpoint\":\"https://fhir.example.org/oauth2/token\"}"
                 );
+            }
             if (path.EndsWith("/oauth2/token"))
             {
                 var form = (await request.Content!.ReadAsStringAsync(ct))
@@ -217,13 +223,18 @@ public class EpicWebSignInTests(DbFixture fx)
         EpicSignInStore Store,
         MemoryStore Tokens,
         Epic Server,
-        List<string?> SecretReads
+        List<string?> SecretReads,
+        List<string> SecretPurposes
     );
 
     private Setup Make(
         Func<Dictionary<string, string>, HttpResponseMessage>? token = null,
         string? systemSecretId = "system-secret-id",
         string? systemClientId = null,
+        string? systemClientIdSecretId = null,
+        string? defaultClientId = "client-1",
+        string? defaultClientIdSecretId = null,
+        Func<string?, Task<string?>>? secretReader = null,
         bool publicClient = false,
         bool configured = true,
         EpicSyncGate? gate = null
@@ -231,7 +242,8 @@ public class EpicWebSignInTests(DbFixture fx)
     {
         var options = new EpicWebOptions
         {
-            ClientId = "client-1",
+            ClientId = defaultClientId,
+            ClientIdSecretId = defaultClientIdSecretId,
             ClientSecretId = "default-secret-id",
             RedirectUri = Redirect,
             TokenProjectId = "proj",
@@ -243,6 +255,7 @@ public class EpicWebSignInTests(DbFixture fx)
                         FhirBase = Base,
                         ClientSecretId = systemSecretId,
                         ClientId = systemClientId,
+                        ClientIdSecretId = systemClientIdSecretId,
                         PublicClient = publicClient,
                     },
                 ]
@@ -253,6 +266,7 @@ public class EpicWebSignInTests(DbFixture fx)
         var http = new HttpClient(server);
         var store = new EpicSignInStore();
         var reads = new List<string?>();
+        var purposes = new List<string>();
         var connector = new EpicConnector(
             fx.Get<IDbContextFactory<HealthDbContext>>(),
             fx.Get<HealthImporter>(),
@@ -267,14 +281,15 @@ public class EpicWebSignInTests(DbFixture fx)
             fx.Get<IDbContextFactory<CoreDbContext>>(),
             connector,
             http,
-            (id, _) =>
+            (id, what, _) =>
             {
                 reads.Add(id);
-                return Task.FromResult<string?>("the-client-secret");
+                purposes.Add(what);
+                return secretReader?.Invoke(id) ?? Task.FromResult<string?>("the-client-secret");
             },
             gate ?? new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N"))
         );
-        return new Setup(web, store, tokens, server, reads);
+        return new Setup(web, store, tokens, server, reads, purposes);
     }
 
     private async Task<Provider> NewProvider()
@@ -502,6 +517,10 @@ public class EpicWebSignInTests(DbFixture fx)
         Func<Dictionary<string, string>, HttpResponseMessage>? token = null,
         string? systemSecretId = "system-secret-id",
         string? systemClientId = null,
+        string? systemClientIdSecretId = null,
+        string? defaultClientId = "client-1",
+        string? defaultClientIdSecretId = null,
+        Func<string?, Task<string?>>? secretReader = null,
         bool publicClient = false
     )
     {
@@ -511,7 +530,11 @@ public class EpicWebSignInTests(DbFixture fx)
             token,
             systemSecretId,
             publicClient: publicClient,
-            systemClientId: systemClientId
+            systemClientId: systemClientId,
+            systemClientIdSecretId: systemClientIdSecretId,
+            defaultClientId: defaultClientId,
+            defaultClientIdSecretId: defaultClientIdSecretId,
+            secretReader: secretReader
         );
         using var _ = DbFixture.As(login);
         var started = await s.Web.StartAsync("me", provider.Name, Base);
@@ -536,6 +559,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.Equal("the-client-secret", sent["client_secret"]);
         Assert.Equal(challenge, Pkce.Challenge(sent["code_verifier"])); // the verifier that was kept on the server matches the link
         Assert.Equal(["system-secret-id"], s.SecretReads);
+        Assert.Equal(["OAuth client secret for fhir.example.org"], s.SecretPurposes);
         await using var db = fx.Health();
         var conn = await db
             .EpicConnections.AsNoTracking()
@@ -577,6 +601,122 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.True(conn.PublicClient);
     }
 
+    /// <summary>A system-specific BWS client ID overrides direct and default IDs and survives public authorization and persistence.</summary>
+    [DbFact]
+    public async Task A_system_BWS_client_id_takes_precedence_and_is_persisted_through_public_sign_in()
+    {
+        var (s, person, provider, state, _) = await Started(
+            systemSecretId: "must-not-be-read",
+            systemClientId: "synthetic-direct-system-id",
+            systemClientIdSecretId: "synthetic-system-client-id-item",
+            defaultClientId: "synthetic-direct-default-id",
+            defaultClientIdSecretId: "synthetic-default-client-id-item",
+            secretReader: id =>
+                Task.FromResult<string?>(
+                    id == "synthetic-system-client-id-item"
+                        ? "synthetic-system-bws-client-id"
+                        : null
+                ),
+            publicClient: true
+        );
+
+        Assert.Equal(["synthetic-system-client-id-item"], s.SecretReads);
+        Assert.Equal(["OAuth client ID for fhir.example.org"], s.SecretPurposes);
+        Assert.Equal(StateLookup.Pending, s.Store.Peek(state));
+        var result = await s.Web.CompleteAsync(state, "synthetic-code", null);
+
+        Assert.Equal(EpicCallbackKind.Connected, result.Kind);
+        var sent = Assert.Single(s.Server.TokenRequests);
+        Assert.Equal("synthetic-system-bws-client-id", sent["client_id"]);
+        Assert.DoesNotContain("client_secret", sent.Keys);
+        Assert.Equal(["synthetic-system-client-id-item"], s.SecretReads);
+        await using var db = fx.Health();
+        var conn = await db
+            .EpicConnections.AsNoTracking()
+            .SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id);
+        Assert.Equal("synthetic-system-bws-client-id", conn.ClientId);
+        Assert.True(conn.PublicClient);
+    }
+
+    /// <summary>The default BWS client ID is used when a system has no client ID override.</summary>
+    [DbFact]
+    public async Task A_default_BWS_client_id_is_used_when_the_system_has_no_client_id_override()
+    {
+        var (s, _, _, state, _) = await Started(
+            systemSecretId: "must-not-be-read",
+            defaultClientId: "synthetic-direct-default-id",
+            defaultClientIdSecretId: "synthetic-default-client-id-item",
+            secretReader: id =>
+                Task.FromResult<string?>(
+                    id == "synthetic-default-client-id-item"
+                        ? "synthetic-default-bws-client-id"
+                        : null
+                ),
+            publicClient: true
+        );
+
+        Assert.Equal(StateLookup.Pending, s.Store.Peek(state));
+        Assert.Equal(["synthetic-default-client-id-item"], s.SecretReads);
+        Assert.Equal(["OAuth client ID for fhir.example.org"], s.SecretPurposes);
+        var pending = s.Store.Take(state);
+        Assert.NotNull(pending);
+        Assert.Equal("synthetic-default-bws-client-id", pending!.ClientId);
+    }
+
+    /// <summary>A blank BWS client ID stops sign-in before endpoint discovery or pending-state creation.</summary>
+    [DbFact]
+    public async Task A_blank_BWS_client_id_prevents_sign_in_creation()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var setup = Make(
+            defaultClientId: null,
+            defaultClientIdSecretId: "synthetic-blank-client-id-item",
+            secretReader: _ => Task.FromResult<string?>("  "),
+            publicClient: true
+        );
+        using var _ = DbFixture.As(login);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            setup.Web.StartAsync("me", provider.Name, Base)
+        );
+
+        Assert.Contains("GuardianEye:Epic:ClientIdSecretId", error.Message);
+        Assert.Contains("BWS item is readable", error.Message);
+        Assert.Equal(["synthetic-blank-client-id-item"], setup.SecretReads);
+        Assert.Equal(["OAuth client ID for fhir.example.org"], setup.SecretPurposes);
+        Assert.Equal(0, setup.Server.DiscoveryRequests);
+        Assert.Empty(setup.Server.TokenRequests);
+    }
+
+    /// <summary>An unreadable BWS client ID stops sign-in before endpoint discovery or pending-state creation.</summary>
+    [DbFact]
+    public async Task An_unreadable_BWS_client_id_prevents_sign_in_creation()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var setup = Make(
+            defaultClientId: null,
+            defaultClientIdSecretId: "synthetic-unreadable-client-id-item",
+            secretReader: _ =>
+                Task.FromException<string?>(
+                    new InvalidOperationException("synthetic vault read failure")
+                ),
+            publicClient: true
+        );
+        using var _ = DbFixture.As(login);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            setup.Web.StartAsync("me", provider.Name, Base)
+        );
+
+        Assert.Equal("synthetic vault read failure", error.Message);
+        Assert.Equal(["synthetic-unreadable-client-id-item"], setup.SecretReads);
+        Assert.Equal(["OAuth client ID for fhir.example.org"], setup.SecretPurposes);
+        Assert.Equal(0, setup.Server.DiscoveryRequests);
+        Assert.Empty(setup.Server.TokenRequests);
+    }
+
     [DbFact]
     public async Task A_system_with_no_secret_of_its_own_uses_the_default_one_and_stores_no_override()
     {
@@ -588,6 +728,7 @@ public class EpicWebSignInTests(DbFixture fx)
         );
 
         Assert.Equal(["default-secret-id"], s.SecretReads);
+        Assert.Equal(["OAuth client secret for fhir.example.org"], s.SecretPurposes);
         await using var db = fx.Health();
         Assert.Null(
             (
