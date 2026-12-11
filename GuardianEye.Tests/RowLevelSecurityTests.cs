@@ -125,6 +125,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         db.ChangeTracker.Clear();
 
         await db.Database.CloseConnectionAsync();
+        await db.Database.OpenConnectionAsync();
         Assert.True(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
         Assert.Equal(backendId, await ScalarAsync<int>(connection, "SELECT pg_backend_pid()"));
     }

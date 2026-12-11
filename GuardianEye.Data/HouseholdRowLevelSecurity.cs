@@ -79,7 +79,7 @@ public static partial class HouseholdRowLevelSecurity
     /// <summary>Removes row-level policies and disables row-level security for each named table.</summary>
     /// <param name="migrationBuilder">The EF migration builder.</param>
     /// <param name="schema">The schema containing the tables.</param>
-    /// <param name="tables">The table names previously protected by <see cref="Enable"/>.</param>
+    /// <param name="tables">The table names previously protected by <see cref="Enable">Enable</see>.</param>
     /// <exception cref="ArgumentException">The schema or a table name is not a valid PostgreSQL identifier.</exception>
     public static void Disable(
         MigrationBuilder migrationBuilder,
