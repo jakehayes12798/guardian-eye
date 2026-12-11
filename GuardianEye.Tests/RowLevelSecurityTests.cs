@@ -5,6 +5,7 @@ using Npgsql;
 namespace GuardianEye.Tests;
 
 /// <summary>Verifies PostgreSQL row-level security using the configured application database role.</summary>
+[Collection("db")]
 public sealed class RowLevelSecurityTests(DbFixture fx)
 {
     private static readonly string[] ProtectedTables =
