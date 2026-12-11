@@ -1,6 +1,10 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using GuardianEye.Core.Auditing;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
@@ -34,6 +38,190 @@ public partial class HealthTools(
 
     private static bool Allowed(Reach reach, string sensitivity) =>
         reach == Reach.All || (reach == Reach.Standard && sensitivity == Sensitivity.Standard);
+
+    /// <summary>Adds a self-reported FHIR R4 health fact for the caller or their child.</summary>
+    [McpServerTool(Name = "add_self_reported_health_fact")]
+    [Description("Adds a self-reported medication, condition, allergy or immunization as a FHIR R4 resource. Provide the fact as JSON and person as 'me' or the child's name. The server supplies reporter, subject and assertion time. Explain the proposed entry and ask the person to confirm before calling. A disagreement with another source is retained as a conflict.")]
+    public Task<string> AddSelfReportedHealthFact(string resourceJson, string? person = null) => SaveSelfReportAsync(resourceJson, person, null, "add");
+
+    /// <summary>Corrects a prior self-reported health fact by retaining a new version and its reporter.</summary>
+    [McpServerTool(Name = "correct_self_reported_health_fact")]
+    [Description("Corrects a self-reported health record by id from get_health_record or search_health_records. Supply the replacement FHIR R4 JSON. The previous claim remains in history. Explain the replacement and ask the person to confirm before calling.")]
+    public Task<string> CorrectSelfReportedHealthFact(string recordId, string resourceJson, string? person = null) => SaveSelfReportAsync(resourceJson, person, recordId, "correct");
+
+    /// <summary>Stops a self-reported health fact without deleting its history.</summary>
+    [McpServerTool(Name = "stop_self_reported_health_fact", Destructive = true)]
+    [Description("Stops a current self-reported health record by id from get_health_record or search_health_records. It remains in history with status stopped. State what will be stopped and ask the person to confirm before calling.")]
+    public async Task<string> StopSelfReportedHealthFact(string recordId)
+    {
+        if (!Guid.TryParse(recordId, out var id)) throw new ArgumentException("recordId must be an id returned by get_health_record or search_health_records.");
+        var caller = await access.GetCallerAsync();
+        if (caller.PersonId is not { } me) throw new UnauthorizedAccessException("This login is not linked to a person and cannot stop a health record.");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var previous = await db.Resources.FirstOrDefaultAsync(r => r.Id == id && r.SourceKind == "self_reported" && r.IsCurrent && r.ClaimStatus == "current") ?? throw new InvalidOperationException($"Current self-reported health record '{recordId}' was not found; use search_health_records and retry with its id.");
+        await using var core = await coreFactory.CreateDbContextAsync();
+        if (!await AccessService.CanManageAsync(core, me, previous.SubjectId)) { await access.LogAsync(caller, previous.SubjectId, "stop_self_reported_health_fact", "denied", 0); throw new UnauthorizedAccessException("Only the person or an active guardian may stop that health record."); }
+        if (previous.FactClaimId is not { } oldClaimId) throw new InvalidOperationException("This health record has no shared claim history yet; refresh the record and retry after it is imported with provenance.");
+        var stoppedClaim = await FactClaims.StopSelfReportAsync(core, oldClaimId, me);
+        var before = JsonSerializer.Serialize(new { previous.ClaimStatus, previous.FactClaimId, previous.AssertedAt });
+        previous.ClaimStatus = "stopped";
+        previous.FactClaimId = stoppedClaim.Id;
+        previous.AssertedAt = DateTimeOffset.UtcNow;
+        previous.ReporterId = me;
+        db.ChangeLog.Add(new HealthChangeLogEntry { Action="stop", Kind=previous.ResourceType, RecordId=previous.Id, SubjectId=previous.SubjectId, Before=before, After=JsonSerializer.Serialize(new { previous.Id, previous.ClaimStatus, previous.FactClaimId, previous.AssertedAt }), Actor=caller.Login, Origin=AuditContext.Current.Origin, RequestId=AuditContext.Current.RequestId });
+        await db.SaveChangesAsync();
+        await access.LogAsync(caller, previous.SubjectId, "stop_self_reported_health_fact", "allowed", 1);
+        return Ser(new { recordId=previous.Id, status=previous.ClaimStatus, assertedAt=previous.AssertedAt });
+    }
+
+    private async Task<string> SaveSelfReportAsync(string resourceJson, string? person, string? correctRecordId, string action)
+    {
+        if (string.IsNullOrWhiteSpace(resourceJson) || resourceJson.Length > 100_000) throw new ArgumentException("resourceJson must contain a FHIR R4 resource under 100,000 characters.");
+        var caller = await access.GetCallerAsync();
+        if (caller.PersonId is not { } me) throw new UnauthorizedAccessException("This login is not linked to a person and cannot report a health fact.");
+        await using var core = await coreFactory.CreateDbContextAsync();
+        var subject = await PersonByName(core, person, me);
+        if (!await AccessService.CanManageAsync(core, me, subject.Id)) { await access.LogAsync(caller, subject.Id, "add_self_reported_health_fact", "denied", 0); throw new UnauthorizedAccessException("Only the person or an active guardian may report that person's health fact."); }
+        var now = DateTimeOffset.UtcNow;
+        JsonObject node;
+        try { node = JsonNode.Parse(resourceJson)?.AsObject() ?? throw new ArgumentException("resourceJson must be a FHIR R4 JSON object."); }
+        catch (JsonException ex) { throw new ArgumentException($"resourceJson is not valid JSON ({ex.Message}); provide a FHIR R4 resource as a JSON object.", nameof(resourceJson), ex); }
+        var type = node["resourceType"]?.GetValue<string>();
+        if (type is not ("MedicationStatement" or "Condition" or "AllergyIntolerance" or "Immunization")) throw new ArgumentException("resourceJson resourceType must be MedicationStatement, Condition, AllergyIntolerance, or Immunization.");
+        var dedupNode = (JsonObject)node.DeepClone();
+        foreach (var key in new[] { "id", "meta", "subject", "patient", "informationSource", "asserter", "dateAsserted", "recordedDate", "reportOrigin" }) dedupNode.Remove(key);
+        var dedupHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dedupNode.ToJsonString()))).ToLowerInvariant();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        HealthResource? previous = null;
+        if (action == "add")
+        {
+            previous = await db.Resources.FirstOrDefaultAsync(r => r.SubjectId == subject.Id && r.ResourceType == type && r.SourceKind == "self_reported" && r.ContentHash == dedupHash);
+            if (previous is { ClaimStatus: "current" }) return Ser(new { recordId=previous.Id, duplicate=true, sourceKind=previous.SourceKind, assertedAt=previous.AssertedAt });
+        }
+        node["id"] = previous?.FhirId ?? "sr-" + Guid.NewGuid().ToString("N");
+        var patientRef = new JsonObject { ["reference"] = "Patient/" + subject.Id.ToString("N") };
+        if (type is "AllergyIntolerance" or "Immunization") node["patient"] = patientRef;
+        else node["subject"] = patientRef;
+        var actorRef = new JsonObject { ["reference"] = (me == subject.Id ? "Patient/" : "RelatedPerson/") + me.ToString("N") };
+        switch (type)
+        {
+            case "MedicationStatement": node["informationSource"] = actorRef; node["dateAsserted"] = now.ToString("O"); break;
+            case "Condition": node["asserter"] = actorRef; node["recordedDate"] = now.ToString("O"); node["verificationStatus"] ??= new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/condition-ver-status", ["code"] = "unconfirmed" }) }; break;
+            case "AllergyIntolerance": node["asserter"] = actorRef; node["recordedDate"] = now.ToString("O"); node["verificationStatus"] ??= new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification", ["code"] = "unconfirmed" }) }; break;
+            case "Immunization": node["primarySource"] = false; node["reportOrigin"] = new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/immunization-origin", ["code"] = "recall" }) }; break;
+        }
+        var raw = node.ToJsonString();
+        var validation = FhirR4.Validate(FhirR4.Parse(raw));
+        if (!validation.Success) throw new ArgumentException($"FHIR R4 validation rejected the {type} resource with {validation.Errors} errors; correct its required fields and retry.");
+        if (correctRecordId is not null)
+        {
+            if (!Guid.TryParse(correctRecordId, out var priorId)) throw new ArgumentException("recordId must be an id returned by a health record search.");
+            previous = await db.Resources.FirstOrDefaultAsync(r => r.Id == priorId && r.SubjectId == subject.Id && r.SourceKind == "self_reported" && r.IsCurrent && r.ClaimStatus == "current") ?? throw new InvalidOperationException($"Current self-reported health record '{correctRecordId}' was not found for that person; search their records and retry.");
+            if (previous.ResourceType != type) throw new ArgumentException($"Replacement resourceType '{type}' does not match existing record type '{previous.ResourceType}'; submit the matching FHIR R4 resource type.");
+            previous.IsCurrent = false; previous.SupersededAt = now;
+            node["id"] = previous.FhirId;
+            raw = node.ToJsonString();
+        }
+        var hash = action == "add" ? dedupHash : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+        string? system; string? code; string? display; string sensitivity;
+        using (var parsed = JsonDocument.Parse(raw))
+        {
+            (system, code, display) = FhirFields.Coding(parsed.RootElement, type!);
+            sensitivity = FhirFields.LooksSensitive(system, code) || FhirFields.LooksSensitiveMedication(type!, display) ? Sensitivity.Sensitive : Sensitivity.Standard;
+        }
+        DateTimeOffset? effectiveAt;
+        using (var resourceJson = JsonDocument.Parse(raw)) effectiveAt = FhirFields.Effective(resourceJson.RootElement, type!);
+        var resource = previous is { ClaimStatus: "stopped" } && action == "add" ? previous : new HealthResource { HouseholdId=subject.HouseholdId, SubjectId=subject.Id, ResourceType=type!, FhirId=node["id"]!.GetValue<string>(), Version=(previous?.Version ?? 0)+1, Resource=raw, EffectiveAt=effectiveAt, CodeSystem=system, Code=code, Display=display, Sensitivity=sensitivity, SourceKind="self_reported", SourceType="user", ReporterId=me, AssertedAt=now, ClaimStatus="current", ContentHash=hash, MappingVersion="self-reported-fhir-r4-1" };
+        var key = string.Join('|', type, system ?? "", code ?? display ?? "", effectiveAt?.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+        var assertion = await FactClaims.AssertAsync(core, subject.HouseholdId, subject.Id, "health", key, raw, "user", $"user:{me}:{resource.FhirId}", me, claimType: "self_reported", assertedAt: now);
+        resource.FactClaimId = assertion.Claim.Id;
+        if (previous is { ClaimStatus: "stopped" } && action == "add") { resource.Resource=raw; resource.EffectiveAt=effectiveAt; resource.CodeSystem=system; resource.Code=code; resource.Display=display; resource.Sensitivity=sensitivity; resource.ReporterId=me; resource.AssertedAt=now; resource.ClaimStatus="current"; resource.Version++; resource.SupersededAt=null; }
+        else db.Resources.Add(resource);
+        db.ChangeLog.Add(new HealthChangeLogEntry { Action=action, Kind=type!, RecordId=resource.Id, SubjectId=subject.Id, Before=previous?.Resource, After=raw, Actor=caller.Login, Origin=AuditContext.Current.Origin, RequestId=AuditContext.Current.RequestId });
+        await db.SaveChangesAsync();
+        return Ser(new { recordId=resource.Id, type, sourceKind=resource.SourceKind, reporter=me, person=subject.DisplayName, assertedAt=now, status=resource.ClaimStatus });
+    }
+
+    /// <summary>Lists unresolved health claim disagreements for a person the caller may access.</summary>
+    [McpServerTool(Name = "get_conflicts", ReadOnly = true)]
+    [Description("Lists unresolved health fact disagreements, showing both claim values, their source kinds, sources and assertion times. person is a name or 'me'. Only records you may see are returned.")]
+    public async Task<string> GetConflicts(string? person = null)
+    {
+        var (subject, caller) = await access.ResolveAsync(person, "get_conflicts");
+        await using var core = await coreFactory.CreateDbContextAsync();
+        var rows = await core.FactConflicts.AsNoTracking().Where(c => c.SubjectId == subject.Id && c.Lens == "health" && c.ResolvedAt == null).OrderBy(c => c.OpenedAt).ToListAsync();
+        var ids = rows.SelectMany(c => new[] { c.ExistingClaimId, c.IncomingClaimId }).Distinct().ToList();
+        var claims = await core.FactClaims.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
+        await using var health = await dbFactory.CreateDbContextAsync();
+        var healthRows = await health.Resources.AsNoTracking().Where(r => r.SubjectId == subject.Id).ToListAsync();
+        var visibleFacts = healthRows.GroupBy(r => (r.ResourceType, r.FhirId)).Where(group => group.All(r => Allowed(subject.Reach, r.Sensitivity))).Select(group => group.Key).ToHashSet();
+        var visibleClaims = claims.Values.Where(c => { using var value = JsonDocument.Parse(c.Value); var root = value.RootElement; return root.TryGetProperty("resourceType", out var type) && root.TryGetProperty("id", out var id) && type.GetString() is { } t && id.GetString() is { } fhirId && visibleFacts.Contains((t, fhirId)); }).Select(c => c.Id).ToHashSet();
+        var visible = rows.Where(c => visibleClaims.Contains(c.ExistingClaimId) && visibleClaims.Contains(c.IncomingClaimId)).ToList();
+        await access.LogReadAsync(caller, subject.Id, "get_conflicts", visible.Count);
+        return Ser(visible.Select(c => new { conflictId = c.Id, fact = c.FactKey, openedAt = c.OpenedAt, claims = new[] { claims[c.ExistingClaimId], claims[c.IncomingClaimId] }.Select(x => new { claimId = x.Id, value = JsonSerializer.Deserialize<JsonElement>(x.Value), sourceKind = x.SourceKind, source = x.Source, assertedAt = x.AssertedAt, claimType = x.ClaimType }) }));
+    }
+
+    /// <summary>Resolves a health conflict by selecting one of its two retained claims.</summary>
+    [McpServerTool(Name = "resolve_conflict", Destructive = true)]
+    [Description("Resolves an open health conflict by choosing one claimId returned by get_conflicts, or by supplying newValueJson as a FHIR R4 resource. Before calling, confirm the chosen value with the person. Only the person or an active guardian may resolve a child's health conflict.")]
+    public async Task<string> ResolveConflict(string conflictId, string? claimId = null, string? newValueJson = null)
+    {
+        if (!Guid.TryParse(conflictId, out var conflictKey) || (newValueJson is null && !Guid.TryParse(claimId, out _)) || (newValueJson is not null && claimId is not null)) throw new ArgumentException("Provide conflictId and either a claimId returned by get_conflicts or a newValueJson FHIR R4 resource.");
+        Guid.TryParse(claimId, out var selectedKey);
+        var actor = await access.GetCallerAsync();
+        if (actor.PersonId is not { } me) throw new UnauthorizedAccessException("This login is not linked to a person, so it cannot resolve health conflicts.");
+        await using var core = await coreFactory.CreateDbContextAsync();
+        var conflict = await core.FactConflicts.AsNoTracking().FirstOrDefaultAsync(c => c.Id == conflictKey && c.Lens == "health" && c.ResolvedAt == null) ?? throw new InvalidOperationException($"Open health conflict '{conflictId}' was not found; call get_conflicts and retry.");
+        if (!await AccessService.CanManageAsync(core, me, conflict.SubjectId)) { await access.LogAsync(actor, conflict.SubjectId, "resolve_conflict", "denied", 0); throw new UnauthorizedAccessException("Only the person or an active guardian may resolve that health conflict."); }
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Guid resolvedClaimId;
+        if (newValueJson is null)
+        {
+            await FactClaims.ResolveAsync(core, conflictKey, selectedKey, me);
+            resolvedClaimId = selectedKey;
+        }
+        else
+        {
+            if (newValueJson.Length > 100_000) throw new ArgumentException("newValueJson must be a FHIR R4 resource under 100,000 characters; shorten it and retry.");
+            JsonObject node;
+            try { node = JsonNode.Parse(newValueJson)?.AsObject() ?? throw new ArgumentException("newValueJson must be a FHIR R4 JSON object."); }
+            catch (JsonException ex) { throw new ArgumentException($"newValueJson is not valid JSON ({ex.Message}); provide a FHIR R4 resource object.", nameof(newValueJson), ex); }
+            var type = node["resourceType"]?.GetValue<string>();
+            if (type is not ("MedicationStatement" or "Condition" or "AllergyIntolerance" or "Immunization")) throw new ArgumentException("newValueJson resourceType must be MedicationStatement, Condition, AllergyIntolerance, or Immunization.");
+            var now = DateTimeOffset.UtcNow;
+            node["id"] = "sr-" + Guid.NewGuid().ToString("N");
+            var patientRef = new JsonObject { ["reference"] = "Patient/" + conflict.SubjectId.ToString("N") };
+            if (type is "AllergyIntolerance" or "Immunization") node["patient"] = patientRef; else node["subject"] = patientRef;
+            var actorRef = new JsonObject { ["reference"] = (me == conflict.SubjectId ? "Patient/" : "RelatedPerson/") + me.ToString("N") };
+            switch (type)
+            {
+                case "MedicationStatement": node["informationSource"] = actorRef; node["dateAsserted"] = now.ToString("O"); break;
+                case "Condition": node["asserter"] = actorRef; node["recordedDate"] = now.ToString("O"); node["verificationStatus"] ??= new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/condition-ver-status", ["code"] = "unconfirmed" }) }; break;
+                case "AllergyIntolerance": node["asserter"] = actorRef; node["recordedDate"] = now.ToString("O"); node["verificationStatus"] ??= new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification", ["code"] = "unconfirmed" }) }; break;
+                case "Immunization": node["primarySource"] = false; node["reportOrigin"] = new JsonObject { ["coding"] = new JsonArray(new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/immunization-origin", ["code"] = "recall" }) }; break;
+            }
+            var raw = node.ToJsonString();
+            var validation = FhirR4.Validate(FhirR4.Parse(raw));
+            if (!validation.Success) throw new ArgumentException($"FHIR R4 validation rejected the {type} value with {validation.Errors} errors; correct its required fields and retry.");
+            var previous = await db.Resources.FirstOrDefaultAsync(r => r.FactClaimId == conflict.ExistingClaimId && r.IsCurrent);
+            if (previous is not null && previous.ResourceType != type) throw new ArgumentException($"newValueJson resourceType '{type}' does not match the conflicting fact type '{previous.ResourceType}'.");
+            if (previous is not null) { node["id"]=previous.FhirId; raw=node.ToJsonString(); }
+            var selected = await FactClaims.ResolveWithCorrectionAsync(core, conflictKey, raw, me);
+            resolvedClaimId = selected.Id;
+            if (previous is not null) { previous.IsCurrent=false; previous.SupersededAt=now; }
+            (string? system, string? code, string? display) coding;
+            DateTimeOffset? effective;
+            using (var parsed = JsonDocument.Parse(raw)) { coding=FhirFields.Coding(parsed.RootElement,type!); effective=FhirFields.Effective(parsed.RootElement,type!); }
+            var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+            var resource=new HealthResource { HouseholdId=conflict.HouseholdId, SubjectId=conflict.SubjectId, ResourceType=type!, FhirId=node["id"]!.GetValue<string>(), Version=(previous?.Version ?? 0)+1, Resource=raw, EffectiveAt=effective, CodeSystem=coding.system, Code=coding.code, Display=coding.display, Sensitivity=previous?.Sensitivity ?? Sensitivity.Standard, SourceKind="self_reported", SourceType="user", ReporterId=me, AssertedAt=now, ClaimStatus="current", FactClaimId=resolvedClaimId, ContentHash=hash, MappingVersion="self-reported-fhir-r4-1" };
+            db.Resources.Add(resource);
+            db.ChangeLog.Add(new HealthChangeLogEntry { Action="resolve", Kind=type!, RecordId=resource.Id, SubjectId=conflict.SubjectId, Before=previous?.Resource, After=raw, Actor=actor.Login, Origin=AuditContext.Current.Origin, RequestId=AuditContext.Current.RequestId });
+        }
+        db.ChangeLog.Add(new HealthChangeLogEntry { Action = "resolve", Kind = "fact_conflict", RecordId = conflictKey, SubjectId = conflict.SubjectId, After = JsonSerializer.Serialize(new { selectedClaim = resolvedClaimId }), Actor = actor.Login, Origin = AuditContext.Current.Origin, RequestId = AuditContext.Current.RequestId });
+        await db.SaveChangesAsync();
+        await access.LogAsync(actor, conflict.SubjectId, "resolve_conflict", "allowed", 1);
+        return Ser(new { resolved = conflictKey, selectedClaim = resolvedClaimId, resolvedAt = DateTimeOffset.UtcNow });
+    }
 
     private static DateTimeOffset? ParseDate(string? s) =>
         string.IsNullOrWhiteSpace(s)
@@ -95,7 +283,7 @@ public partial class HealthTools(
         await using var db = await dbFactory.CreateDbContextAsync();
         var q = db
             .Resources.AsNoTracking()
-            .Where(r => r.SubjectId == subject.Id && r.IsCurrent && r.ResourceType != "List");
+            .Where(r => r.SubjectId == subject.Id && r.ResourceType != "List");
         if (subject.Reach == Reach.Standard)
             q = q.Where(r => r.Sensitivity == Sensitivity.Standard);
         if (!string.IsNullOrWhiteSpace(resourceType))
@@ -132,6 +320,11 @@ public partial class HealthTools(
                     codeSystem = r.CodeSystem,
                     sensitivity = r.Sensitivity,
                     provider = r.ProviderId is { } p ? providers.GetValueOrDefault(p) : null,
+                    sourceKind = r.SourceKind,
+                    sourceType = r.SourceType,
+                    reporter = r.ReporterId,
+                    assertedAt = r.AssertedAt,
+                    status = r.ClaimStatus,
                 }),
             }
         );
@@ -178,6 +371,11 @@ public partial class HealthTools(
                 version = r.Version,
                 sensitivity = r.Sensitivity,
                 provider,
+                sourceKind = r.SourceKind,
+                sourceType = r.SourceType,
+                reporter = r.ReporterId,
+                assertedAt = r.AssertedAt,
+                status = r.ClaimStatus,
                 sourceDocumentId = r.SourceDocumentId,
                 importedAt = r.IngestedAt,
                 mapping = r.MappingVersion,
@@ -237,6 +435,7 @@ public partial class HealthTools(
                 new[] { "MedicationStatement", "MedicationRequest" },
                 "10160-0"
             ),
+            "vaccinations" or "immunizations" => (new[] { "Immunization" }, "11369-6"),
             "problems" or "conditions" => (new[] { "Condition" }, "11450-4"),
             "allergies" => (new[] { "AllergyIntolerance" }, "48765-2"),
             _ => throw new ArgumentException("kind must be medications, problems or allergies."),
@@ -254,6 +453,8 @@ public partial class HealthTools(
             )
             .ToListAsync();
         var providers = await db.Providers.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Name);
+        await using var core = await coreFactory.CreateDbContextAsync();
+        var effectiveClaimIds = await core.FactClaims.AsNoTracking().Where(c => c.SubjectId == subject.Id && c.Lens == "health" && c.IsEffective).Select(c => c.Id).ToListAsync();
         var results = new List<object>();
         foreach (var byProvider in lists.GroupBy(l => l.ProviderId))
         {
@@ -279,6 +480,7 @@ public partial class HealthTools(
                     r.SubjectId == subject.Id
                     && r.ProviderId == byProvider.Key
                     && r.IsCurrent
+                    && r.FactClaimId != null && effectiveClaimIds.Contains(r.FactClaimId.Value)
                     && types.Contains(r.ResourceType)
                     && ids.Contains(r.FhirId)
                 )
@@ -304,6 +506,12 @@ public partial class HealthTools(
                 }
             );
         }
+        var selfReports = await db.Resources.AsNoTracking().Where(r => r.SubjectId == subject.Id && r.IsCurrent && r.SourceKind == "self_reported" && r.ClaimStatus == "current" && types.Contains(r.ResourceType)).OrderBy(r => r.Display).ToListAsync();
+        if (selfReports.Count > 0)
+        {
+            var reporters = await core.DataSubjects.AsNoTracking().Where(s => selfReports.Select(r => r.ReporterId).Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.DisplayName);
+            results.Add(new { provider = (string?)null, source = "self-reported", assertedAt = selfReports.Max(r => r.AssertedAt), count = selfReports.Count, withheldAsSensitive = selfReports.Count(r => !Allowed(subject.Reach, r.Sensitivity)), items = selfReports.Where(r => Allowed(subject.Reach, r.Sensitivity)).Select(r => new { id = r.Id, display = r.Display, code = r.Code, since = r.EffectiveAt?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), source = "self-reported", reporter = r.ReporterId is { } reporter ? reporters.GetValueOrDefault(reporter) : null, assertedAt = r.AssertedAt }) });
+        }
         await access.LogReadAsync(caller, subject.Id, "get_current_health_list", results.Count);
         return Ser(
             new
@@ -311,8 +519,8 @@ public partial class HealthTools(
                 person = subject.Name,
                 kind = types[0],
                 note = results.Count == 0
-                    ? "No current list has been imported for this person."
-                    : "Each provider's list is from its most recent imported document; items not on it were stopped, resolved or never listed.",
+                    ? "No current list or self-reported facts are recorded for this person."
+                    : "Provider lists are from their latest imported document. Self-reported facts are listed separately with who reported them and when.",
                 sources = results,
             }
         );

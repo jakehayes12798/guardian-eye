@@ -294,6 +294,16 @@ namespace GuardianEye.Lens.Health.Migrations
                     b.Property<DateTimeOffset?>("EffectiveAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset>("AssertedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClaimStatus")
+                        .IsRequired().ValueGeneratedOnAdd().HasMaxLength(20)
+                        .HasColumnType("character varying(20)").HasDefaultValue("current");
+
+                    b.Property<Guid?>("FactClaimId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("FhirId")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -319,6 +329,9 @@ namespace GuardianEye.Lens.Health.Migrations
                     b.Property<Guid?>("ProviderId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ReporterId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Resource")
                         .IsRequired()
                         .HasColumnType("jsonb");
@@ -337,6 +350,14 @@ namespace GuardianEye.Lens.Health.Migrations
 
                     b.Property<Guid?>("SourceDocumentId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired().ValueGeneratedOnAdd().HasMaxLength(30)
+                        .HasColumnType("character varying(30)").HasDefaultValue("provider");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired().ValueGeneratedOnAdd().HasMaxLength(30)
+                        .HasColumnType("character varying(30)").HasDefaultValue("document");
 
                     b.Property<string>("SourceRecordId")
                         .HasMaxLength(200)
@@ -357,6 +378,10 @@ namespace GuardianEye.Lens.Health.Migrations
 
                     b.HasIndex("ProviderId");
 
+                    b.HasIndex("FactClaimId").IsUnique();
+
+                    b.HasIndex("ReporterId");
+
                     b.HasIndex("SourceDocumentId");
 
                     b.HasIndex("SubjectId", "ContentHash")
@@ -365,6 +390,8 @@ namespace GuardianEye.Lens.Health.Migrations
                     b.HasIndex("SubjectId", "ResourceType", "EffectiveAt");
 
                     b.HasIndex("SubjectId", "ProviderId", "FhirId", "Version");
+
+                    b.HasIndex("SubjectId", "SourceKind", "AssertedAt");
 
                     b.ToTable("resource", "health");
                 });
@@ -519,6 +546,7 @@ namespace GuardianEye.Lens.Health.Migrations
 
             modelBuilder.Entity("GuardianEye.Lens.Health.Models.HealthResource", b =>
                 {
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("ReporterId").OnDelete(DeleteBehavior.Restrict);
                     b.HasOne("GuardianEye.Lens.Health.Models.IngestRun", null)
                         .WithMany()
                         .HasForeignKey("IngestRunId")

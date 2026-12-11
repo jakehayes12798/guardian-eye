@@ -27,7 +27,7 @@ public sealed record ImportResult(
 /// every other file type is stored as a source document with a DocumentReference and no extracted facts.
 /// The caller must already have authorized the import for the subject.
 /// </summary>
-public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string root)
+public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, IDbContextFactory<CoreDbContext> coreFactory, string root)
 {
     public const string MapperVersion = "fhir-r4-firely-1+ccda-1";
 
@@ -197,15 +197,19 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         Provider provider,
         string requestedSensitivity,
         string fileName,
-        string? notes
+        string? notes,
+        string sourceKind = "document"
     )
     {
+        if (sourceKind is not ("portal" or "document" or "user"))
+            throw new ArgumentException("sourceKind must be portal, document, or user.", nameof(sourceKind));
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
         var baseSensitivity = Sensitivity.Max(provider.DefaultSensitivity, requestedSensitivity);
         var actor = AuditContext.Current;
         var warnings = new List<string>();
 
         await using var db = await dbFactory.CreateDbContextAsync();
+        await using var claimDb = await coreFactory.CreateDbContextAsync();
 
         // --== Source document (deduplicated per household; never shared across people) ==-- //
         var doc = await db.SourceDocuments.FirstOrDefaultAsync(d =>
@@ -326,8 +330,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 isUpdate = true;
             }
 
-            db.Resources.Add(
-                new HealthResource
+            var healthResource = new HealthResource
                 {
                     HouseholdId = householdId,
                     SubjectId = subjectId,
@@ -341,13 +344,20 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                     Display = display,
                     Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity),
                     ProviderId = provider.Id,
+                    SourceKind = "provider",
+                    SourceType = sourceKind,
+                    AssertedAt = doc.ImportedAt,
                     SourceDocumentId = doc.Id,
                     IngestRunId = run.Id,
                     SourceRecordId = fhirId,
                     ContentHash = hash,
                     MappingVersion = MapperVersion,
-                }
-            );
+                };
+            var factKey = string.Join('|', type, system ?? "", code ?? display ?? "", FhirFields.Effective(resource, type)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+            var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
+            var assertion = await FactClaims.AssertAsync(claimDb, householdId, subjectId, "health", factKey, raw, sourceKind, claimSource, assertedAt: doc.ImportedAt, sourceDocumentId: doc.Id);
+            healthResource.FactClaimId = assertion.Claim.Id;
+            db.Resources.Add(healthResource);
             await db.SaveChangesAsync();
             // Count only after the save succeeds, so a failed run reports what was actually kept.
             if (isUpdate)
@@ -512,6 +522,8 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                         Display = file.FileName,
                         Sensitivity = baseSensitivity,
                         ProviderId = provider.Id,
+                        SourceKind = sourceKind,
+                        AssertedAt = doc.ImportedAt,
                         SourceDocumentId = doc.Id,
                         IngestRunId = run.Id,
                         SourceRecordId = doc.Id.ToString(),

@@ -130,3 +130,40 @@ public class AccessLogEntry
     public string Origin { get; set; } = "";
     public string RequestId { get; set; } = "";
 }
+
+/// <summary>A sourced assertion about one fact in any Lens. Claims are append-only; corrections create new rows.</summary>
+public class FactClaim
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid HouseholdId { get; set; }
+    public Guid SubjectId { get; set; }
+    public string Lens { get; set; } = "";
+    public string FactKey { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string SourceKind { get; set; } = "document";
+    public string ClaimType { get; set; } = "fact";
+    public string ClaimStatus { get; set; } = "active";
+    public string Source { get; set; } = "";
+    public DateTimeOffset AssertedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid? ActorSubjectId { get; set; }
+    public Guid? SourceDocumentId { get; set; }
+    public bool IsEffective { get; set; }
+    public Guid? SupersedesId { get; set; }
+}
+
+/// <summary>An unresolved disagreement between claims, retained until a household member resolves it.</summary>
+public class FactConflict
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid HouseholdId { get; set; }
+    public Guid SubjectId { get; set; }
+    public string Lens { get; set; } = "";
+    public string FactKey { get; set; } = "";
+    public Guid ExistingClaimId { get; set; }
+    public Guid IncomingClaimId { get; set; }
+    public DateTimeOffset OpenedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? ResolvedAt { get; set; }
+    public string? Resolution { get; set; }
+    public Guid? ResolvedClaimId { get; set; }
+    public Guid? ResolvedBy { get; set; }
+}

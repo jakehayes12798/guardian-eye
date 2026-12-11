@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +13,7 @@ namespace GuardianEye.Lens.Finance.Services;
 /// (ADR-0009). Safe to run on the same page twice: Plaid's own cursor already guarantees at-least-once delivery, and this
 /// is the layer that makes a replay a no-op rather than a duplicate.
 /// </summary>
-public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
+public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory, IDbContextFactory<CoreDbContext> coreFactory)
 {
     public async Task<IngestRun> RunAsync(
         Guid householdId,
@@ -45,6 +46,29 @@ public sealed class FinanceIngestor(IDbContextFactory<FinanceDbContext> factory)
             .ToDictionaryAsync(a => a.PlaidAccountId, a => a.Id, ct);
 
         await MergeTransactionsAsync(db, householdId, subjectId, run, accountIdByPlaidId, page, ct);
+
+        await using (var core = await coreFactory.CreateDbContextAsync(ct))
+        {
+            var accountRows = await db.Accounts.AsNoTracking().Where(a => a.PlaidItemId == plaidItemId).ToListAsync(ct);
+            foreach (var account in accountRows)
+            {
+                var value = JsonSerializer.Serialize(new { account.Name, account.OfficialName, account.Mask, account.Type, account.Subtype, account.CurrentBalance, account.AvailableBalance, account.IsoCurrencyCode });
+                await FactClaims.AssertAsync(core, householdId, subjectId, "finance", $"account|{account.PlaidAccountId}", value, "portal", $"portal:{plaidItemId}:{account.PlaidAccountId}", assertedAt: account.UpdatedAt, cancellationToken: ct);
+            }
+            var claims = await db.Transactions.AsNoTracking().Where(t => t.IngestRunId == run.Id && t.IsCurrent).ToListAsync(ct);
+            foreach (var transaction in claims)
+            {
+                var value = JsonSerializer.Serialize(new { transaction.Amount, transaction.IsoCurrencyCode, transaction.Date, transaction.AuthorizedDate, transaction.MerchantName, transaction.Name, transaction.CategoryPrimary, transaction.CategoryDetailed, transaction.Pending });
+                await FactClaims.AssertAsync(core, householdId, subjectId, "finance", $"transaction|{transaction.PlaidTransactionId}", value, "portal", $"portal:{plaidItemId}:{transaction.PlaidTransactionId}", assertedAt: transaction.IngestedAt, cancellationToken: ct);
+            }
+            foreach (var removedId in page.RemovedTransactionIds)
+            {
+                var removal = await FactClaims.AssertAsync(core, householdId, subjectId, "finance", $"transaction|{removedId}", "{\"removed\":true}", "portal", $"portal:{plaidItemId}:{removedId}:removed", cancellationToken: ct);
+                removal.Claim.IsEffective = false;
+                removal.Claim.ClaimStatus = "stopped";
+                await core.SaveChangesAsync(ct);
+            }
+        }
 
         run.FinishedAt = DateTimeOffset.UtcNow;
         run.Outcome = "succeeded";
