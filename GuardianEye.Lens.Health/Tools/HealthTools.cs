@@ -68,7 +68,7 @@ public class HealthTools(
     [
         McpServerTool(Name = "list_health_providers", ReadOnly = true),
         Description(
-            "Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, and whether it needs a new sign-in. When a system needs a new sign-in, or a person has none yet, offer start_epic_connection: it returns a link the person opens on any device to sign in to their own patient portal. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected."
+            "Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, whether it needs a new sign-in, and any last error with a next step. Report errors and next steps in plain words. When a system needs a new sign-in, or a person has none yet, offer start_epic_connection: it returns a link the person opens on any device to sign in to their own patient portal. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected."
         )
     ]
     public async Task<string> ListHealthProviders() => Ser(await directory.ListAsync());
