@@ -149,7 +149,8 @@ $bwsToken = $env:BWS_ACCESS_TOKEN
 $hasEpicDefaultClient = $secrets.ContainsKey('GuardianEye:Epic:ClientId') -or $secrets.ContainsKey('GuardianEye:Epic:ClientIdSecretId')
 $hasSystemClient = $secrets.Keys | Where-Object { $_ -match '^GuardianEye:Epic:Systems:\d+:(ClientId|ClientIdSecretId)$' } | Select-Object -First 1
 $epicOn = ($hasEpicDefaultClient -or $hasSystemClient) -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
-$plaidOn = $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
+$hasPlaidClient = $secrets.ContainsKey('GuardianEye:Plaid:ClientId') -or $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId')
+$plaidOn = $hasPlaidClient -and $secrets.ContainsKey('GuardianEye:Plaid:ClientSecretSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
 if ($plaidOn -and $bwsToken) { Set-Nested $settings 'GuardianEye:Plaid:BwsAccessToken' $bwsToken }
 if ($plaidOn -and -not $bwsToken) { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Plaid keys: linking a bank from chat will fail until you set it and re-run with -SkipPublish.' }
 if ($epicOn) {

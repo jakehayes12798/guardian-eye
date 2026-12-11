@@ -33,7 +33,7 @@ public sealed class PlaidLinkOptions
     /// <summary>The public Plaid client id. Prefer configuration over storing this non-secret value in Secrets Manager.</summary>
     public string? ClientId { get; set; }
 
-    /// <summary>Legacy Secrets Manager id for the public client id; used only when <see cref="ClientId"/> is empty.</summary>
+    /// <summary>Legacy Secrets Manager id for the public client id; used only when <see cref="ClientId">ClientId</see> is empty.</summary>
     public string? ClientIdSecretId { get; set; }
     public string? ClientSecretSecretId { get; set; }
 

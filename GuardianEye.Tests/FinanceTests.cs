@@ -865,7 +865,6 @@ public sealed class PlaidEnvironmentTests
                 new Dictionary<string, string?>
                 {
                     ["GuardianEye:Plaid:ClientId"] = " synthetic-public-client-id ",
-                    ["GuardianEye:Plaid:ClientIdSecretId"] = "legacy-client-id-secret-id",
                     ["GuardianEye:Plaid:ClientSecretSecretId"] = "synthetic-secret-id",
                     ["GuardianEye:Plaid:TokenProjectId"] = "synthetic-project-id",
                     ["GuardianEye:Plaid:PublicUrl"] = "https://example.test",
