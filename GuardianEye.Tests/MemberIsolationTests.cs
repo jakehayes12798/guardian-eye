@@ -74,8 +74,8 @@ public class MemberIsolationTests(DbFixture fx)
         File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", file), bundle);
         await Importer.ImportAsync(fx.HouseholdId, owner.Id, provider, "sensitive", file, null);
         await using var db = fx.Health();
-        return await db.Resources
-            .AsNoTracking()
+        return await db
+            .Resources.AsNoTracking()
             .Where(r => r.SubjectId == owner.Id && r.FhirId == fhirId)
             .Select(r => r.Id)
             .SingleAsync();
@@ -198,6 +198,7 @@ public class MemberIsolationTests(DbFixture fx)
             Assert.Contains("Systolic", await Tools.SearchHealthRecords(owner.Name));
     }
 
+    /// <summary>Verifies cross-member health grants in both directions, including sensitivity, audit, and revocation.</summary>
     [DbFact]
     public async Task Cross_member_sharing_is_scoped_audited_and_revocable_in_both_directions()
     {
@@ -215,9 +216,14 @@ public class MemberIsolationTests(DbFixture fx)
 
         using (DbFixture.As(second.Login))
         {
-            using var firstRecords = JsonDocument.Parse(await Tools.SearchHealthRecords(first.Name));
+            using var firstRecords = JsonDocument.Parse(
+                await Tools.SearchHealthRecords(first.Name)
+            );
             Assert.Contains(firstObservationId.ToString(), firstRecords.RootElement.GetRawText());
-            Assert.DoesNotContain("Synthetic sensitive datum", firstRecords.RootElement.GetRawText());
+            Assert.DoesNotContain(
+                "Synthetic sensitive datum",
+                firstRecords.RootElement.GetRawText()
+            );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 Tools.GetHealthRecord(firstSensitiveId.ToString())
             );
@@ -249,9 +255,14 @@ public class MemberIsolationTests(DbFixture fx)
                 .GetString()!;
         using (DbFixture.As(first.Login))
         {
-            using var secondRecords = JsonDocument.Parse(await Tools.SearchHealthRecords(second.Name));
+            using var secondRecords = JsonDocument.Parse(
+                await Tools.SearchHealthRecords(second.Name)
+            );
             Assert.Contains(secondObservationId.ToString(), secondRecords.RootElement.GetRawText());
-            Assert.DoesNotContain("Synthetic sensitive datum", secondRecords.RootElement.GetRawText());
+            Assert.DoesNotContain(
+                "Synthetic sensitive datum",
+                secondRecords.RootElement.GetRawText()
+            );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 Tools.GetHealthRecord(secondSensitiveId.ToString())
             );
@@ -280,25 +291,30 @@ public class MemberIsolationTests(DbFixture fx)
         }
         using (DbFixture.As(second.Login))
         {
-            Assert.Contains("Synthetic sensitive datum", await Tools.SearchHealthRecords(first.Name));
+            Assert.Contains(
+                "Synthetic sensitive datum",
+                await Tools.SearchHealthRecords(first.Name)
+            );
             Assert.Contains(
                 "Synthetic sensitive datum",
                 await Tools.GetHealthRecord(firstSensitiveId.ToString())
             );
             await Tools.RevokeHealthShare(secondToFirstShare);
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                Tools.SearchHealthRecords(first.Name)
-            );
         }
 
-        // Revocation is also effective on the next read in the first direction.
+        // Revoking the reverse grant removes first's access to second on the next request.
         using (DbFixture.As(first.Login))
-        {
-            await Tools.RevokeHealthShare(sensitiveShare);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 Tools.SearchHealthRecords(second.Name)
             );
-        }
+
+        // Revoking the sensitive grant removes second's access to first on the next request.
+        using (DbFixture.As(first.Login))
+            await Tools.RevokeHealthShare(sensitiveShare);
+        using (DbFixture.As(second.Login))
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Tools.SearchHealthRecords(first.Name)
+            );
     }
 
     [DbFact]
