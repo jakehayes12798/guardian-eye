@@ -904,8 +904,8 @@ public sealed class PlaidEnvironmentTests
             )
             .Build();
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => PlaidLinkOptions.From(configuration)
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            PlaidLinkOptions.From(configuration)
         );
 
         Assert.Contains("GuardianEye:Plaid:Environment", exception.Message);
