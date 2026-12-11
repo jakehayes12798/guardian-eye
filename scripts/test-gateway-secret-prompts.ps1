@@ -12,7 +12,7 @@ function New-TestSecrets {
     }
 }
 
-$project = Join-Path $env:TEMP 'GuardianEye.Gateway.Tests'
+$project = Join-Path ([System.IO.Path]::GetTempPath()) 'GuardianEye.Gateway.Tests'
 $saved = [System.Collections.Generic.List[string]]::new()
 $prompted = [System.Collections.Generic.List[string]]::new()
 $prompt = {
@@ -103,11 +103,34 @@ foreach ($case in @(
 
 Write-Host 'Gateway secret prompt checks passed.'
 
-# Save failures preserve the cause while redacting the entered BWS ID.
+# Use a fake dotnet command to cover successful and failed User Secrets reads and writes.
+$script:FailUserSecretsList = $false
 function dotnet {
-    Write-Output 'synthetic User Secrets write failure detail'
-    $global:LASTEXITCODE = 23
+    if ($args[1] -eq 'list') {
+        if ($script:FailUserSecretsList) {
+            Write-Output 'synthetic User Secrets read failure detail'
+            Write-Output 'GuardianEye:Plaid:ClientSecret = synthetic-sensitive-value'
+            $global:LASTEXITCODE = 23
+        } else {
+            Write-Output 'GuardianEye:Database:ConnectionStringSecretId = synthetic-database-id'
+            $global:LASTEXITCODE = 0
+        }
+    } else {
+        Write-Output 'synthetic User Secrets write failure detail'
+        $global:LASTEXITCODE = 23
+    }
 }
+$loadedSecrets = Read-GatewayUserSecrets -ProjectPath $project
+Assert-True ($loadedSecrets['GuardianEye:Database:ConnectionStringSecretId'] -eq 'synthetic-database-id') 'successful User Secrets reads load key-value pairs'
+$script:FailUserSecretsList = $true
+$readFailure = $null
+try { $null = Read-GatewayUserSecrets -ProjectPath $project }
+catch { $readFailure = $_.Exception.Message }
+Assert-True ($readFailure -like '*synthetic User Secrets read failure detail*') 'a User Secrets read failure preserves its diagnostic cause'
+Assert-True ($readFailure -like '*verify the .NET SDK, Gateway project path, and User Secrets configuration*') 'a User Secrets read failure explains the next step'
+Assert-True (-not ($readFailure -match 'synthetic-sensitive-value')) 'a User Secrets read failure redacts values from list output'
+
+# Save failures preserve the cause while redacting the entered BWS ID.
 $failureValue = 'synthetic-bws-id-must-not-be-printed'
 $failure = $null
 try {

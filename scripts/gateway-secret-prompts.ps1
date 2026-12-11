@@ -161,3 +161,27 @@ function Set-GatewayBwsIdentifiers {
         Write-Host "  Set $($requirement.Key) in Gateway User Secrets."
     }
 }
+
+function Read-GatewayUserSecrets {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectPath)
+
+    $secretLines = @(& dotnet user-secrets list --project $ProjectPath 2>&1)
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        $diagnosticLines = foreach ($line in $secretLines) {
+            $text = [string]$line
+            if ($text -match '^(?<key>[^=]+?) = ') { "$($Matches.key) = <redacted value>" }
+            else { $text }
+        }
+        $diagnostic = [string]::Join(" ", [string[]]$diagnosticLines)
+        if ([string]::IsNullOrWhiteSpace($diagnostic)) { $diagnostic = "dotnet returned no diagnostic output." }
+        throw "Could not read Gateway User Secrets for project '$ProjectPath' (dotnet exit code $exitCode): $diagnostic Next: verify the .NET SDK, Gateway project path, and User Secrets configuration, then rerun scripts/republish-all.ps1."
+    }
+
+    $secrets = @{}
+    foreach ($line in $secretLines) {
+        if ([string]$line -match '^(?<key>.+?) = (?<value>.*)$') { $secrets[$Matches.key] = $Matches.value }
+    }
+    return ,$secrets
+}

@@ -61,11 +61,7 @@ $databaseSecretId = $null
 if (-not $SkipGateway) {
     # Load and prompt before requesting the postgres password, running migrations, or stopping processes.
     . (Join-Path $PSScriptRoot 'gateway-secret-prompts.ps1')
-    $secretLines = & dotnet user-secrets list --project $gatewayProject 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not read Gateway User Secrets. Run this as the same Windows user who configured them, then retry before any services are stopped.' }
-    foreach ($line in $secretLines) {
-        if ($line -match '^(?<k>.+?) = (?<v>.*)$') { $gatewaySecrets[$Matches.k] = $Matches.v }
-    }
+    $gatewaySecrets = Read-GatewayUserSecrets -ProjectPath $gatewayProject
     if ($fullRelease -and ($gatewaySecrets.ContainsKey('GuardianEye:Database:ConnectionString') -or $env:GuardianEye__Database__ConnectionString)) {
         throw 'A direct database connection string could point the migrator at a different database than the gateway installer. Remove that override before a full release. Nothing was stopped.'
     }
