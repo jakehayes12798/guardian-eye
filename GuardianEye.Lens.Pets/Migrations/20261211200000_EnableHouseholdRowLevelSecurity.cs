@@ -31,11 +31,7 @@ public sealed class EnableHouseholdRowLevelSecurity : Migration
                 ["medication"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
                 ["condition"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
                 ["measurement"] = HouseholdRowLevelSecurity.PetPredicate("PetId"),
-                ["change_log"] = HouseholdRowLevelSecurity.HouseholdPredicate(
-                    "HouseholdId",
-                    "PetId",
-                    subjectNullable: true
-                ),
+                ["change_log"] = HouseholdRowLevelSecurity.HouseholdPredicate("HouseholdId"),
             }
         );
     }

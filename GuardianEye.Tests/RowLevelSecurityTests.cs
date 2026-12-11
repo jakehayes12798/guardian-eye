@@ -141,6 +141,26 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             Assert.Equal(1, await auditInsertCommand.ExecuteNonQueryAsync());
         }
 
+        var petAuditId = Guid.NewGuid();
+        await using (var petAuditInsertCommand = connection.CreateCommand())
+        {
+            petAuditInsertCommand.CommandText =
+                "INSERT INTO pets.change_log "
+                + "(\\"Id\\", \\"At\\", \\"Action\\", \\"Kind\\", \\"RecordId\\", "
+                + "\\"PetId\\", \\"Before\\", \\"After\\", \\"Actor\\", \\"Origin\\", \\"RequestId\\") "
+                + "VALUES (@id, now(), @action, @kind, @record_id, NULL, '{}'::jsonb, NULL, @actor, @origin, @request_id)";
+            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
+            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("action", "imported"));
+            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("kind", "source_document"));
+            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<Guid>("record_id", Guid.NewGuid()));
+            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("actor", "Synthetic audit actor"));
+            petAuditInsertCommand.Parameters.Add(new NpgsqlParameter<string>("origin", "test"));
+            petAuditInsertCommand.Parameters.Add(
+                new NpgsqlParameter<string>("request_id", Guid.NewGuid().ToString("N"))
+            );
+            Assert.Equal(1, await petAuditInsertCommand.ExecuteNonQueryAsync());
+        }
+
         var backendId = await ScalarAsync<int>(connection, "SELECT pg_backend_pid()");
         Assert.True(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
 
@@ -161,6 +181,13 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
                 "SELECT EXISTS (SELECT 1 FROM core.access_log WHERE \"Id\" = @id)";
             auditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", auditId));
             Assert.False((bool)(await auditReadCommand.ExecuteScalarAsync())!);
+        }
+        await using (var petAuditReadCommand = connection.CreateCommand())
+        {
+            petAuditReadCommand.CommandText =
+                "SELECT EXISTS (SELECT 1 FROM pets.change_log WHERE \\"Id\\" = @id)";
+            petAuditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
+            Assert.False((bool)(await petAuditReadCommand.ExecuteScalarAsync())!);
         }
 
         db.DataSubjects.Add(
@@ -188,6 +215,13 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
                 "SELECT EXISTS (SELECT 1 FROM core.access_log WHERE \"Id\" = @id)";
             auditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", auditId));
             Assert.True((bool)(await auditReadCommand.ExecuteScalarAsync())!);
+        }
+        await using (var petAuditReadCommand = connection.CreateCommand())
+        {
+            petAuditReadCommand.CommandText =
+                "SELECT EXISTS (SELECT 1 FROM pets.change_log WHERE \\"Id\\" = @id)";
+            petAuditReadCommand.Parameters.Add(new NpgsqlParameter<Guid>("id", petAuditId));
+            Assert.True((bool)(await petAuditReadCommand.ExecuteScalarAsync())!);
         }
         Assert.Equal(backendId, await ScalarAsync<int>(connection, "SELECT pg_backend_pid()"));
     }
