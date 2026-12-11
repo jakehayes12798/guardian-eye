@@ -108,7 +108,8 @@ public sealed class ProviderDirectory(
             ? ""
             : $" Details: {connection.LastError}";
         if (connection.Status == EpicConnection.NeedsReconnect)
-            return "The saved sign-in needs to be renewed." + detail
+            return "The saved sign-in needs to be renewed."
+                + detail
                 + " Next step: ask the assistant to reconnect with start_epic_connection and complete sign-in.";
         if (!string.IsNullOrWhiteSpace(connection.LastError))
             return "The last sync failed." + detail
