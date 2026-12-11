@@ -111,6 +111,10 @@ public sealed class ProviderDirectory(
             return "The saved sign-in needs to be renewed."
                 + detail
                 + " Next step: ask the assistant to reconnect with start_epic_connection and complete sign-in.";
+        if (connection.LastError?.StartsWith("Partial sync:", StringComparison.Ordinal) == true)
+            return "The last sync imported available data, but some health records could not be retrieved."
+                + detail
+                + " Next step: review the sync details; the connection is still active and does not need reconnecting.";
         if (!string.IsNullOrWhiteSpace(connection.LastError))
             return "The last sync failed."
                 + detail
