@@ -23,7 +23,7 @@ public sealed class PlaidLinkOptions
     /// <exception cref="InvalidOperationException">When <see cref="Environment">Environment</see> is not <c>Production</c> or <c>Sandbox</c>.</exception>
     public Going.Plaid.Environment PlaidEnvironment =>
         string.Equals(Environment, "Production", StringComparison.OrdinalIgnoreCase)
-            ? Going.Plaid.Environment.Production
+              ? Going.Plaid.Environment.Production
           : string.Equals(Environment, "Sandbox", StringComparison.OrdinalIgnoreCase)
               ? Going.Plaid.Environment.Sandbox
           : throw new InvalidOperationException(
