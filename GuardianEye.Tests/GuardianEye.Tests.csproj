@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\GuardianEye.Core\GuardianEye.Core.csproj" />
     <ProjectReference Include="..\GuardianEye.Data\GuardianEye.Data.csproj" />
     <ProjectReference Include="..\GuardianEye.Lens.Finance\GuardianEye.Lens.Finance.csproj" />
