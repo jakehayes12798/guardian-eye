@@ -851,6 +851,8 @@ public class FinanceTests(DbFixture fx)
 
         public override DateTimeOffset GetUtcNow() => Now;
     }
+}
+
 
 /// <summary>Checks Finance Lens selection of Plaid's production and sandbox API environments.</summary>
 public sealed class PlaidEnvironmentTests
@@ -917,5 +919,4 @@ public sealed class PlaidEnvironmentTests
         Assert.Contains("Production", exception.Message);
         Assert.Contains("Sandbox", exception.Message);
     }
-}
 }
