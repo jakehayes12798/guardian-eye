@@ -78,10 +78,45 @@ The Media Lens adds optional, read-only Immich search tools to the authenticated
 - **Logging** — shared Serilog configuration. MCP stdio mode does not write
   application logs to stdout.
 
+## Architecture
+
+<!-- repo-diagram:start -->
+```mermaid
+flowchart TD
+    Clients["AI clients"] -->|"HTTPS MCP /mcp"| Gateway
+
+    subgraph GatewayProcess["GuardianEye.Gateway process"]
+        Gateway["Authenticated MCP Gateway"]
+        Pets["Pets Lens tools"]
+        Health["Health Lens tools"]
+        Finance["Finance Lens tools"]
+        Media["Optional Media Lens tools"]
+        Gateway -->|"hosts"| Pets
+        Gateway -->|"hosts"| Health
+        Gateway -->|"hosts"| Finance
+        Gateway -->|"hosts when configured"| Media
+    end
+
+    Gateway --> Core["GuardianEye.Core"]
+    Gateway --> Data["GuardianEye.Data"]
+    BillsClient["MCP client"] -->|"stdio"| Bills["Standalone Bills Lens"]
+    Bills --> Core
+    Bills --> Providers["Bill provider websites"]
+
+    Pets -->|"pets schema"| PostgreSQL[("PostgreSQL")]
+    Health -->|"health schema"| PostgreSQL
+    Finance -->|"finance schema"| PostgreSQL
+    Data -->|"core schema"| PostgreSQL
+    Media -->|"when configured"| Immich["Immich"]
+```
+
+The HTTPS MCP Gateway hosts the Pets, Health, Finance and optional Media Lenses; Bills runs as a separate stdio MCP server.
+<!-- repo-diagram:end -->
+
 ## Architecture decisions
 
 - One domain Lens per life domain; provider adapters remain domain-specific.
-- PostgreSQL is the planned persistent store on the household PC.
+- PostgreSQL is the persistent store on the household PC.
 - Health data uses HL7 FHIR R4 (4.0.1) as its canonical interoperability model.
 - Each record is scoped to a household and an explicit data subject (person, pet, or
   household).
