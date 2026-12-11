@@ -58,7 +58,7 @@ public static class FinanceServiceCollectionExtensions
 
     private static PlaidClient CreateClient(PlaidLinkOptions options)
     {
-        var clientId = PlaidSecrets.Read(options.ClientIdSecretId, "Plaid client id");
+        var clientId = PlaidSecrets.ReadClientId(options.ClientId, options.ClientIdSecretId);
         var secret = PlaidSecrets.Read(options.ClientSecretSecretId, "Plaid client secret");
         return new PlaidClient(options.PlaidEnvironment, secret: secret, clientId: clientId);
     }
@@ -67,6 +67,24 @@ public static class FinanceServiceCollectionExtensions
 /// <summary>Reads a Plaid credential from Bitwarden Secrets Manager (the <c>bws</c> CLI and <c>BWS_ACCESS_TOKEN</c>). Configuration holds only the secret's id.</summary>
 public static class PlaidSecrets
 {
+    /// <summary>Returns the configured public client id, falling back to its legacy Secrets Manager entry.</summary>
+    /// <param name="clientId">The direct public client id from application configuration.</param>
+    /// <param name="secretId">The legacy Secrets Manager id that contains the public client id.</param>
+    /// <returns>The trimmed client id.</returns>
+    /// <exception cref="InvalidOperationException">When neither source is configured or the configured Secrets Manager item cannot be read.</exception>
+    public static string ReadClientId(string? clientId, string? secretId)
+    {
+        if (!string.IsNullOrWhiteSpace(clientId))
+            return clientId.Trim();
+
+        if (string.IsNullOrWhiteSpace(secretId))
+            throw new InvalidOperationException(
+                "No Plaid client id is configured: set GuardianEye:Plaid:ClientId, or set GuardianEye:Plaid:ClientIdSecretId to the BWS item id containing the client id."
+            );
+
+        return Read(secretId, "Plaid client id");
+    }
+
     public static string Read(string? secretId, string what)
     {
         if (secretId is not { Length: > 0 })

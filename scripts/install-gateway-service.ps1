@@ -132,7 +132,8 @@ function Set-Nested($root, [string]$path, $value) {
 $EpicKeys = 'GuardianEye:Epic:ClientId', 'GuardianEye:Epic:ClientIdSecretId', 'GuardianEye:Epic:ClientSecretId', 'GuardianEye:Epic:RedirectUri', 'GuardianEye:Epic:TokenProjectId'
 function Test-Copied([string]$key) {
     $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:HouseholdName', 'GuardianEye:Logging:MinimumLevel', 'GuardianEye:Logging:FilePath' -or
-        $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*' -or $key -like 'GuardianEye:Plaid:*'
+        $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*' -or
+        $key -like 'GuardianEye:Plaid:*' -or $key -like 'GuardianEye:Oracle:*'
 }
 $pwBytes = New-Object byte[] 32
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($pwBytes); $rng.Dispose()
