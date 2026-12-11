@@ -24,9 +24,9 @@ public sealed class PlaidLinkOptions
     public Going.Plaid.Environment PlaidEnvironment =>
         string.Equals(Environment, "Production", StringComparison.OrdinalIgnoreCase)
             ? Going.Plaid.Environment.Production
-            : string.Equals(Environment, "Sandbox", StringComparison.OrdinalIgnoreCase)
-            ? Going.Plaid.Environment.Sandbox
-            : throw new InvalidOperationException(
+          : string.Equals(Environment, "Sandbox", StringComparison.OrdinalIgnoreCase)
+              ? Going.Plaid.Environment.Sandbox
+          : throw new InvalidOperationException(
                     $"Unsupported GuardianEye:Plaid:Environment value '{Environment}'. Set it to 'Production' for live bank connections or 'Sandbox' for test data."
                 );
 
