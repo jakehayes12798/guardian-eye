@@ -31,10 +31,15 @@ $secrets = New-TestSecrets
 $requirements = Get-GatewayBwsIdentifierRequirements -Secrets $secrets
 $expected = @(
     'GuardianEye:Database:ConnectionStringSecretId',
+    'GuardianEye:Plaid:ClientIdSecretId',
     'GuardianEye:Plaid:ClientSecretSecretId',
     'GuardianEye:Plaid:TokenProjectId'
 )
-Assert-True (($requirements.Key -join '|') -eq ($expected -join '|')) 'the explicit manifest resolves database and configured Plaid BWS IDs without prompting for its direct client ID'
+$directClientIdRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $secrets
+Assert-True (($directClientIdRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Plaid:ClientSecretSecretId|GuardianEye:Plaid:TokenProjectId') 'a direct Plaid client ID is not treated as a BWS reference'
+$secrets['GuardianEye:Plaid:ClientIdSecretId'] = 'synthetic-plaid-client-id-ref'
+$requirements = Get-GatewayBwsIdentifierRequirements -Secrets $secrets
+Assert-True (($requirements.Key -join '|') -eq ($expected -join '|')) 'an existing legacy Plaid client-ID BWS reference remains in the manifest for reprompt-all'
 $databaseOnly = Get-GatewayBwsIdentifierRequirements -Secrets @{ 'GuardianEye:Database:ConnectionStringSecretId' = 'synthetic-database-id' }
 Assert-True (($databaseOnly.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId') 'unset optional integrations do not add prompts'
 $epic = @{
@@ -47,8 +52,16 @@ $epic = @{
 $epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
 Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId') 'configured public Epic clients need the token project but no client ID or secret BWS reference'
 $epic['GuardianEye:Epic:Systems:0:PublicClient'] = 'false'
+$epic['GuardianEye:Epic:ClientSecretId'] = 'synthetic-epic-default-secret-id'
 $epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
-Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId|GuardianEye:Epic:Systems:0:ClientSecretId') 'configured confidential Epic clients require a per-system client secret ID'
+Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId|GuardianEye:Epic:ClientSecretId') 'a configured legacy Epic default secret satisfies confidential systems that do not override it'
+$epic.Remove('GuardianEye:Epic:ClientSecretId')
+$epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
+Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId|GuardianEye:Epic:Systems:0:ClientSecretId') 'confidential Epic systems without a default secret require their per-system secret ID'
+$epic['GuardianEye:Epic:ClientIdSecretId'] = 'synthetic-epic-default-client-id-ref'
+$epic['GuardianEye:Epic:Systems:0:ClientIdSecretId'] = 'synthetic-epic-system-client-id-ref'
+$epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
+Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId|GuardianEye:Epic:ClientIdSecretId|GuardianEye:Epic:Systems:0:ClientIdSecretId|GuardianEye:Epic:Systems:0:ClientSecretId') 'configured Epic client-ID BWS references remain in the manifest for reprompt-all'
 
 # The release entry point must gather IDs before the password prompt, service stop and migration.
 $releaseScript = Get-Content (Join-Path $PSScriptRoot 'republish-all.ps1') -Raw
@@ -67,9 +80,10 @@ Assert-True (-not ($output -match 'synthetic-value-for-')) 'entered IDs are not 
 
 # Force-all prompts for every applicable ID, including the ones already set.
 $secrets = New-TestSecrets
+$secrets['GuardianEye:Plaid:ClientIdSecretId'] = 'synthetic-existing-client-id-ref'
 $prompted.Clear(); $saved.Clear()
 $null = Set-GatewayBwsIdentifiers -Secrets $secrets -Project $project -RepromptAll -PromptForId $prompt -SaveUserSecret $save
-Assert-True (($prompted -join '|') -eq ($expected -join '|')) 'force-all prompts for every applicable ID, including existing values'
+Assert-True (($prompted -join '|') -eq ($expected -join '|')) 'force-all prompts for every applicable ID, including configured legacy client-ID references'
 Assert-True (($saved -join '|') -eq ($expected -join '|')) 'force-all replaces every applicable Gateway User Secret'
 
 # Blank input and cancellation both name the missing key and stop before saving.
@@ -88,3 +102,18 @@ foreach ($case in @(
 }
 
 Write-Host 'Gateway secret prompt checks passed.'
+
+# Save failures preserve the cause while redacting the entered BWS ID.
+function dotnet {
+    Write-Output 'synthetic User Secrets write failure detail'
+    $global:LASTEXITCODE = 23
+}
+$failureValue = 'synthetic-bws-id-must-not-be-printed'
+$failure = $null
+try {
+    Set-GatewayBwsIdentifiers -Secrets @{} -Project $project -PromptForId { param($key, $purpose) $failureValue }
+} catch { $failure = $_.Exception.Message }
+Remove-Item Function:\dotnet -ErrorAction SilentlyContinue
+Assert-True ($failure -like '*synthetic User Secrets write failure detail*') 'a User Secrets save failure includes its actionable diagnostic cause'
+Assert-True ($failure -like '*verify the Gateway project path and User Secrets configuration*') 'a User Secrets save failure explains the next step'
+Assert-True (-not ($failure -match [regex]::Escape($failureValue))) 'a User Secrets save failure never prints the entered ID'

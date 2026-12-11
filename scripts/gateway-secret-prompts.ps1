@@ -4,10 +4,14 @@
 $script:GatewayBwsIdentifierManifest = @{
     Database = 'GuardianEye:Database:ConnectionStringSecretId'
     Epic = @{
+        ClientIdSecretId = 'GuardianEye:Epic:ClientIdSecretId'
+        ClientSecretId = 'GuardianEye:Epic:ClientSecretId'
         TokenProjectId = 'GuardianEye:Epic:TokenProjectId'
+        SystemClientIdSecretId = 'GuardianEye:Epic:Systems:<n>:ClientIdSecretId'
         SystemClientSecretId = 'GuardianEye:Epic:Systems:<n>:ClientSecretId'
     }
     Plaid = @{
+        ClientIdSecretId = 'GuardianEye:Plaid:ClientIdSecretId'
         ClientSecretSecretId = 'GuardianEye:Plaid:ClientSecretSecretId'
         TokenProjectId = 'GuardianEye:Plaid:TokenProjectId'
     }
@@ -31,10 +35,15 @@ function Get-GatewayBwsIdentifierRequirements {
     # Prompt for the complete set so a partial setup cannot reach the installer.
     $plaidConfigured = @(
         'GuardianEye:Plaid:ClientId',
+        $script:GatewayBwsIdentifierManifest.Plaid.ClientIdSecretId,
         $script:GatewayBwsIdentifierManifest.Plaid.ClientSecretSecretId,
         $script:GatewayBwsIdentifierManifest.Plaid.TokenProjectId
     ) | Where-Object { -not [string]::IsNullOrWhiteSpace($Secrets[$_]) }
     if ($plaidConfigured) {
+        # Keep already-configured legacy BWS client-ID references eligible for force-all updates.
+        if (-not [string]::IsNullOrWhiteSpace($Secrets[$script:GatewayBwsIdentifierManifest.Plaid.ClientIdSecretId])) {
+            & $add $script:GatewayBwsIdentifierManifest.Plaid.ClientIdSecretId 'Plaid client ID reference'
+        }
         & $add $script:GatewayBwsIdentifierManifest.Plaid.ClientSecretSecretId 'Plaid client secret'
         & $add $script:GatewayBwsIdentifierManifest.Plaid.TokenProjectId 'Plaid token project'
     }
@@ -52,17 +61,33 @@ function Get-GatewayBwsIdentifierRequirements {
     if ($epicConfigured) {
         & $add $script:GatewayBwsIdentifierManifest.Epic.TokenProjectId 'Epic refresh-token project'
 
-        $needsDefaultSecret = $false
+        $defaultClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.ClientIdSecretId
+        if (-not [string]::IsNullOrWhiteSpace($Secrets[$defaultClientIdSecretIdKey])) {
+            & $add $defaultClientIdSecretIdKey 'Epic default client ID reference'
+        }
+
+        $defaultClientSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.ClientSecretId
+        $defaultClientSecretConfigured = -not [string]::IsNullOrWhiteSpace($Secrets[$defaultClientSecretIdKey])
         foreach ($index in $systemIndexes) {
             $prefix = "GuardianEye:Epic:Systems:${index}:"
+            $systemClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.SystemClientIdSecretId -replace '<n>', [string]$index
+            if (-not [string]::IsNullOrWhiteSpace($Secrets[$systemClientIdSecretIdKey])) {
+                & $add $systemClientIdSecretIdKey "Epic client ID reference for system $index"
+            }
+
             $systemClientSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.SystemClientSecretId -replace '<n>', [string]$index
-            $publicClient = $Secrets["${prefix}PublicClient"] -match '^(?i:true)$'
+            $publicClient = [string]::Equals([string]$Secrets["${prefix}PublicClient"], 'true', [StringComparison]::OrdinalIgnoreCase)
             if (-not $publicClient) {
-                & $add $systemClientSecretIdKey "Epic OAuth client secret for system $index"
+                if (-not [string]::IsNullOrWhiteSpace($Secrets[$systemClientSecretIdKey])) {
+                    & $add $systemClientSecretIdKey "Epic client secret for system $index"
+                } elseif ($defaultClientSecretConfigured) {
+                    & $add $defaultClientSecretIdKey 'Epic default client secret'
+                } else {
+                    & $add $systemClientSecretIdKey "Epic client secret for system $index"
+                }
             }
         }
     }
-
     return $requirements.ToArray()
 }
 
@@ -82,6 +107,23 @@ function Read-GatewayBwsIdentifier {
     }
 }
 
+function Save-GatewayBwsIdentifier {
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][string]$Value,
+        [Parameter(Mandatory)][string]$ProjectPath
+    )
+
+    $saveOutput = @(& dotnet user-secrets set $Key $Value --project $ProjectPath 2>&1)
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        $diagnostic = [string]::Join(" ", [string[]]$saveOutput)
+        if ([string]::IsNullOrWhiteSpace($diagnostic)) { $diagnostic = "dotnet returned no diagnostic output." }
+        $diagnostic = $diagnostic.Replace($Value, "<redacted BWS ID>")
+        throw "dotnet user-secrets set failed for '$Key' (exit code $exitCode): $diagnostic"
+    }
+}
+
 function Set-GatewayBwsIdentifiers {
     [CmdletBinding()]
     param(
@@ -89,11 +131,7 @@ function Set-GatewayBwsIdentifiers {
         [Parameter(Mandatory)][string]$Project,
         [switch]$RepromptAll,
         [scriptblock]$PromptForId = { param($key, $purpose) Read-GatewayBwsIdentifier -Key $key -Purpose $purpose },
-        [scriptblock]$SaveUserSecret = {
-            param($key, $value, $projectPath)
-            & dotnet user-secrets set $key $value --project $projectPath *> $null
-            if ($LASTEXITCODE -ne 0) { throw "dotnet user-secrets set failed for '$key'. Check the project path and rerun the command." }
-        }
+        [scriptblock]$SaveUserSecret
     )
 
     foreach ($requirement in (Get-GatewayBwsIdentifierRequirements -Secrets $Secrets)) {
@@ -108,9 +146,16 @@ function Set-GatewayBwsIdentifiers {
             throw "No BWS ID was provided for '$($requirement.Key)'. No services were stopped and no migrations were run. Rerun scripts/republish-all.ps1 and provide that secret or project ID."
         }
 
-        try { & $SaveUserSecret $requirement.Key ([string]$value).Trim() $Project }
+        $normalizedValue = ([string]$value).Trim()
+        try {
+            if ($SaveUserSecret) { & $SaveUserSecret $requirement.Key $normalizedValue $Project }
+            else { Save-GatewayBwsIdentifier -Key $requirement.Key -Value $normalizedValue -ProjectPath $Project }
+        }
         catch {
-            throw "Could not save '$($requirement.Key)' to Gateway User Secrets. Check dotnet User Secrets for GuardianEye.Gateway, then rerun scripts/republish-all.ps1. The ID value was not printed."
+            $cause = $_.Exception.Message
+            if ([string]::IsNullOrWhiteSpace($cause)) { $cause = 'dotnet user-secrets returned no diagnostic detail.' }
+            $cause = $cause.Replace($normalizedValue, '<redacted BWS ID>')
+            throw "Could not save '$($requirement.Key)' to Gateway User Secrets. Cause: $cause Next: verify the Gateway project path and User Secrets configuration, then rerun scripts/republish-all.ps1. The BWS ID was not printed."
         }
         $Secrets[$requirement.Key] = ([string]$value).Trim()
         Write-Host "  Set $($requirement.Key) in Gateway User Secrets."
