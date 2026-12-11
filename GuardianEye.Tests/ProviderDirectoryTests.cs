@@ -61,8 +61,14 @@ public class ProviderDirectoryTests(DbFixture fx)
         var other = fx.NewPerson();
         var mine = await NewProvider();
         var theirs = await NewProvider();
+        var partial = await NewProvider();
         await Connect(me.Id, mine);
         await Connect(me.Id, theirs, EpicConnection.NeedsReconnect, "invalid_grant");
+        await Connect(
+            me.Id,
+            partial,
+            lastError: "Partial sync: document fetch skipped because the configured limit was reached."
+        );
         await Connect(other.Id, mine);
 
         using var _ = DbFixture.As(me.Login);
@@ -78,6 +84,13 @@ public class ProviderDirectoryTests(DbFixture fx)
         Assert.Contains("saved sign-in needs to be renewed", lastError);
         Assert.Contains("invalid_grant", lastError);
         Assert.Contains("start_epic_connection", lastError);
+        var partialSync = Assert.Single(overview.Connections, c => c.Provider == partial.Name);
+        Assert.False(partialSync.NeedsSignIn);
+        var partialError = Assert.IsType<string>(partialSync.LastError);
+        Assert.Contains("imported available data", partialError);
+        Assert.Contains("document fetch skipped because the configured limit was reached", partialError);
+        Assert.Contains("connection is still active", partialError);
+        Assert.DoesNotContain("start_epic_connection", partialError);
         Assert.DoesNotContain(overview.Connections, c => c.Person == other.Name); // someone else's connection is not shown
         Assert.Contains(overview.Providers, p => p.Name == mine.Name);
         var json = System.Text.Json.JsonSerializer.Serialize(overview);
