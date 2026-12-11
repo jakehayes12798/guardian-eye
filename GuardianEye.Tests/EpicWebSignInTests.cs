@@ -168,6 +168,8 @@ public class EpicWebSignInTests(DbFixture fx)
         : HttpMessageHandler
     {
         public List<Dictionary<string, string>> TokenRequests { get; } = [];
+
+        /// <summary>Counts SMART discovery requests so failure tests can verify discovery was not attempted.</summary>
         public int DiscoveryRequests { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
