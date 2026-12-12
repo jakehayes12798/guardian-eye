@@ -82,6 +82,50 @@ public static class CoreModel
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.HouseholdId, x.Sha256 }).IsUnique();
         });
+
+        b.Entity<CareReminder>(e =>
+        {
+            e.ToTable(
+                "care_reminder",
+                Schema,
+                t =>
+                {
+                    if (excludeFromMigrations)
+                        t.ExcludeFromMigrations();
+                }
+            );
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Domain).IsRequired().HasMaxLength(30);
+            e.Property(x => x.EventKey).IsRequired().HasMaxLength(500);
+            e.Property(x => x.ItemKind).IsRequired().HasMaxLength(40);
+            e.Property(x => x.ItemDisplay).IsRequired().HasMaxLength(500);
+            e.Property(x => x.DueDateIsManual).IsRequired().HasDefaultValue(false);
+            e.Property(x => x.Status)
+                .IsRequired()
+                .HasMaxLength(20)
+                .HasDefaultValue(CareReminder.Active);
+            e.HasIndex(x => new
+                {
+                    x.HouseholdId,
+                    x.Domain,
+                    x.EventKey,
+                })
+                .IsUnique();
+            e.HasIndex(x => new
+            {
+                x.Domain,
+                x.SubjectId,
+                x.DueOn,
+            });
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }
 
@@ -95,6 +139,9 @@ public class CoreDbContext(DbContextOptions<CoreDbContext> options) : DbContext(
     public DbSet<AccessGrant> AccessGrants => Set<AccessGrant>();
     public DbSet<GrantEvent> GrantEvents => Set<GrantEvent>();
     public DbSet<AccessLogEntry> AccessLog => Set<AccessLogEntry>();
+
+    /// <summary>Gets shared reminders for scheduled care events.</summary>
+    public DbSet<CareReminder> CareReminders => Set<CareReminder>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

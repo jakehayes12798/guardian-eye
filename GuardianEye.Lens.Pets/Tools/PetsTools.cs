@@ -15,7 +15,11 @@ namespace GuardianEye.Lens.Pets.Tools;
 /// Tools that add records return the new record's id as JSON.
 /// </summary>
 [McpServerToolType]
-public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, DocumentStore documents)
+public partial class PetsTools(
+    IDbContextFactory<PetsDbContext> dbFactory,
+    DocumentStore documents,
+    CareReminderService reminders
+)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -169,13 +173,17 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
     [
         McpServerTool(Name = "get_upcoming_due", ReadOnly = true),
         Description(
-            "Lists vaccinations that are overdue or due within the next N days (default 60) across all living pets. Uses each pet's most recent dose of each vaccine."
+            "Lists scheduled vaccine and medication items that are overdue or due within the next N days (default 60) across living pets. Use returned reminder ids to opt in, complete or dismiss; those actions do not change medical records. Items without an explicit due date are excluded."
         )
     ]
+    /// <summary>Lists scheduled vaccine and medication reminders for living pets.</summary>
+    /// <param name="days">Number of days in the look-ahead window, from 0 to 3650.</param>
+    /// <returns>Upcoming and overdue items with reminder lifecycle and opt-in status.</returns>
     public async Task<string> GetUpcomingDue(
         [Description("Look-ahead window in days")] int days = 60
     )
     {
+        CareReminderService.ValidateLookAheadDays(days);
         await using var db = await dbFactory.CreateDbContextAsync();
         var today = DateOnly.FromDateTime(DateTime.Today);
         var horizon = today.AddDays(days);
@@ -184,21 +192,71 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
             .GroupBy(v => new { v.PetId, v.Vaccine })
             .Select(g => g.OrderByDescending(v => v.AdministeredOn).First())
             .ToListAsync();
-        var names = await db
+        var activePets = await db
             .Pets.Include(p => p.Subject)
             .Where(p => p.Status == "Active")
-            .ToDictionaryAsync(p => p.SubjectId, p => p.Subject!.DisplayName);
+            .ToListAsync();
+        var names = activePets.ToDictionary(p => p.SubjectId, p => p.Subject!.DisplayName);
+        var householdId = (await Household(db)).Id;
+        var scheduledEventKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (
+            var vaccine in latest.Where(v => names.ContainsKey(v.PetId) && v.NextDueOn <= horizon)
+        )
+        {
+            scheduledEventKeys.Add($"vaccination:{vaccine.Id:N}");
+            await reminders.EnsureAsync(
+                new CareDueEvent(
+                    householdId,
+                    vaccine.PetId,
+                    Domain,
+                    $"vaccination:{vaccine.Id:N}",
+                    "vaccination",
+                    vaccine.Vaccine,
+                    vaccine.NextDueOn
+                )
+            );
+        }
+        var dueMeds = await db
+            .Medications.Where(m =>
+                m.NextDueOn != null && (m.EndedOn == null || m.EndedOn >= today)
+            )
+            .ToListAsync();
+        foreach (
+            var medication in dueMeds.Where(m =>
+                names.ContainsKey(m.PetId) && m.NextDueOn <= horizon
+            )
+        )
+        {
+            scheduledEventKeys.Add($"medication:{medication.Id:N}");
+            await reminders.EnsureAsync(
+                new CareDueEvent(
+                    householdId,
+                    medication.PetId,
+                    Domain,
+                    $"medication:{medication.Id:N}",
+                    "medication",
+                    medication.Name,
+                    medication.NextDueOn
+                )
+            );
+        }
+        var stored = await reminders.ListAsync(Domain, names.Keys.ToList());
         return Ser(
-            latest
-                .Where(v => names.ContainsKey(v.PetId) && v.NextDueOn <= horizon)
-                .OrderBy(v => v.NextDueOn)
-                .Select(v => new
+            stored
+                .Where(r =>
+                    scheduledEventKeys.Contains(r.EventKey) && r.DueOn is { } due && due <= horizon
+                )
+                .Select(r => new
                 {
-                    pet = names[v.PetId],
-                    v.Vaccine,
-                    v.NextDueOn,
-                    overdue = v.NextDueOn < today,
+                    id = r.Id,
+                    pet = names[r.SubjectId],
+                    item = r.ItemDisplay,
+                    kind = r.ItemKind,
+                    dueOn = r.DueOn,
+                    status = r.DisplayStatus(today),
+                    r.OptedIn,
                 })
+                .OrderBy(x => x.dueOn)
         );
     }
 
@@ -495,8 +553,22 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
 
     [
         McpServerTool(Name = "record_medication"),
-        Description("Records a medication a pet is or was on.")
+        Description(
+            "Records a medication a pet is or was on, including an optional explicit review or renewal due date."
+        )
     ]
+    /// <summary>Records a pet medication and its optional explicit review or renewal date.</summary>
+    /// <param name="pet">The pet's name.</param>
+    /// <param name="name">The medication name.</param>
+    /// <param name="dose">The recorded dose.</param>
+    /// <param name="route">The recorded route.</param>
+    /// <param name="frequency">The recorded frequency.</param>
+    /// <param name="startedOn">The start date in yyyy-MM-dd format.</param>
+    /// <param name="endedOn">The end date in yyyy-MM-dd format.</param>
+    /// <param name="nextDueOn">An explicit review or renewal date in yyyy-MM-dd format.</param>
+    /// <param name="reason">The recorded reason.</param>
+    /// <param name="sourceDocumentId">The source document identifier.</param>
+    /// <returns>The new medication identifier.</returns>
     public async Task<string> RecordMedication(
         string pet,
         string name,
@@ -505,6 +577,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
         string? frequency = null,
         string? startedOn = null,
         string? endedOn = null,
+        string? nextDueOn = null,
         string? reason = null,
         string? sourceDocumentId = null
     )
@@ -520,6 +593,7 @@ public partial class PetsTools(IDbContextFactory<PetsDbContext> dbFactory, Docum
             Frequency = frequency,
             StartedOn = D(startedOn),
             EndedOn = D(endedOn),
+            NextDueOn = D(nextDueOn),
             Reason = reason,
             SourceDocumentId = G(sourceDocumentId),
         };

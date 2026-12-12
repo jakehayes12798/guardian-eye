@@ -15,13 +15,14 @@ namespace GuardianEye.Lens.Health.Tools;
 /// guidance for the assistant, not a security boundary.
 /// </summary>
 [McpServerToolType]
-public class HealthTools(
+public partial class HealthTools(
     IDbContextFactory<HealthDbContext> dbFactory,
     IDbContextFactory<CoreDbContext> coreFactory,
     AccessService access,
     HealthImporter importer,
     ProviderDirectory directory,
-    EpicWebSignIn? epicSignIn = null
+    EpicWebSignIn? epicSignIn = null,
+    CareReminderService? reminders = null
 )
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

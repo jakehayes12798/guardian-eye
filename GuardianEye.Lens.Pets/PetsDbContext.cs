@@ -103,7 +103,11 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
         Child<Medication>(
             b,
             "medication",
-            e => e.Property(x => x.Name).IsRequired().HasMaxLength(200)
+            e =>
+            {
+                e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+                e.HasIndex(x => new { x.PetId, x.NextDueOn });
+            }
         );
         Child<Condition>(
             b,

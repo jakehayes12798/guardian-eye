@@ -60,4 +60,20 @@ public class VersionTests
         Assert.True(GatewayPolicy.Allows("write", "list_health_providers"));
         Assert.False(GatewayPolicy.Allows(null, "list_health_providers"));
     }
+
+    /// <summary>Reminder reads require a read account and lifecycle writes require a write account.</summary>
+    [Fact]
+    public void Care_reminder_tools_follow_the_gateway_read_and_write_scopes()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "get_upcoming_due"));
+        Assert.True(GatewayPolicy.Allows("read", "get_health_reminders"));
+        Assert.False(GatewayPolicy.Allows("read", "complete_pet_care_reminder"));
+        Assert.False(GatewayPolicy.Allows("read", "complete_health_reminder"));
+        Assert.True(GatewayPolicy.Allows("write", "set_pet_care_reminder_opt_in"));
+        Assert.True(GatewayPolicy.Allows("write", "dismiss_pet_care_reminder"));
+        Assert.True(GatewayPolicy.Allows("write", "set_health_reminder_due_date"));
+        Assert.True(GatewayPolicy.Allows("write", "set_health_reminder_opt_in"));
+        Assert.True(GatewayPolicy.Allows("write", "complete_health_reminder"));
+        Assert.True(GatewayPolicy.Allows("write", "dismiss_health_reminder"));
+    }
 }

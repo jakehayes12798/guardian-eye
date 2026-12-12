@@ -146,6 +146,7 @@ public static class GatewayPolicy
         "export_pet_fhir",
         "get_measurement_history",
         "get_upcoming_due",
+        "get_health_reminders",
         "list_documents",
         "list_health_people",
         "search_health_records",
@@ -171,6 +172,13 @@ public static class GatewayPolicy
         "record_visit",
         "record_vaccination",
         "record_medication",
+        "set_pet_care_reminder_opt_in",
+        "complete_pet_care_reminder",
+        "dismiss_pet_care_reminder",
+        "set_health_reminder_due_date",
+        "set_health_reminder_opt_in",
+        "complete_health_reminder",
+        "dismiss_health_reminder",
         "record_condition",
         "record_measurement",
         "revoke_health_share",
@@ -183,7 +191,7 @@ public static class GatewayPolicy
     // start_plaid_link is remote by the same reasoning: it only hands back a Plaid Link address for a person the caller may link, and sync_finance_item only refreshes data the caller may already read.
     // export_pet_fhir is remote by design: it is a read-only view of the same pet records that get_pet_record exposes.
     // Never remote: import_document and import_health_file (they read files on the host PC), import_pet_portal_records (it writes a user-supplied portal snapshot locally), share_health_data and add_health_provider (they widen access or add sources),
-    // and every edit and delete tool. Health tools only ever return what the caller's linked person may see (ADR-0017).
+    // and every medical-record edit and delete tool. Reminder lifecycle tools only change the separate reminder state. Health tools only ever return what the caller's linked person may see (ADR-0017).
 
     public static string? AccessOf(ClaimsPrincipal? user) => user?.FindFirst(AccessClaim)?.Value;
 

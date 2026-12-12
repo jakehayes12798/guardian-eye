@@ -17,7 +17,7 @@ namespace GuardianEye.Lens.Pets.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "11.0.1")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -134,6 +134,28 @@ namespace GuardianEye.Lens.Pets.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.CareReminder", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("Domain").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<bool>("DueDateIsManual").ValueGeneratedOnAdd().HasColumnType("boolean").HasDefaultValue(false);
+                    b.Property<DateOnly?>("DueOn").HasColumnType("date");
+                    b.Property<string>("EventKey").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+                    b.Property<Guid>("HouseholdId").HasColumnType("uuid");
+                    b.Property<string>("ItemDisplay").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+                    b.Property<string>("ItemKind").IsRequired().HasMaxLength(40).HasColumnType("character varying(40)");
+                    b.Property<bool>("OptedIn").HasColumnType("boolean");
+                    b.Property<string>("Status").IsRequired().ValueGeneratedOnAdd().HasMaxLength(20)
+                        .HasColumnType("character varying(20)").HasDefaultValue("active");
+                    b.Property<Guid>("SubjectId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.HasIndex("SubjectId");
+                    b.HasIndex("Domain", "SubjectId", "DueOn");
+                    b.HasIndex("HouseholdId", "Domain", "EventKey").IsUnique();
+                    b.ToTable("care_reminder", "core", t => t.ExcludeFromMigrations());
                 });
 
             modelBuilder.Entity("GuardianEye.Lens.Pets.Models.ChangeLogEntry", b =>
@@ -296,6 +318,9 @@ namespace GuardianEye.Lens.Pets.Migrations
                     b.Property<DateOnly?>("EndedOn")
                         .HasColumnType("date");
 
+                    b.Property<DateOnly?>("NextDueOn")
+                        .HasColumnType("date");
+
                     b.Property<string>("Frequency")
                         .HasColumnType("text");
 
@@ -321,7 +346,7 @@ namespace GuardianEye.Lens.Pets.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PetId");
+                    b.HasIndex("PetId", "NextDueOn");
 
                     b.HasIndex("SourceDocumentId");
 
@@ -533,6 +558,14 @@ namespace GuardianEye.Lens.Pets.Migrations
                         .WithMany()
                         .HasForeignKey("SubjectId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.CareReminder", b =>
+                {
+                    b.HasOne("GuardianEye.Data.Household", null).WithMany().HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict).IsRequired();
                 });
 
             modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Condition", b =>
