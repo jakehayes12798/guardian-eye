@@ -65,10 +65,7 @@ public partial class HealthTools
                 item = r.ItemDisplay,
                 kind = r.ItemKind,
                 dueOn = r.DueOn,
-                status = r.Status == CareReminder.Completed || r.Status == CareReminder.Dismissed
-                    ? r.Status
-                : r.DueOn < today ? "overdue"
-                : "upcoming",
+                status = r.DisplayStatus(today),
                 r.OptedIn,
             })
         );
@@ -256,6 +253,7 @@ public partial class HealthTools
                 "Only the person or their active guardian can change this reminder."
             );
         }
+        await access.LogReadAsync(caller, subject.Id, tool, 1);
         return (subject, caller);
     }
 

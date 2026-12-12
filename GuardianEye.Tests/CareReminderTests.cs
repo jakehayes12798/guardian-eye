@@ -335,6 +335,12 @@ public sealed class CareReminderTests(DbFixture fx)
             );
             Assert.Contains("reminder id", malformedReminderId.Message);
             Assert.Contains("Copy an id", malformedReminderId.Message);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                tools.CompleteHealthReminder("not-a-reminder-id", "me")
+            );
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                tools.DismissHealthReminder("not-a-reminder-id", "me")
+            );
 
             await using var core = fx.Core();
             var unscheduled = await core.CareReminders.SingleAsync(r =>
@@ -415,6 +421,10 @@ public sealed class CareReminderTests(DbFixture fx)
         );
         Assert.Contains("has no scheduled due date", noDueDate.Message);
         Assert.Contains("Set an explicit due date", noDueDate.Message);
+        var petAdapterNoDueDate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tools.SetPetCareReminderOptIn(unscheduled.Id.ToString(), true)
+        );
+        Assert.Contains("has no scheduled due date", petAdapterNoDueDate.Message);
 
         var completedEvent = await AddSharedReminderEventAsync(
             name,
@@ -428,6 +438,17 @@ public sealed class CareReminderTests(DbFixture fx)
         );
         Assert.Contains("already completed", cannotReenable.Message);
         Assert.Contains("Record a new due event", cannotReenable.Message);
+        await tools.CompletePetCareReminder(completed.Id.ToString());
+        var petAdapterCannotReenable = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tools.SetPetCareReminderOptIn(completed.Id.ToString(), true)
+        );
+        Assert.Contains("already completed", petAdapterCannotReenable.Message);
+
+        var unsupportedStatus = await Assert.ThrowsAsync<ArgumentException>(() =>
+            reminders.SetStatusAsync("pets", unscheduled.Id, "pending")
+        );
+        Assert.Contains("not supported", unsupportedStatus.Message);
+        Assert.Contains("Use completed or dismissed", unsupportedStatus.Message);
 
         await using var db = fx.Core();
         var stored = await db
@@ -439,6 +460,80 @@ public sealed class CareReminderTests(DbFixture fx)
         var completedAfter = Assert.Single(stored.Where(r => r.Id == completed.Id));
         Assert.False(completedAfter.OptedIn);
         Assert.Equal(CareReminder.Completed, completedAfter.Status);
+    }
+
+    /// <summary>Authorized guardian reminder actions create access-log entries for the child's health data.</summary>
+    [DbFact]
+    public async Task Guardian_reminder_actions_are_logged_as_health_reads()
+    {
+        var owner = fx.NewPerson("ReminderAuditOwner");
+        var guardian = fx.NewPerson("ReminderAuditGuardian");
+        await using (var core = fx.Core())
+        {
+            core.Guardianships.Add(
+                new Guardianship
+                {
+                    HouseholdId = fx.HouseholdId,
+                    GuardianId = guardian.Id,
+                    ChildId = owner.Id,
+                    StartsOn = DateOnly.FromDateTime(DateTime.UtcNow),
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+        await AddHealthResource(
+            owner.Id,
+            "MedicationRequest",
+            "Synthetic guardian medication",
+            $$"""{"resourceType":"MedicationRequest","id":"guardian-medication","nextDueOn":"{{DateOnly.FromDateTime(DateTime.UtcNow.AddDays(20)):yyyy-MM-dd}}"}"""
+        );
+        await AddHealthResource(
+            owner.Id,
+            "Immunization",
+            "Synthetic guardian vaccination",
+            $$"""{"resourceType":"Immunization","id":"guardian-vaccine","dueDate":"{{DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)):yyyy-MM-dd}}"}"""
+        );
+        var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
+        using (DbFixture.As(guardian.Login))
+        {
+            using var list = JsonDocument.Parse(await tools.GetHealthReminders(owner.Name));
+            var reminders = list.RootElement.EnumerateArray().ToArray();
+            var medicationId = Assert
+                .Single(
+                    reminders.Where(r =>
+                        r.GetProperty("item").GetString() == "Synthetic guardian medication"
+                    )
+                )
+                .GetProperty("id")
+                .GetGuid()
+                .ToString();
+            var vaccineId = Assert
+                .Single(
+                    reminders.Where(r =>
+                        r.GetProperty("item").GetString() == "Synthetic guardian vaccination"
+                    )
+                )
+                .GetProperty("id")
+                .GetGuid()
+                .ToString();
+            await tools.CompleteHealthReminder(medicationId, owner.Name);
+            await tools.DismissHealthReminder(vaccineId, owner.Name);
+        }
+
+        await using var audit = fx.Core();
+        var logs = await audit
+            .AccessLog.Where(entry =>
+                entry.CallerPersonId == guardian.Id
+                && entry.SubjectId == owner.Id
+                && (
+                    entry.Tool == "complete_health_reminder"
+                    || entry.Tool == "dismiss_health_reminder"
+                )
+                && entry.Outcome == "allowed"
+            )
+            .ToListAsync();
+        Assert.Contains(logs, entry => entry.Tool == "complete_health_reminder");
+        Assert.Contains(logs, entry => entry.Tool == "dismiss_health_reminder");
     }
 
     private Task<CareDueEvent> AddSharedReminderEventAsync(

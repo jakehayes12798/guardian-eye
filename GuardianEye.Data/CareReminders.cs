@@ -47,6 +47,14 @@ public sealed class CareReminder
 
     /// <summary>The lifecycle state for a dismissed reminder.</summary>
     public const string Dismissed = "dismissed";
+
+    /// <summary>Gets the user-facing lifecycle status for a reminder on a reference date.</summary>
+    /// <param name="referenceDate">The local date used to classify overdue reminders.</param>
+    /// <returns>The completed, dismissed, overdue, or upcoming status.</returns>
+    public string DisplayStatus(DateOnly referenceDate) =>
+        Status is Completed or Dismissed ? Status
+        : DueOn is { } dueOn && dueOn < referenceDate ? "overdue"
+        : "upcoming";
 }
 
 /// <summary>Domain-specific due event data passed into the shared reminder store.</summary>

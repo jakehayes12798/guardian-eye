@@ -258,11 +258,7 @@ public partial class PetsTools(
                     item = r.ItemDisplay,
                     kind = r.ItemKind,
                     dueOn = r.DueOn,
-                    status = r.Status == CareReminder.Completed
-                    || r.Status == CareReminder.Dismissed
-                        ? r.Status
-                    : r.DueOn < today ? "overdue"
-                    : "upcoming",
+                    status = r.DisplayStatus(today),
                     r.OptedIn,
                 })
                 .OrderBy(x => x.dueOn)
