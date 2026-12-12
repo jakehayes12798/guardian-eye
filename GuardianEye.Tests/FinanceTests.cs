@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GuardianEye.Data;
+using GuardianEye.Gateway;
 using GuardianEye.Lens.Finance;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
@@ -603,6 +604,9 @@ public class FinanceTests(DbFixture fx)
                 tools.GetTransactions(owner.Name)
             );
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.GetTransactions(owner.Id.ToString())
+            );
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.ListPlaidConnections(owner.Name)
             );
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -618,8 +622,57 @@ public class FinanceTests(DbFixture fx)
         Assert.True(
             await core.AccessLog.CountAsync(l =>
                 l.CallerPersonId == stranger.Id && l.Domain == "finance" && l.Outcome == "denied"
-            ) >= 6
+            ) >= 7
         );
+    }
+
+    /// <summary>Finance resolution accepts stable ids and rejects duplicate accessible names.</summary>
+    [DbFact]
+    public async Task Finance_person_resolution_uses_ids_and_rejects_ambiguous_names()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "list_finance_shares"));
+        Assert.False(GatewayPolicy.Allows(null, "list_finance_shares"));
+        var owner = fx.NewPerson("Shared");
+        var grantee = fx.NewPerson("Shared");
+        await using (var core = fx.Core())
+        {
+            var ownerSubject = await core.DataSubjects.SingleAsync(s => s.Id == owner.Id);
+            var granteeSubject = await core.DataSubjects.SingleAsync(s => s.Id == grantee.Id);
+            granteeSubject.DisplayName = ownerSubject.DisplayName;
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = grantee.Id,
+                    Domain = "finance",
+                    CreatedBy = owner.Id,
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+
+        var access = fx.Get<GuardianEye.Lens.Finance.Services.AccessService>();
+        using (DbFixture.As(grantee.Login))
+        {
+            var ambiguous = await Assert.ThrowsAsync<ArgumentException>(async () =>
+                await access.ResolveAsync(owner.Name, "get_transactions")
+            );
+            Assert.Contains("list_finance_shares", ambiguous.Message);
+
+            var (resolved, _) = await access.ResolveAsync(owner.Id.ToString(), "get_transactions");
+            Assert.Equal(owner.Id, resolved.Id);
+
+            var tools = fx.Get<FinanceTools>();
+            using var shares = JsonDocument.Parse(await tools.ListFinanceShares());
+            var personIds = shares
+                .RootElement.GetProperty("people")
+                .EnumerateArray()
+                .Select(person => person.GetProperty("personId").GetGuid())
+                .ToList();
+            Assert.Contains(owner.Id, personIds);
+            Assert.Contains(grantee.Id, personIds);
+        }
     }
 
     [DbFact]
