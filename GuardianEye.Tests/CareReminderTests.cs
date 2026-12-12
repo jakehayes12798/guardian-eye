@@ -287,6 +287,191 @@ public sealed class CareReminderTests(DbFixture fx)
         Assert.Equal("2026-12-30", source.RootElement.GetProperty("nextDueOn").GetString());
     }
 
+    /// <summary>Rejects invalid Health reminder arguments without changing stored reminder state.</summary>
+    [DbFact]
+    public async Task Health_reminder_rejections_name_the_problem_and_preserve_state()
+    {
+        var owner = fx.NewPerson("ReminderValidation");
+        var unscheduledId = await AddHealthResource(
+            owner.Id,
+            "Immunization",
+            "Synthetic unscheduled vaccine",
+            "{\"resourceType\":\"Immunization\",\"id\":\"unscheduled-vaccine\"}"
+        );
+        var scheduledId = await AddHealthResource(
+            owner.Id,
+            "MedicationRequest",
+            "Synthetic scheduled medication",
+            "{\"resourceType\":\"MedicationRequest\",\"id\":\"scheduled-medication\",\"nextDueOn\":\"2030-01-02\"}"
+        );
+        var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
+        using (DbFixture.As(owner.Login))
+        {
+            var tooSmall = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                tools.GetHealthReminders("me", -1)
+            );
+            Assert.Contains("between 0 and 3650", tooSmall.Message);
+            Assert.Contains("Choose a smaller date window", tooSmall.Message);
+            var tooLarge = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                tools.GetHealthReminders("me", 3651)
+            );
+            Assert.Contains("between 0 and 3650", tooLarge.Message);
+            Assert.Contains("Choose a smaller date window", tooLarge.Message);
+
+            var badDueDate = await Assert.ThrowsAsync<ArgumentException>(() =>
+                tools.SetHealthReminderDueDate(unscheduledId.ToString(), "2030-13-40", "me")
+            );
+            Assert.Contains("yyyy-MM-dd", badDueDate.Message);
+            Assert.Contains("complete calendar date", badDueDate.Message);
+            var badRecordId = await Assert.ThrowsAsync<ArgumentException>(() =>
+                tools.SetHealthReminderDueDate("not-a-record-id", "2030-01-02", "me")
+            );
+            Assert.Contains("health record id", badRecordId.Message);
+            Assert.Contains("Copy an id", badRecordId.Message);
+
+            await tools.GetHealthReminders("me");
+            var malformedReminderId = await Assert.ThrowsAsync<ArgumentException>(() =>
+                tools.SetHealthReminderOptIn("not-a-reminder-id", true, "me")
+            );
+            Assert.Contains("reminder id", malformedReminderId.Message);
+            Assert.Contains("Copy an id", malformedReminderId.Message);
+
+            await using var core = fx.Core();
+            var unscheduled = await core.CareReminders.SingleAsync(r =>
+                r.SubjectId == owner.Id
+                && r.Domain == "health"
+                && r.EventKey.EndsWith("Immunization:" + unscheduledId.ToString("N"))
+            );
+            var noDueDate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                tools.SetHealthReminderOptIn(unscheduled.Id.ToString(), true, "me")
+            );
+            Assert.Contains("has no scheduled due date", noDueDate.Message);
+            Assert.Contains("Set an explicit due date", noDueDate.Message);
+
+            using var listed = JsonDocument.Parse(await tools.GetHealthReminders("me"));
+            var scheduled = Assert.Single(
+                listed
+                    .RootElement.EnumerateArray()
+                    .Where(r =>
+                        r.GetProperty("item").GetString() == "Synthetic scheduled medication"
+                    )
+            );
+            var scheduledReminderId = scheduled.GetProperty("id").GetGuid();
+            await tools.CompleteHealthReminder(scheduledReminderId.ToString(), "me");
+            var completed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                tools.SetHealthReminderOptIn(scheduledReminderId.ToString(), true, "me")
+            );
+            Assert.Contains("already completed", completed.Message);
+            Assert.Contains("Record a new due event", completed.Message);
+        }
+
+        await using var verify = fx.Core();
+        var reminders = await verify
+            .CareReminders.Where(r => r.SubjectId == owner.Id && r.Domain == "health")
+            .ToListAsync();
+        var unscheduledAfter = Assert.Single(reminders.Where(r => r.DueOn is null));
+        Assert.False(unscheduledAfter.OptedIn);
+        Assert.Equal(CareReminder.Active, unscheduledAfter.Status);
+        var scheduledAfter = Assert.Single(reminders.Where(r => r.DueOn is not null));
+        Assert.False(scheduledAfter.OptedIn);
+        Assert.Equal(CareReminder.Completed, scheduledAfter.Status);
+    }
+
+    /// <summary>Rejects invalid Pets reminder arguments and exercises shared lifecycle validation.</summary>
+    [DbFact]
+    public async Task Pet_and_shared_reminder_rejections_preserve_state()
+    {
+        var name = $"ReminderValidationPet-{Guid.NewGuid():N}";
+        var tools = fx.Get<GuardianEye.Lens.Pets.Tools.PetsTools>();
+        await tools.AddPet(name, "Cat");
+        var tooSmall = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            tools.GetUpcomingDue(-1)
+        );
+        Assert.Contains("between 0 and 3650", tooSmall.Message);
+        Assert.Contains("Choose a smaller date window", tooSmall.Message);
+        var tooLarge = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            tools.GetUpcomingDue(3651)
+        );
+        Assert.Contains("between 0 and 3650", tooLarge.Message);
+        Assert.Contains("Choose a smaller date window", tooLarge.Message);
+
+        var malformedId = await Assert.ThrowsAsync<ArgumentException>(() =>
+            tools.SetPetCareReminderOptIn("not-a-reminder-id", true)
+        );
+        Assert.Contains("reminder id", malformedId.Message);
+        Assert.Contains("Copy the id", malformedId.Message);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            tools.CompletePetCareReminder("not-a-reminder-id")
+        );
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            tools.DismissPetCareReminder("not-a-reminder-id")
+        );
+
+        var pet = await AddSharedReminderEventAsync(name, "pet-unscheduled", null);
+        var reminders = fx.Get<CareReminderService>();
+        var unscheduled = await reminders.EnsureAsync(pet);
+        var noDueDate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reminders.SetOptInAsync("pets", unscheduled.Id, true)
+        );
+        Assert.Contains("has no scheduled due date", noDueDate.Message);
+        Assert.Contains("Set an explicit due date", noDueDate.Message);
+
+        var completedEvent = await AddSharedReminderEventAsync(
+            name,
+            "pet-completed",
+            DateOnly.FromDateTime(DateTime.Today.AddDays(5))
+        );
+        var completed = await reminders.EnsureAsync(completedEvent);
+        await reminders.SetStatusAsync("pets", completed.Id, CareReminder.Completed);
+        var cannotReenable = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reminders.SetOptInAsync("pets", completed.Id, true)
+        );
+        Assert.Contains("already completed", cannotReenable.Message);
+        Assert.Contains("Record a new due event", cannotReenable.Message);
+
+        await using var db = fx.Core();
+        var stored = await db
+            .CareReminders.Where(r => r.Id == unscheduled.Id || r.Id == completed.Id)
+            .ToListAsync();
+        var unscheduledAfter = Assert.Single(stored.Where(r => r.Id == unscheduled.Id));
+        Assert.False(unscheduledAfter.OptedIn);
+        Assert.Equal(CareReminder.Active, unscheduledAfter.Status);
+        var completedAfter = Assert.Single(stored.Where(r => r.Id == completed.Id));
+        Assert.False(completedAfter.OptedIn);
+        Assert.Equal(CareReminder.Completed, completedAfter.Status);
+    }
+
+    private Task<CareDueEvent> AddSharedReminderEventAsync(
+        string subjectName,
+        string key,
+        DateOnly? dueOn
+    )
+    {
+        // The Pets tools create the subject; this helper retrieves its identifier for shared-service validation.
+        return AddSharedReminderEventCoreAsync(subjectName, key, dueOn);
+    }
+
+    private async Task<CareDueEvent> AddSharedReminderEventCoreAsync(
+        string subjectName,
+        string key,
+        DateOnly? dueOn
+    )
+    {
+        await using var db = fx.Pets();
+        var pet = await db
+            .Pets.Include(p => p.Subject)
+            .SingleAsync(p => p.Subject!.DisplayName == subjectName);
+        return new CareDueEvent(
+            fx.HouseholdId,
+            pet.SubjectId,
+            "pets",
+            $"validation:{pet.SubjectId:N}:{key}",
+            "vaccination",
+            "Synthetic reminder validation item",
+            dueOn
+        );
+    }
+
     private async Task<Guid> AddHealthResource(
         Guid subjectId,
         string type,
