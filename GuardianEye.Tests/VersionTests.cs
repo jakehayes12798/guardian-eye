@@ -1,6 +1,8 @@
 using System.Text.Json;
 using GuardianEye.Core;
 using GuardianEye.Gateway;
+using GuardianEye.Lens.Health.Tools;
+using GuardianEye.Lens.Pets.Tools;
 
 namespace GuardianEye.Tests;
 
@@ -21,6 +23,9 @@ public class VersionTests
         var tools = new VersionTools([
             new("gateway", "v2026.12.08"),
             new("pets", "v2026.12.08-3-g1a2b3c4"),
+            new("health", "v2026.12.08"),
+            new("finance", "v2026.12.08"),
+            new("media", "v2026.12.08"),
         ]);
         using var doc = JsonDocument.Parse(tools.GetVersion());
         var components = doc
@@ -32,8 +37,63 @@ public class VersionTests
             );
         Assert.Equal("v2026.12.08", components["gateway"]);
         Assert.Equal("v2026.12.08-3-g1a2b3c4", components["pets"]);
+        Assert.Contains("health", components.Keys);
+        Assert.Contains("finance", components.Keys);
+        Assert.Contains("media", components.Keys);
         Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("runtime").GetString()));
     }
+
+    /// <summary>The version tool description must name every Lens it can report.</summary>
+    [Fact]
+    public void The_version_tool_description_includes_finance_and_optional_media()
+    {
+        var description = typeof(VersionTools)
+            .GetMethod(nameof(VersionTools.GetVersion))!
+            .GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+            .Cast<System.ComponentModel.DescriptionAttribute>()
+            .Single()
+            .Description;
+
+        Assert.Contains("finance", description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("media", description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("when enabled", description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Pet-scoped tools identify their data subject and stay distinct from person Health records.</summary>
+    [Fact]
+    public void Pet_measurement_and_condition_tool_descriptions_are_explicitly_pet_scoped()
+    {
+        var measurement = ToolDescription(typeof(PetsTools), nameof(PetsTools.GetMeasurementHistory));
+        var condition = ToolDescription(typeof(PetsTools), nameof(PetsTools.RecordCondition));
+        var upcoming = ToolDescription(typeof(PetsTools), nameof(PetsTools.GetUpcomingDue));
+
+        Assert.Contains("Pets-only", measurement);
+        Assert.Contains("person's Health Lens", measurement);
+        Assert.Contains("Pets-only", condition);
+        Assert.Contains("person's Health Lens", condition);
+        Assert.Contains("Pets-only", upcoming);
+        Assert.Contains("people", upcoming);
+    }
+
+    /// <summary>Pet-source documents and person-linked health documents remain clearly distinct.</summary>
+    [Fact]
+    public void Document_tool_descriptions_name_their_distinct_subject_scope()
+    {
+        var petDocuments = ToolDescription(typeof(PetsTools), nameof(PetsTools.ListDocuments));
+        var healthDocuments = ToolDescription(typeof(HealthTools), nameof(HealthTools.ListHealthDocuments));
+
+        Assert.Contains("Pets-only", petDocuments);
+        Assert.Contains("list_health_documents", petDocuments);
+        Assert.Contains("person-linked clinical documents", healthDocuments);
+        Assert.Contains("list_documents", healthDocuments);
+    }
+
+    private static string ToolDescription(Type toolType, string methodName) => toolType
+        .GetMethod(methodName)!
+        .GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+        .Cast<System.ComponentModel.DescriptionAttribute>()
+        .Single()
+        .Description;
 
     [Fact]
     public void The_version_tool_is_available_to_read_and_write_accounts_but_not_to_unknown_ones()
