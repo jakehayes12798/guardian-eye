@@ -49,6 +49,9 @@ $epic = @{
     'GuardianEye:Epic:Systems:0:ClientId' = 'synthetic-public-client-id'
     'GuardianEye:Epic:Systems:0:PublicClient' = 'true'
 }
+Assert-True (Test-GatewayEpicConfigured -Secrets $epic) 'configured Epic systems satisfy the shared configuration predicate'
+Assert-True (-not (Test-GatewayEpicConfigured -Secrets @{ 'GuardianEye:Epic:RedirectUri' = 'https://synthetic.example/callback' })) 'Epic configuration requires at least one FHIR system'
+Assert-True (-not (Test-GatewayEpicConfigured -Secrets @{ 'GuardianEye:Epic:Systems:0:FhirBase' = 'https://fhir.synthetic.example/r4' })) 'Epic configuration requires an HTTPS callback'
 $epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
 Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId') 'configured public Epic clients need the token project but no client ID or secret BWS reference'
 $epic['GuardianEye:Epic:Systems:0:PublicClient'] = 'false'

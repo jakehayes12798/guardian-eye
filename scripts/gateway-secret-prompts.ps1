@@ -50,6 +50,16 @@ function Get-EpicSystemLabel {
     return "system $Index"
 }
 
+function Test-GatewayEpicConfigured {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][hashtable]$Secrets)
+
+    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
+    return $systemIndexes.Count -gt 0 -and
+        $Secrets.ContainsKey('GuardianEye:Epic:RedirectUri') -and
+        $Secrets['GuardianEye:Epic:RedirectUri'] -match '^https://'
+}
+
 function Get-GatewayBwsIdentifierRequirements {
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Secrets)
@@ -84,7 +94,7 @@ function Get-GatewayBwsIdentifierRequirements {
     # A configured chat connection has a callback and at least one FHIR system.
     # Public clients may use a direct client ID and do not need a client secret.
     $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
-    $epicConfigured = $systemIndexes.Count -gt 0 -and $Secrets.ContainsKey('GuardianEye:Epic:RedirectUri') -and $Secrets['GuardianEye:Epic:RedirectUri'] -match '^https://'
+    $epicConfigured = Test-GatewayEpicConfigured -Secrets $Secrets
     if ($epicConfigured) {
         & $add $script:GatewayBwsIdentifierManifest.Epic.TokenProjectId 'Epic refresh-token project'
 
@@ -207,7 +217,7 @@ function Get-GatewayEpicSystemNameRequirements {
     param([Parameter(Mandatory)][hashtable]$Secrets)
 
     $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
-    $epicConfigured = $systemIndexes.Count -gt 0 -and $Secrets.ContainsKey('GuardianEye:Epic:RedirectUri') -and $Secrets['GuardianEye:Epic:RedirectUri'] -match '^https://'
+    $epicConfigured = Test-GatewayEpicConfigured -Secrets $Secrets
     if (-not $epicConfigured) { return @() }
 
     return @(
