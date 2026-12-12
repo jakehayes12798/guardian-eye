@@ -66,6 +66,87 @@ public class FactClaimsTests(DbFixture fixture)
         );
     }
 
+    /// <summary>Replaying an unresolved competing assertion returns its existing claim and conflict.</summary>
+    [DbFact]
+    public async Task ReplayingAnUnresolvedCompetingClaimIsIdempotent()
+    {
+        var person = fixture.NewPerson("ClaimConflictReplay");
+        await using var db = fixture.Core();
+        var original = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-conflict-replay",
+            "{\"value\":\"present\"}",
+            "portal",
+            "portal:synthetic-original"
+        );
+        var competing = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-conflict-replay",
+            "{\"value\":\"absent\"}",
+            "document",
+            "document:synthetic-competing"
+        );
+        var replay = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-conflict-replay",
+            "{\"value\":\"absent\"}",
+            "document",
+            "document:synthetic-competing"
+        );
+
+        Assert.NotNull(competing.Conflict);
+        Assert.Equal(competing.Claim.Id, replay.Claim.Id);
+        Assert.Equal(competing.Conflict.Id, replay.Conflict?.Id);
+        Assert.Equal(2, await db.FactClaims.CountAsync(c => c.SubjectId == person.Id));
+        Assert.Equal(
+            1,
+            await db.FactConflicts.CountAsync(c => c.SubjectId == person.Id && c.ResolvedAt == null)
+        );
+        Assert.True(original.Claim.IsEffective);
+    }
+
+    /// <summary>JSONB formatting differences from another source do not create a false conflict.</summary>
+    [DbFact]
+    public async Task EquivalentJsonValuesFromDifferentSourcesDoNotConflict()
+    {
+        var person = fixture.NewPerson("ClaimJsonEquality");
+        await using var db = fixture.Core();
+        await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-json-equality",
+            "{\"value\": \"present\", \"detail\": {\"code\": 7}}",
+            "portal",
+            "portal:synthetic-json-a"
+        );
+        var equivalent = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-json-equality",
+            "{\"detail\":{\"code\":7},\"value\":\"present\"}",
+            "document",
+            "document:synthetic-json-b"
+        );
+
+        Assert.Null(equivalent.Conflict);
+        Assert.True(equivalent.Claim.IsEffective);
+        Assert.Equal(2, await db.FactClaims.CountAsync(c => c.SubjectId == person.Id));
+        Assert.Empty(await db.FactConflicts.Where(c => c.SubjectId == person.Id).ToListAsync());
+    }
+
     /// <summary>Rejects malformed claim values and unsupported source types with actionable validation messages.</summary>
     [DbFact]
     public async Task RejectsMalformedClaimValueAndSourceType()

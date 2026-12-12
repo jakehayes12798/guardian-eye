@@ -83,8 +83,8 @@ public static class FactClaims
                 $"Source document '{documentId}' is not linked to this household and subject; select a document for the same person.",
                 nameof(sourceDocumentId)
             );
-        var replay = await db.FactClaims.FirstOrDefaultAsync(
-            c =>
+        var replayCandidates = await db
+            .FactClaims.Where(c =>
                 c.HouseholdId == householdId
                 && c.SubjectId == subjectId
                 && c.Lens == lens
@@ -92,14 +92,37 @@ public static class FactClaims
                 && c.Source == source
                 && c.SourceDocumentId == sourceDocumentId
                 && c.IsEffective
-                && c.Value == jsonValue
                 && !db.FactClaims.Any(stopped =>
                     stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
-                ),
-            cancellationToken
-        );
+                )
+            )
+            .ToListAsync(cancellationToken);
+        var replay = replayCandidates.FirstOrDefault(c => JsonValuesEqual(c.Value, jsonValue));
         if (replay is not null)
             return (replay, null);
+        var competingReplayCandidates = await db
+            .FactClaims.Where(c =>
+                c.HouseholdId == householdId
+                && c.SubjectId == subjectId
+                && c.Lens == lens
+                && c.FactKey == factKey
+                && c.Source == source
+                && c.SourceDocumentId == sourceDocumentId
+                && !c.IsEffective
+                && db.FactConflicts.Any(f => f.IncomingClaimId == c.Id && f.ResolvedAt == null)
+            )
+            .ToListAsync(cancellationToken);
+        var competingReplay = competingReplayCandidates.FirstOrDefault(c =>
+            JsonValuesEqual(c.Value, jsonValue)
+        );
+        if (competingReplay is not null)
+        {
+            var conflict = await db.FactConflicts.FirstAsync(
+                f => f.IncomingClaimId == competingReplay.Id && f.ResolvedAt == null,
+                cancellationToken
+            );
+            return (competingReplay, conflict);
+        }
         var current = await db.FactClaims.FirstOrDefaultAsync(
             c =>
                 c.HouseholdId == householdId
@@ -111,7 +134,8 @@ public static class FactClaims
         );
         var sameSource =
             current is not null && current.SourceKind == sourceKind && current.Source == source;
-        var disagreesWithCurrent = current is not null && current.Value != jsonValue;
+        var disagreesWithCurrent =
+            current is not null && !JsonValuesEqual(current.Value, jsonValue);
         var reactivating = current?.ClaimStatus == "stopped" && claimType == "self_reported";
         var assertionTime = assertedAt ?? DateTimeOffset.UtcNow;
         var newerImport =
@@ -182,6 +206,12 @@ public static class FactClaims
         await db.SaveChangesAsync(cancellationToken);
         return (incoming, conflict);
     }
+
+    private static bool JsonValuesEqual(string existing, string incoming) =>
+        System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(existing),
+            System.Text.Json.Nodes.JsonNode.Parse(incoming)
+        );
 
     /// <summary>Stops one sourced claim by appending a lifecycle assertion and clearing its effective state.</summary>
     /// <param name="db">The core database context holding the claim.</param>

@@ -142,6 +142,79 @@ public class SelfReportedHealthTests(DbFixture fixture)
         }
     }
 
+    /// <summary>Accepting a retained historical health claim restores its source resource as current.</summary>
+    [DbFact]
+    public async Task ResolvingToHistoricalClaimRestoresItsHealthResource()
+    {
+        var person = fixture.NewPerson("SyntheticHistoricalClaimUser");
+        var tools = fixture.Get<HealthTools>();
+        var resource =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}";
+        using (DbFixture.As(person.Login))
+        {
+            var added = await tools.AddSelfReportedHealthFact(resource);
+            var recordId = JsonDocument.Parse(added).RootElement.GetProperty("recordId").GetGuid();
+            Guid originalClaimId;
+            Guid conflictId;
+            await using (var health = fixture.Health())
+            await using (var core = fixture.Core())
+            {
+                var original = await health.Resources.SingleAsync(r => r.Id == recordId);
+                originalClaimId = original.FactClaimId!.Value;
+                var competing = await FactClaims.AssertAsync(
+                    core,
+                    fixture.HouseholdId,
+                    person.Id,
+                    "health",
+                    await core
+                        .FactClaims.Where(c => c.Id == originalClaimId)
+                        .Select(c => c.FactKey)
+                        .SingleAsync(),
+                    "{\"value\":\"synthetic provider value\"}",
+                    "portal",
+                    "portal:synthetic-historical-conflict"
+                );
+                conflictId = competing.Conflict!.Id;
+
+                original.IsCurrent = false;
+                original.SupersededAt = DateTimeOffset.UtcNow;
+                health.Resources.Add(
+                    new GuardianEye.Lens.Health.Models.HealthResource
+                    {
+                        HouseholdId = fixture.HouseholdId,
+                        SubjectId = person.Id,
+                        ResourceType = original.ResourceType,
+                        FhirId = original.FhirId,
+                        Version = original.Version + 1,
+                        Resource = original.Resource,
+                        ContentHash = Guid.NewGuid().ToString("N"),
+                        MappingVersion = "test-historical-version",
+                        SourceKind = "provider",
+                        FactClaimId = competing.Claim.Id,
+                    }
+                );
+                await health.SaveChangesAsync();
+            }
+
+            await tools.ResolveConflict(conflictId.ToString(), originalClaimId.ToString());
+            using var current = JsonDocument.Parse(await tools.GetCurrentHealthList("medications"));
+            Assert.Contains(
+                "Synthetic medicine",
+                current.RootElement.GetRawText(),
+                StringComparison.Ordinal
+            );
+        }
+
+        await using var verify = fixture.Health();
+        var versions = await verify
+            .Resources.Where(r => r.SubjectId == person.Id)
+            .OrderBy(r => r.Version)
+            .ToListAsync();
+        Assert.Equal(2, versions.Count);
+        Assert.True(versions[0].IsCurrent);
+        Assert.False(versions[1].IsCurrent);
+    }
+
     /// <summary>A newly entered sensitive replacement stays sensitive when resolving a conflict.</summary>
     [DbFact]
     public async Task SensitiveConflictCorrectionRetainsAutomaticClassification()

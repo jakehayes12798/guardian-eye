@@ -592,6 +592,28 @@ public partial class HealthTools(
         {
             await FactClaims.ResolveAsync(core, conflictKey, selectedKey, me);
             resolvedClaimId = selectedKey;
+            var selectedResource = await db.Resources.FirstOrDefaultAsync(r =>
+                r.FactClaimId == selectedKey && r.SubjectId == conflict.SubjectId
+            );
+            if (selectedResource is not null)
+            {
+                var sameResourceVersions = await db
+                    .Resources.Where(r =>
+                        r.SubjectId == selectedResource.SubjectId
+                        && r.ResourceType == selectedResource.ResourceType
+                        && r.FhirId == selectedResource.FhirId
+                        && r.IsCurrent
+                    )
+                    .ToListAsync();
+                foreach (var version in sameResourceVersions)
+                {
+                    version.IsCurrent = false;
+                    version.SupersededAt = DateTimeOffset.UtcNow;
+                }
+                selectedResource.IsCurrent = true;
+                selectedResource.SupersededAt = null;
+                await db.SaveChangesAsync();
+            }
         }
         else
         {
