@@ -35,8 +35,8 @@ public partial class _20261211193513_AddCareReminders : Migration
                     nullable: false
                 ),
                 ItemDisplay = table.Column<string>(
-                    type: "character varying(300)",
-                    maxLength: 300,
+                    type: "character varying(500)",
+                    maxLength: 500,
                     nullable: false
                 ),
                 DueOn = table.Column<DateOnly>(type: "date", nullable: true),
