@@ -352,6 +352,17 @@ public class SelfReportedHealthTests(DbFixture fixture)
                 .Parse(corrected)
                 .RootElement.GetProperty("recordId")
                 .GetGuid();
+            var readded = await tools.AddSelfReportedHealthFact(
+                "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic corrected medicine\"}}",
+                child.Name
+            );
+            Assert.Equal(
+                correctedRecordId,
+                JsonDocument.Parse(readded).RootElement.GetProperty("recordId").GetGuid()
+            );
+            Assert.True(
+                JsonDocument.Parse(readded).RootElement.GetProperty("duplicate").GetBoolean()
+            );
             using var core = fixture.Core();
             Assert.Contains(
                 core.FactClaims,

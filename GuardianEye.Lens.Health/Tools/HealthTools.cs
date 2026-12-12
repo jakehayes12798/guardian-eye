@@ -405,12 +405,7 @@ public partial class HealthTools(
             previous!.IsCurrent = false;
             previous.SupersededAt = now;
         }
-        var hash =
-            action == "add"
-                ? dedupHash
-                : Convert
-                    .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))
-                    .ToLowerInvariant();
+        var hash = dedupHash;
         string? system;
         string? code;
         string? display;

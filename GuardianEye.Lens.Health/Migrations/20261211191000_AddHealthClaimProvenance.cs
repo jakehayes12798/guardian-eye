@@ -56,6 +56,6 @@ public partial class AddHealthClaimProvenance : Migration
 
     protected override void Down(MigrationBuilder migrationBuilder) =>
         migrationBuilder.Sql(
-            "DELETE FROM core.fact_conflict WHERE \"Lens\" = 'health'; DELETE FROM core.fact_claim WHERE \"Lens\" = 'health'; DROP INDEX health.ix_health_resource_fact_claim; DROP INDEX health.ix_health_resource_subject_source_asserted; ALTER TABLE health.resource DROP COLUMN \"FactClaimId\", DROP COLUMN \"ClaimStatus\", DROP COLUMN \"AssertedAt\", DROP COLUMN \"ReporterId\", DROP COLUMN \"SourceType\", DROP COLUMN \"SourceKind\";"
+            "DELETE FROM core.fact_conflict WHERE \"Lens\" = 'health'; UPDATE health.resource SET \"FactClaimId\" = NULL; DELETE FROM core.fact_claim WHERE \"Lens\" = 'health'; DROP INDEX health.ix_health_resource_fact_claim; DROP INDEX health.ix_health_resource_subject_source_asserted; ALTER TABLE health.resource DROP COLUMN \"FactClaimId\", DROP COLUMN \"ClaimStatus\", DROP COLUMN \"AssertedAt\", DROP COLUMN \"ReporterId\", DROP COLUMN \"SourceType\", DROP COLUMN \"SourceKind\";"
         );
 }
