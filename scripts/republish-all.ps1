@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Applies migrations and republishes the gateway and local Pets and Health Lenses.
+  Applies migrations and republishes the gateway and local Lenses.
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both).
   A full run checks the gateway configuration and builds the solution before stopping anything.
