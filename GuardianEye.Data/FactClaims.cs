@@ -97,7 +97,9 @@ public static class FactClaims
                 )
             )
             .ToListAsync(cancellationToken);
-        var replay = replayCandidates.FirstOrDefault(c => JsonValuesEqual(c.Value, jsonValue));
+        var replay = replayCandidates.FirstOrDefault(c =>
+            JsonValuesEqual(lens, c.Value, jsonValue)
+        );
         if (replay is not null)
             return (replay, null);
         var competingReplayCandidates = await db
@@ -113,7 +115,7 @@ public static class FactClaims
             )
             .ToListAsync(cancellationToken);
         var competingReplay = competingReplayCandidates.FirstOrDefault(c =>
-            JsonValuesEqual(c.Value, jsonValue)
+            JsonValuesEqual(lens, c.Value, jsonValue)
         );
         if (competingReplay is not null)
         {
@@ -135,7 +137,7 @@ public static class FactClaims
         var sameSource =
             current is not null && current.SourceKind == sourceKind && current.Source == source;
         var disagreesWithCurrent =
-            current is not null && !JsonValuesEqual(current.Value, jsonValue);
+            current is not null && !JsonValuesEqual(lens, current.Value, jsonValue);
         var reactivating = current?.ClaimStatus == "stopped" && claimType == "self_reported";
         var assertionTime = assertedAt ?? DateTimeOffset.UtcNow;
         var newerImport =
@@ -207,11 +209,39 @@ public static class FactClaims
         return (incoming, conflict);
     }
 
-    private static bool JsonValuesEqual(string existing, string incoming) =>
-        System.Text.Json.Nodes.JsonNode.DeepEquals(
-            System.Text.Json.Nodes.JsonNode.Parse(existing),
-            System.Text.Json.Nodes.JsonNode.Parse(incoming)
-        );
+    private static bool JsonValuesEqual(string lens, string existing, string incoming)
+    {
+        var existingNode = System.Text.Json.Nodes.JsonNode.Parse(existing);
+        var incomingNode = System.Text.Json.Nodes.JsonNode.Parse(incoming);
+        if (lens == "health")
+        {
+            StripHealthSourceMetadata(existingNode);
+            StripHealthSourceMetadata(incomingNode);
+        }
+        return System.Text.Json.Nodes.JsonNode.DeepEquals(existingNode, incomingNode);
+    }
+
+    private static void StripHealthSourceMetadata(System.Text.Json.Nodes.JsonNode? value)
+    {
+        if (value is not System.Text.Json.Nodes.JsonObject resource)
+            return;
+        foreach (
+            var property in new[]
+            {
+                "id",
+                "meta",
+                "subject",
+                "patient",
+                "informationSource",
+                "asserter",
+                "dateAsserted",
+                "recordedDate",
+                "reportOrigin",
+                "primarySource",
+            }
+        )
+            resource.Remove(property);
+    }
 
     /// <summary>Stops one sourced claim by appending a lifecycle assertion and clearing its effective state.</summary>
     /// <param name="db">The core database context holding the claim.</param>

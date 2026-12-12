@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Models;
+using GuardianEye.Lens.Pets.Services;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
 
@@ -31,6 +33,23 @@ public partial class PetsTools
         object before,
         object? after
     ) => Audit(db, action, kind, recordId, petId, before, after);
+
+    private async Task CorrectPetFactAsync(
+        Guid petId,
+        Guid recordId,
+        object value,
+        Guid? sourceDocumentId
+    )
+    {
+        await using var core = await coreFactory.CreateDbContextAsync();
+        await PetFactClaims.CorrectAsync(core, petId, recordId, value, sourceDocumentId);
+    }
+
+    private async Task StopPetFactAsync(Guid petId, Guid recordId)
+    {
+        await using var core = await coreFactory.CreateDbContextAsync();
+        await PetFactClaims.StopAsync(core, petId, recordId);
+    }
 
     private static async Task<T> Find<T>(DbSet<T> set, Guid id, string kind)
         where T : class =>
@@ -74,6 +93,7 @@ public partial class PetsTools
             v
         );
         await db.SaveChangesAsync();
+        await CorrectPetFactAsync(v.PetId, v.Id, v, v.SourceDocumentId);
         return Ser(new { updated = v.Id });
     }
 
@@ -109,6 +129,7 @@ public partial class PetsTools
         v.SourceDocumentId = Gd(v.SourceDocumentId, sourceDocumentId);
         Log(db, "update", "vaccination", v.Id, v.PetId, before, v);
         await db.SaveChangesAsync();
+        await CorrectPetFactAsync(v.PetId, v.Id, v, v.SourceDocumentId);
         return Ser(new { updated = v.Id });
     }
 
@@ -158,6 +179,7 @@ public partial class PetsTools
         m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
         Log(db, "update", "medication", m.Id, m.PetId, before, m);
         await db.SaveChangesAsync();
+        await CorrectPetFactAsync(m.PetId, m.Id, m, m.SourceDocumentId);
         return Ser(new { updated = m.Id });
     }
 
@@ -192,6 +214,7 @@ public partial class PetsTools
         c.SourceDocumentId = Gd(c.SourceDocumentId, sourceDocumentId);
         Log(db, "update", "condition", c.Id, c.PetId, before, c);
         await db.SaveChangesAsync();
+        await CorrectPetFactAsync(c.PetId, c.Id, c, c.SourceDocumentId);
         return Ser(new { updated = c.Id });
     }
 
@@ -230,6 +253,7 @@ public partial class PetsTools
         m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
         Log(db, "update", "measurement", m.Id, m.PetId, before, m);
         await db.SaveChangesAsync();
+        await CorrectPetFactAsync(m.PetId, m.Id, m, m.SourceDocumentId);
         return Ser(new { updated = m.Id });
     }
 
@@ -297,6 +321,7 @@ public partial class PetsTools
         }
         Log(db, "delete", kind.Trim().ToLower(), rid, petId, entity, null);
         await db.SaveChangesAsync();
+        await StopPetFactAsync(petId, rid);
         return Ser(new { deleted = rid, kind = kind.Trim().ToLower() });
     }
 

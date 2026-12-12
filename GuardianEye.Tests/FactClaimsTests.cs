@@ -147,6 +147,44 @@ public class FactClaimsTests(DbFixture fixture)
         Assert.Empty(await db.FactConflicts.Where(c => c.SubjectId == person.Id).ToListAsync());
     }
 
+    /// <summary>Health claims with matching clinical content ignore provider and reporter metadata.</summary>
+    [DbFact]
+    public async Task EquivalentHealthClaimsIgnoreSourceSpecificFhirMetadata()
+    {
+        var person = fixture.NewPerson("HealthClaimMetadata");
+        await using var db = fixture.Core();
+        var selfReported = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|loinc|synthetic-code|2026-01-10",
+            """
+            {"resourceType":"Condition","id":"self-report-id","subject":{"reference":"Patient/self"},"asserter":{"reference":"Patient/reporter-a"},"recordedDate":"2026-01-10T00:00:00Z","code":{"text":"Synthetic condition"},"clinicalStatus":{"text":"active"}}
+            """,
+            "user",
+            "user:synthetic-health-report",
+            claimType: "self_reported"
+        );
+        var imported = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|loinc|synthetic-code|2026-01-10",
+            """
+            {"resourceType":"Condition","id":"portal-resource-id","subject":{"reference":"Patient/portal"},"asserter":{"reference":"Organization/provider"},"recordedDate":"2026-01-11T00:00:00Z","code":{"text":"Synthetic condition"},"clinicalStatus":{"text":"active"}}
+            """,
+            "portal",
+            "portal:synthetic-health-import"
+        );
+
+        Assert.Null(imported.Conflict);
+        Assert.True(selfReported.Claim.IsEffective);
+        Assert.False(imported.Claim.IsEffective);
+        Assert.Empty(await db.FactConflicts.Where(c => c.SubjectId == person.Id).ToListAsync());
+    }
+
     /// <summary>Rejects malformed claim values and unsupported source types with actionable validation messages.</summary>
     [DbFact]
     public async Task RejectsMalformedClaimValueAndSourceType()

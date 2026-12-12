@@ -805,29 +805,14 @@ public partial class PetsTools(
     {
         await using var core = await coreFactory.CreateDbContextAsync();
         var subject = await core.DataSubjects.FirstAsync(s => s.Id == petId);
-        var kindValue = sourceKind ?? (sourceDocumentId is null ? "user" : "document");
-        var factKey = value switch
-        {
-            Visit visit => $"visit:{visit.Date:yyyy-MM-dd}",
-            Vaccination vaccination =>
-                $"vaccination:{vaccination.Vaccine.Trim().ToLowerInvariant()}:{vaccination.AdministeredOn:yyyy-MM-dd}",
-            Medication medication =>
-                $"medication:{medication.Name.Trim().ToLowerInvariant()}:{medication.StartedOn:yyyy-MM-dd}",
-            Condition condition => $"condition:{condition.Name.Trim().ToLowerInvariant()}",
-            Measurement measurement =>
-                $"measurement:{measurement.Kind.Trim().ToLowerInvariant()}:{measurement.ObservedOn:yyyy-MM-dd}",
-            _ => $"{kind}:{recordId:N}",
-        };
-        await FactClaims.AssertAsync(
+        await PetFactClaims.AssertAsync(
             core,
             subject.HouseholdId,
             petId,
-            "pets",
-            factKey,
-            JsonSerializer.Serialize(value),
-            kindValue,
-            $"{kindValue}:{sourceDocumentId?.ToString("N") ?? "household"}:{recordId:N}",
-            sourceDocumentId: sourceDocumentId
+            recordId,
+            value,
+            sourceDocumentId,
+            sourceKind
         );
     }
 

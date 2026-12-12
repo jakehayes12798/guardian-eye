@@ -104,4 +104,54 @@ public class PetsSpeciesTests(DbFixture fx)
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
+
+    /// <summary>Medication corrections append an effective claim and deletion retires that assertion.</summary>
+    [DbFact]
+    public async Task Pet_medication_claim_follows_correction_and_deletion()
+    {
+        var name = "ClaimPet-" + Tag();
+        var tools = fx.Get<PetsTools>();
+        using (DbFixture.As("https://test.example/|test|pet-claim-" + Tag()))
+        {
+            await tools.AddPet(name, "Dog");
+            var recordId = JsonDocument
+                .Parse(await tools.RecordMedication(name, "Synthetic course", dose: "5 mg"))
+                .RootElement.GetProperty("Id")
+                .GetGuid();
+
+            Guid originalClaimId;
+            await using (var core = fx.Core())
+                originalClaimId = await core
+                    .FactClaims.Where(c => c.Lens == "pets" && c.Source.EndsWith($":{recordId:N}"))
+                    .Select(c => c.Id)
+                    .SingleAsync();
+
+            await tools.UpdateMedication(recordId.ToString(), dose: "10 mg");
+            await using (var core = fx.Core())
+            {
+                var claims = await core
+                    .FactClaims.Where(c => c.Lens == "pets" && c.Source.EndsWith($":{recordId:N}"))
+                    .OrderBy(c => c.AssertedAt)
+                    .ToListAsync();
+                Assert.Equal(2, claims.Count);
+                Assert.False(claims.Single(c => c.Id == originalClaimId).IsEffective);
+                Assert.True(claims.Single(c => c.ClaimType == "correction").IsEffective);
+                Assert.Contains("10 mg", claims.Single(c => c.IsEffective).Value);
+            }
+
+            await tools.DeleteRecord("medication", recordId.ToString());
+            await using var verify = fx.Core();
+            Assert.False(
+                await verify.FactClaims.AnyAsync(c =>
+                    c.Lens == "pets" && c.Source.EndsWith($":{recordId:N}") && c.IsEffective
+                )
+            );
+            Assert.Contains(
+                await verify
+                    .FactClaims.Where(c => c.Lens == "pets" && c.Source.EndsWith($":{recordId:N}"))
+                    .ToListAsync(),
+                c => c.ClaimStatus == "stopped"
+            );
+        }
+    }
 }

@@ -196,16 +196,14 @@ public static class PetPortalImporter
                 SourceDocumentId = document.Id,
             };
             db.Visits.Add(visit);
-            await FactClaims.AssertAsync(
+            await PetFactClaims.AssertAsync(
                 core,
                 household.Id,
                 pet.SubjectId,
-                "pets",
-                $"visit:{visit.Date:yyyy-MM-dd}",
-                JsonSerializer.Serialize(visit),
-                "portal",
-                $"portal:{document.Id:N}:{visit.Id:N}",
-                sourceDocumentId: document.Id
+                visit.Id,
+                visit,
+                document.Id,
+                "portal"
             );
             Audit(db, "create", "visit", visit.Id, visit.PetId, new { }, visit);
             existingVisits.Add(visit);
@@ -232,16 +230,14 @@ public static class PetPortalImporter
                 SourceDocumentId = document.Id,
             };
             db.Measurements.Add(measurement);
-            await FactClaims.AssertAsync(
+            await PetFactClaims.AssertAsync(
                 core,
                 household.Id,
                 pet.SubjectId,
-                "pets",
-                $"measurement:weight:{measurement.ObservedOn:yyyy-MM-dd}",
-                JsonSerializer.Serialize(measurement),
-                "portal",
-                $"portal:{document.Id:N}:{measurement.Id:N}",
-                sourceDocumentId: document.Id
+                measurement.Id,
+                measurement,
+                document.Id,
+                "portal"
             );
             Audit(
                 db,
@@ -277,16 +273,14 @@ public static class PetPortalImporter
                 SourceDocumentId = document.Id,
             };
             db.Vaccinations.Add(vaccination);
-            await FactClaims.AssertAsync(
+            await PetFactClaims.AssertAsync(
                 core,
                 household.Id,
                 pet.SubjectId,
-                "pets",
-                $"vaccination:{vaccination.Vaccine.Trim().ToLowerInvariant()}:{vaccination.AdministeredOn:yyyy-MM-dd}",
-                JsonSerializer.Serialize(vaccination),
-                "portal",
-                $"portal:{document.Id:N}:{vaccination.Id:N}",
-                sourceDocumentId: document.Id
+                vaccination.Id,
+                vaccination,
+                document.Id,
+                "portal"
             );
             Audit(
                 db,
