@@ -98,7 +98,7 @@ public static class FactClaims
             )
             .ToListAsync(cancellationToken);
         var replay = replayCandidates.FirstOrDefault(c =>
-            JsonValuesEqual(lens, c.Value, jsonValue)
+            ValuesEquivalent(lens, c.Value, jsonValue)
         );
         if (replay is not null)
             return (replay, null);
@@ -115,7 +115,7 @@ public static class FactClaims
             )
             .ToListAsync(cancellationToken);
         var competingReplay = competingReplayCandidates.FirstOrDefault(c =>
-            JsonValuesEqual(lens, c.Value, jsonValue)
+            ValuesEquivalent(lens, c.Value, jsonValue)
         );
         if (competingReplay is not null)
         {
@@ -137,7 +137,7 @@ public static class FactClaims
         var sameSource =
             current is not null && current.SourceKind == sourceKind && current.Source == source;
         var disagreesWithCurrent =
-            current is not null && !JsonValuesEqual(lens, current.Value, jsonValue);
+            current is not null && !ValuesEquivalent(lens, current.Value, jsonValue);
         var reactivating = current?.ClaimStatus == "stopped" && claimType == "self_reported";
         var assertionTime = assertedAt ?? DateTimeOffset.UtcNow;
         var newerImport =
@@ -209,10 +209,15 @@ public static class FactClaims
         return (incoming, conflict);
     }
 
-    private static bool JsonValuesEqual(string lens, string existing, string incoming)
+    /// <summary>Compares sourced JSON values after excluding metadata that does not define the asserted fact.</summary>
+    /// <param name="lens">The Lens that owns the fact.</param>
+    /// <param name="existingJson">The retained JSON value.</param>
+    /// <param name="incomingJson">The incoming JSON value.</param>
+    /// <returns>True when the values are semantically equivalent for the Lens.</returns>
+    public static bool ValuesEquivalent(string lens, string existingJson, string incomingJson)
     {
-        var existingNode = System.Text.Json.Nodes.JsonNode.Parse(existing);
-        var incomingNode = System.Text.Json.Nodes.JsonNode.Parse(incoming);
+        var existingNode = System.Text.Json.Nodes.JsonNode.Parse(existingJson);
+        var incomingNode = System.Text.Json.Nodes.JsonNode.Parse(incomingJson);
         if (lens == "health")
         {
             StripHealthSourceMetadata(existingNode);

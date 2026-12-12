@@ -31,12 +31,14 @@ public class SelfReportedHealthTests(DbFixture fixture)
         var tools = fixture.Get<HealthTools>();
         var resource =
             "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}";
+        var reorderedResource =
+            "{\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"},\"status\":\"active\",\"resourceType\":\"MedicationStatement\"}";
         string first;
         using (DbFixture.As(guardian.Login))
             first = await tools.AddSelfReportedHealthFact(resource, child.Name);
         using (DbFixture.As(guardian.Login))
         {
-            var duplicate = await tools.AddSelfReportedHealthFact(resource, child.Name);
+            var duplicate = await tools.AddSelfReportedHealthFact(reorderedResource, child.Name);
             Assert.True(
                 JsonDocument.Parse(duplicate).RootElement.GetProperty("duplicate").GetBoolean()
             );
@@ -45,6 +47,9 @@ public class SelfReportedHealthTests(DbFixture fixture)
         using (var db = fixture.Health())
         {
             var stored = db.Resources.Single(r => r.Id == recordId);
+            Assert.Single(
+                db.Resources.Where(r => r.SubjectId == child.Id && r.SourceKind == "self_reported")
+            );
             Assert.Equal(child.Id, stored.SubjectId);
             Assert.Equal(guardian.Id, stored.ReporterId);
             Assert.Equal("self_reported", stored.SourceKind);
@@ -101,6 +106,44 @@ public class SelfReportedHealthTests(DbFixture fixture)
         }
         using var db = fixture.Health();
         Assert.Empty(db.Resources.Where(r => r.SubjectId == person.Id && r.SourceType == "user"));
+    }
+
+    /// <summary>An unchanged correction succeeds without inserting a second resource or reusing its unique claim link.</summary>
+    [DbFact]
+    public async Task UnchangedSelfReportCorrectionIsAnIdempotentNoOp()
+    {
+        var person = fixture.NewPerson("SyntheticUnchangedCorrection");
+        var tools = fixture.Get<HealthTools>();
+        var original =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}";
+        var reordered =
+            "{\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"},\"resourceType\":\"MedicationStatement\",\"status\":\"active\"}";
+        Guid recordId;
+        using (DbFixture.As(person.Login))
+        {
+            recordId = JsonDocument
+                .Parse(await tools.AddSelfReportedHealthFact(original))
+                .RootElement.GetProperty("recordId")
+                .GetGuid();
+            var correction = await tools.CorrectSelfReportedHealthFact(
+                recordId.ToString(),
+                reordered
+            );
+            Assert.Equal(
+                recordId,
+                JsonDocument.Parse(correction).RootElement.GetProperty("recordId").GetGuid()
+            );
+            Assert.True(
+                JsonDocument.Parse(correction).RootElement.GetProperty("duplicate").GetBoolean()
+            );
+        }
+
+        await using var health = fixture.Health();
+        var resource = await health.Resources.SingleAsync(r => r.SubjectId == person.Id);
+        Assert.Equal(recordId, resource.Id);
+        Assert.True(resource.IsCurrent);
+        await using var core = fixture.Core();
+        Assert.Single(await core.FactClaims.Where(c => c.SubjectId == person.Id).ToListAsync());
     }
 
     /// <summary>A selected source claim removes the rejected self-report from the current list.</summary>

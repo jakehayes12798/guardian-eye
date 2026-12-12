@@ -113,6 +113,21 @@ public partial class HealthTools(
         }
     }
 
+    private static JsonNode? CanonicalizeJson(JsonNode? node) =>
+        node switch
+        {
+            JsonObject jsonObject => new JsonObject(
+                jsonObject
+                    .OrderBy(property => property.Key, StringComparer.Ordinal)
+                    .Select(property => new KeyValuePair<string, JsonNode?>(
+                        property.Key,
+                        CanonicalizeJson(property.Value)
+                    ))
+            ),
+            JsonArray jsonArray => new JsonArray(jsonArray.Select(CanonicalizeJson).ToArray()),
+            _ => node?.DeepClone(),
+        };
+
     /// <summary>Adds a self-reported FHIR R4 health fact for the caller or their child.</summary>
     [McpServerTool(Name = "add_self_reported_health_fact")]
     [Description(
@@ -296,7 +311,9 @@ public partial class HealthTools(
         )
             dedupNode.Remove(propertyToRemove);
         var dedupHash = Convert
-            .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dedupNode.ToJsonString())))
+            .ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(CanonicalizeJson(dedupNode)!.ToJsonString()))
+            )
             .ToLowerInvariant();
         await using var db = await dbFactory.CreateDbContextAsync();
         HealthResource? previous = null;
@@ -364,6 +381,24 @@ public partial class HealthTools(
         if (!validation.Success)
             throw new ArgumentException(
                 $"FHIR R4 validation rejected the {type} resource with {validation.Errors} errors; correct its required fields and retry."
+            );
+        if (
+            action == "correct"
+            && previous is not null
+            && FactClaims.ValuesEquivalent("health", previous.Resource, raw)
+        )
+            return Ser(
+                new
+                {
+                    recordId = previous.Id,
+                    type,
+                    sourceKind = previous.SourceKind,
+                    reporter = previous.ReporterId,
+                    person = subject.DisplayName,
+                    assertedAt = previous.AssertedAt,
+                    status = previous.ClaimStatus,
+                    duplicate = true,
+                }
             );
         if (correctRecordId is not null)
         {

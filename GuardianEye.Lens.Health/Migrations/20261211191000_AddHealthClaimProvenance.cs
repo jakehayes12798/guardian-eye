@@ -46,7 +46,8 @@ public partial class AddHealthClaimProvenance : Migration
               ON competing.subject_id = current.subject_id AND competing.fact_key = current.fact_key
              AND competing.claim_id <> current.claim_id AND competing.source <> current.source
              AND competing.fact_value <> current.fact_value
-            WHERE current.is_effective AND NOT competing.is_effective;
+            WHERE current.is_current AND current.is_effective
+              AND competing.is_current AND NOT competing.is_effective;
             UPDATE health.resource r SET "FactClaimId" = c.claim_id FROM ge_health_claims c WHERE c.resource_id = r."Id";
             CREATE UNIQUE INDEX ix_health_resource_fact_claim ON health.resource ("FactClaimId") WHERE "FactClaimId" IS NOT NULL;
             CREATE INDEX ix_health_resource_subject_source_asserted ON health.resource ("SubjectId", "SourceKind", "AssertedAt");
