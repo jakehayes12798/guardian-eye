@@ -541,6 +541,54 @@ public sealed class CareReminderTests(DbFixture fx)
         Assert.Contains(logs, entry => entry.Tool == "dismiss_health_reminder");
     }
 
+    /// <summary>Supports the full provider and FHIR identity in unscheduled Health reminder keys.</summary>
+    [DbFact]
+    public async Task Long_provider_resource_identity_does_not_break_health_reminder_listing()
+    {
+        var owner = fx.NewPerson("LongReminderIdentity");
+        var fhirId = new string('f', 200);
+        var provider = new Provider
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = "Synthetic long identity provider",
+        };
+        await using (var health = fx.Health())
+        {
+            health.Providers.Add(provider);
+            health.Resources.Add(
+                new HealthResource
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    ProviderId = provider.Id,
+                    ResourceType = "MedicationStatement",
+                    FhirId = fhirId,
+                    Resource = JsonSerializer.Serialize(
+                        new { resourceType = "MedicationStatement", id = fhirId }
+                    ),
+                    Display = "Synthetic long identity medication",
+                    ContentHash = Guid.NewGuid().ToString("N"),
+                    MappingVersion = "test-v1",
+                }
+            );
+            await health.SaveChangesAsync();
+        }
+
+        var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
+        using (DbFixture.As(owner.Login))
+        {
+            using var listed = JsonDocument.Parse(await tools.GetHealthReminders("me"));
+            Assert.Empty(listed.RootElement.EnumerateArray());
+        }
+
+        await using var core = fx.Core();
+        var reminder = await core.CareReminders.SingleAsync(r =>
+            r.SubjectId == owner.Id && r.Domain == "health"
+        );
+        Assert.True(reminder.EventKey.Length > 300);
+        Assert.True(reminder.EventKey.Length <= 500);
+    }
+
     private Task<CareDueEvent> AddSharedReminderEventAsync(
         string subjectName,
         string key,

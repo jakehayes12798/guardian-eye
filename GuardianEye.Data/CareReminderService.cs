@@ -32,14 +32,14 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
             string.IsNullOrWhiteSpace(dueEvent.Domain)
             || dueEvent.Domain.Length > 30
             || string.IsNullOrWhiteSpace(dueEvent.EventKey)
-            || dueEvent.EventKey.Length > 300
+            || dueEvent.EventKey.Length > 500
             || string.IsNullOrWhiteSpace(dueEvent.ItemKind)
             || dueEvent.ItemKind.Length > 40
             || string.IsNullOrWhiteSpace(dueEvent.ItemDisplay)
             || dueEvent.ItemDisplay.Length > 500
         )
             throw new ArgumentException(
-                "The reminder source needs a domain, event identity, item kind, and item display within the configured length limits. Correct the source mapping and retry.",
+                "The reminder source needs a domain, event identity of at most 500 characters, item kind, and item display within the configured length limits. Correct the source mapping and retry.",
                 nameof(dueEvent)
             );
 

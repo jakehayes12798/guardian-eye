@@ -169,7 +169,7 @@ namespace GuardianEye.Data.Migrations
                     b.Property<string>("Domain").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
                     b.Property<bool>("DueDateIsManual").ValueGeneratedOnAdd().HasColumnType("boolean").HasDefaultValue(false);
                     b.Property<DateOnly?>("DueOn").HasColumnType("date");
-                    b.Property<string>("EventKey").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+                    b.Property<string>("EventKey").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
                     b.Property<Guid>("HouseholdId").HasColumnType("uuid");
                     b.Property<string>("ItemDisplay").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
                     b.Property<string>("ItemKind").IsRequired().HasMaxLength(40).HasColumnType("character varying(40)");
