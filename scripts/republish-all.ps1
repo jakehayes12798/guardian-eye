@@ -68,6 +68,7 @@ if (-not $SkipGateway) {
 
     Write-Step 'Checking Gateway BWS secret and project IDs'
     Set-GatewayBwsIdentifiers -Secrets $gatewaySecrets -Project $gatewayProject -RepromptAll:$RepromptAllSecrets
+    Set-GatewayEpicSystemNames -Secrets $gatewaySecrets -Project $gatewayProject -RepromptAll:$RepromptAllSecrets
     $databaseSecretId = $gatewaySecrets['GuardianEye:Database:ConnectionStringSecretId']
 
     # Preserve the existing migration fallback in case a future requirement does not add a Gateway setting.
