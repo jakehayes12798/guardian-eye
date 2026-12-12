@@ -1,4 +1,7 @@
 using GuardianEye.Data;
+using GuardianEye.Lens.Finance.Models;
+using GuardianEye.Lens.Health.Models;
+using GuardianEye.Lens.Pets.Models;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -51,6 +54,70 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
     public async Task RuntimeRoleScopesRowsAndResetsHouseholdOnPooledConnections()
     {
         var person = fx.NewPerson("Rls");
+        var healthResourceId = Guid.NewGuid();
+        await using (var health = fx.Health())
+        {
+            health.Resources.Add(
+                new HealthResource
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = person.Id,
+                    ResourceType = "Condition",
+                    FhirId = "synthetic-condition",
+                    Resource = "{\"resourceType\":\"Condition\",\"id\":\"synthetic-condition\"}",
+                    ContentHash = Guid.NewGuid().ToString("N"),
+                    MappingVersion = "test",
+                }
+            );
+            await health.SaveChangesAsync();
+            healthResourceId = await health
+                .Resources.Where(r => r.SubjectId == person.Id)
+                .Select(r => r.Id)
+                .SingleAsync();
+        }
+        var item = new PlaidItem
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            ItemId = "synthetic-rls-item-" + Guid.NewGuid().ToString("N"),
+            AccessTokenSecretId = "synthetic-secret",
+            InstitutionName = "Synthetic bank",
+        };
+        await using (var finance = fx.Finance())
+        {
+            finance.PlaidItems.Add(item);
+            finance.Accounts.Add(
+                new FinanceAccount
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = person.Id,
+                    PlaidItemId = item.Id,
+                    PlaidAccountId = "synthetic-rls-account-" + Guid.NewGuid().ToString("N"),
+                    Name = "Synthetic checking",
+                    Type = "depository",
+                }
+            );
+            await finance.SaveChangesAsync();
+        }
+        await using (var pets = fx.Pets())
+        {
+            pets.Pets.Add(new Pet { SubjectId = person.Id, Species = "dog" });
+            await pets.SaveChangesAsync();
+        }
+        var aliasId = Guid.NewGuid();
+        await using (var pets = fx.Pets())
+        {
+            pets.Set<PetAlias>()
+                .Add(
+                    new PetAlias
+                    {
+                        Id = aliasId,
+                        PetId = person.Id,
+                        Alias = "Synthetic RLS alias " + Guid.NewGuid().ToString("N"),
+                    }
+                );
+            await pets.SaveChangesAsync();
+        }
         var connectionString = new NpgsqlConnectionStringBuilder(fx.ConnectionString)
         {
             MaxPoolSize = 1,
@@ -181,6 +248,24 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         }
         Assert.False(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
         Assert.False(await db.Households.AnyAsync());
+        Assert.False(
+            await ScalarAsync<bool>(
+                connection,
+                $"SELECT EXISTS (SELECT 1 FROM health.resource WHERE \"Id\" = '{healthResourceId}')"
+            )
+        );
+        Assert.False(
+            await ScalarAsync<bool>(
+                connection,
+                $"SELECT EXISTS (SELECT 1 FROM finance.plaid_item WHERE \"Id\" = '{item.Id}')"
+            )
+        );
+        Assert.False(
+            await ScalarAsync<bool>(
+                connection,
+                $"SELECT EXISTS (SELECT 1 FROM pets.pet_alias WHERE \"Id\" = '{aliasId}')"
+            )
+        );
         await using (var auditReadCommand = connection.CreateCommand())
         {
             auditReadCommand.CommandText =
@@ -211,6 +296,100 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             StringComparison.OrdinalIgnoreCase
         );
         db.ChangeTracker.Clear();
+
+        foreach (var invalidScope in new[] { "", "not-a-household-id" })
+        {
+            await using (var settingCommand = connection.CreateCommand())
+            {
+                settingCommand.CommandText =
+                    "SELECT set_config('guardianeye.household_id', @invalid_scope, false)";
+                settingCommand.Parameters.Add(
+                    new NpgsqlParameter<string>("invalid_scope", invalidScope)
+                );
+                await settingCommand.ExecuteScalarAsync();
+            }
+            Assert.False(await db.DataSubjects.AnyAsync(subject => subject.Id == person.Id));
+            Assert.False(
+                await ScalarAsync<bool>(
+                    connection,
+                    $"SELECT EXISTS (SELECT 1 FROM health.resource WHERE \"Id\" = '{healthResourceId}')"
+                )
+            );
+            Assert.False(
+                await ScalarAsync<bool>(
+                    connection,
+                    $"SELECT EXISTS (SELECT 1 FROM finance.plaid_item WHERE \"Id\" = '{item.Id}')"
+                )
+            );
+            Assert.False(
+                await ScalarAsync<bool>(
+                    connection,
+                    $"SELECT EXISTS (SELECT 1 FROM pets.pet_alias WHERE \"Id\" = '{aliasId}')"
+                )
+            );
+            var deniedInvalidScopeWrite = await Assert.ThrowsAsync<Npgsql.PostgresException>(
+                async () =>
+                {
+                    await using var command = connection.CreateCommand();
+                    command.CommandText =
+                        $"INSERT INTO health.provider (\"Id\", \"HouseholdId\", \"Name\", \"CreatedAt\") VALUES ('{Guid.NewGuid()}', '{fx.HouseholdId}', 'Synthetic invalid-scope provider', now())";
+                    await command.ExecuteNonQueryAsync();
+                }
+            );
+            Assert.Contains(
+                "row-level security policy",
+                deniedInvalidScopeWrite.Message,
+                StringComparison.OrdinalIgnoreCase
+            );
+        }
+
+        await using (var settingCommand = connection.CreateCommand())
+        {
+            settingCommand.CommandText =
+                "SELECT set_config('guardianeye.household_id', @other_household, false)";
+            settingCommand.Parameters.Add(
+                new NpgsqlParameter<string>("other_household", Guid.NewGuid().ToString())
+            );
+            await settingCommand.ExecuteScalarAsync();
+        }
+        var deniedProviderInsert = await Assert.ThrowsAsync<Npgsql.PostgresException>(async () =>
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                $"INSERT INTO health.provider (\"Id\", \"HouseholdId\", \"Name\", \"CreatedAt\") VALUES ('{Guid.NewGuid()}', '{fx.HouseholdId}', 'Synthetic denied provider', now())";
+            await command.ExecuteNonQueryAsync();
+        });
+        Assert.Contains(
+            "row-level security policy",
+            deniedProviderInsert.Message,
+            StringComparison.OrdinalIgnoreCase
+        );
+
+        var deniedItemInsert = await Assert.ThrowsAsync<Npgsql.PostgresException>(async () =>
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                $"INSERT INTO finance.plaid_item (\"Id\", \"HouseholdId\", \"SubjectId\", \"ItemId\", \"AccessTokenSecretId\", \"InstitutionName\", \"ConnectedAt\") VALUES ('{Guid.NewGuid()}', '{fx.HouseholdId}', '{person.Id}', 'synthetic-denied-item', 'synthetic-secret', 'Synthetic bank', now())";
+            await command.ExecuteNonQueryAsync();
+        });
+        Assert.Contains(
+            "row-level security policy",
+            deniedItemInsert.Message,
+            StringComparison.OrdinalIgnoreCase
+        );
+
+        var deniedAliasInsert = await Assert.ThrowsAsync<Npgsql.PostgresException>(async () =>
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                $"INSERT INTO pets.pet_alias (\"Id\", \"PetId\", \"Alias\") VALUES ('{Guid.NewGuid()}', '{person.Id}', 'Synthetic denied alias')";
+            await command.ExecuteNonQueryAsync();
+        });
+        Assert.Contains(
+            "row-level security policy",
+            deniedAliasInsert.Message,
+            StringComparison.OrdinalIgnoreCase
+        );
 
         await db.Database.CloseConnectionAsync();
         await db.Database.OpenConnectionAsync();
