@@ -128,6 +128,9 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
         {
             e.ToTable("change_log", Schema);
             e.HasKey(x => x.Id);
+            e.Property(x => x.HouseholdId)
+                .ValueGeneratedOnAdd()
+                .HasDefaultValueSql("core.current_household_id()");
             e.Property(x => x.Action).IsRequired().HasMaxLength(20);
             e.Property(x => x.Kind).IsRequired().HasMaxLength(50);
             e.Property(x => x.Before).HasColumnType("jsonb");

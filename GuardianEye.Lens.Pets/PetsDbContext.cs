@@ -63,6 +63,9 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
         {
             e.ToTable("change_log", Schema);
             e.HasKey(x => x.Id);
+            e.Property(x => x.HouseholdId)
+                .ValueGeneratedOnAdd()
+                .HasDefaultValueSql("core.current_household_id()");
             e.Property(x => x.Action).IsRequired().HasMaxLength(20);
             e.Property(x => x.Kind).IsRequired().HasMaxLength(30);
             e.Property(x => x.Before).IsRequired().HasColumnType("jsonb");

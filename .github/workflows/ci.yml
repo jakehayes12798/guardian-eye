@@ -48,13 +48,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: guardianeye
+          POSTGRES_USER: guardianeye_admin
           POSTGRES_PASSWORD: guardianeye
           POSTGRES_DB: guardianeye_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U guardianeye -d guardianeye_test"
+          --health-cmd "pg_isready -U guardianeye_admin -d guardianeye_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -83,6 +83,15 @@ jobs:
 
       - name: Build
         run: dotnet build GuardianEye.slnx --configuration Release --no-restore
+
+      - name: Create least-privilege test role
+        run: |
+          container_id="$(docker ps --filter 'ancestor=postgres:17' --format '{{.ID}}' | head -n 1)"
+          test -n "$container_id"
+          docker exec "$container_id" psql -U guardianeye_admin -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE guardianeye LOGIN PASSWORD 'guardianeye' NOSUPERUSER NOBYPASSRLS"
+          docker exec "$container_id" psql -U guardianeye_admin -d postgres -v ON_ERROR_STOP=1 \
+            -c "ALTER DATABASE guardianeye_test OWNER TO guardianeye"
 
       - name: Test
         run: dotnet test GuardianEye.slnx --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults

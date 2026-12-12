@@ -116,6 +116,10 @@ public class AccessLogEntry
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>The owning household, supplied by the scoped database session.</summary>
+    public Guid HouseholdId { get; set; }
+
     public Guid? CallerPersonId { get; set; }
     public string Actor { get; set; } = "";
     public Guid? SubjectId { get; set; }

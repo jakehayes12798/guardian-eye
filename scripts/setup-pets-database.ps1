@@ -65,6 +65,9 @@ if ($env:GuardianEye__Database__ConnectionStringSecretId) {
   $cs = "Host=$PgHost;Port=$PgPort;Database=guardianeye;Username=guardianeye;Password=$appPw"
 }
 
+# RLS policies must apply to the application role, including when it owns the tables.
+Invoke-Psql "postgres" "ALTER ROLE guardianeye NOSUPERUSER NOBYPASSRLS" | Out-Null
+
 $dbExists = Invoke-Psql "postgres" "SELECT 1 FROM pg_database WHERE datname='guardianeye'"
 if (-not $dbExists) { Invoke-Psql "postgres" "CREATE DATABASE guardianeye OWNER guardianeye" | Out-Null }
 
