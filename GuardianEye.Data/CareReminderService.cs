@@ -5,6 +5,19 @@ namespace GuardianEye.Data;
 /// <summary>Stores and manages the shared reminder lifecycle used by the Pets and Health Lenses.</summary>
 public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFactory)
 {
+    /// <summary>Validates a reminder look-ahead window shared by each Lens adapter.</summary>
+    /// <param name="days">The requested number of days to look ahead.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The value is outside 0 through 3650 days.</exception>
+    public static void ValidateLookAheadDays(int days)
+    {
+        if (days is < 0 or > 3650)
+            throw new ArgumentOutOfRangeException(
+                nameof(days),
+                days,
+                "Look-ahead days must be between 0 and 3650. Choose a smaller date window and retry."
+            );
+    }
+
     /// <summary>Creates one reminder for a source event or updates its current source details without duplicating it.</summary>
     /// <param name="dueEvent">The source event to synchronize.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

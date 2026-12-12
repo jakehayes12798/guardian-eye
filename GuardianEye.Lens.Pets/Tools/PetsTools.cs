@@ -183,12 +183,7 @@ public partial class PetsTools(
         [Description("Look-ahead window in days")] int days = 60
     )
     {
-        if (days is < 0 or > 3650)
-            throw new ArgumentOutOfRangeException(
-                nameof(days),
-                days,
-                "Look-ahead days must be between 0 and 3650. Choose a smaller date window and retry."
-            );
+        CareReminderService.ValidateLookAheadDays(days);
         await using var db = await dbFactory.CreateDbContextAsync();
         var today = DateOnly.FromDateTime(DateTime.Today);
         var horizon = today.AddDays(days);

@@ -26,12 +26,7 @@ public partial class HealthTools
     ]
     public async Task<string> GetHealthReminders(string? person = null, int days = 365)
     {
-        if (days is < 0 or > 3650)
-            throw new ArgumentOutOfRangeException(
-                nameof(days),
-                days,
-                "Look-ahead days must be between 0 and 3650. Choose a smaller date window and retry."
-            );
+        CareReminderService.ValidateLookAheadDays(days);
         var (subject, caller) = await access.ResolveAsync(person, "get_health_reminders");
         await using var db = await dbFactory.CreateDbContextAsync();
         var resources = await db

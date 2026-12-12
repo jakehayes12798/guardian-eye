@@ -247,11 +247,12 @@ public sealed class CareReminderTests(DbFixture fx)
     {
         var owner = fx.NewPerson("ReminderOwner");
         var viewer = fx.NewPerson("ReminderViewer");
+        var sourceDueOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30));
         var resourceId = await AddHealthResource(
             owner.Id,
             "MedicationRequest",
             "Synthetic medication",
-            "{\"resourceType\":\"MedicationRequest\",\"id\":\"test-med\",\"nextDueOn\":\"2026-12-30\"}"
+            $$"""{"resourceType":"MedicationRequest","id":"test-med","nextDueOn":"{{sourceDueOn:yyyy-MM-dd}}"}"""
         );
         var access = fx.Get<AccessService>();
         using (DbFixture.As(owner.Login))
@@ -284,7 +285,10 @@ public sealed class CareReminderTests(DbFixture fx)
             (await db.Resources.SingleAsync(x => x.Id == resourceId)).Resource
         );
         Assert.Equal("test-med", source.RootElement.GetProperty("id").GetString());
-        Assert.Equal("2026-12-30", source.RootElement.GetProperty("nextDueOn").GetString());
+        Assert.Equal(
+            sourceDueOn.ToString("yyyy-MM-dd"),
+            source.RootElement.GetProperty("nextDueOn").GetString()
+        );
     }
 
     /// <summary>Rejects invalid Health reminder arguments without changing stored reminder state.</summary>
@@ -298,11 +302,12 @@ public sealed class CareReminderTests(DbFixture fx)
             "Synthetic unscheduled vaccine",
             "{\"resourceType\":\"Immunization\",\"id\":\"unscheduled-vaccine\"}"
         );
-        var scheduledId = await AddHealthResource(
+        var scheduledDueOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30));
+        await AddHealthResource(
             owner.Id,
             "MedicationRequest",
             "Synthetic scheduled medication",
-            "{\"resourceType\":\"MedicationRequest\",\"id\":\"scheduled-medication\",\"nextDueOn\":\"2030-01-02\"}"
+            $$"""{"resourceType":"MedicationRequest","id":"scheduled-medication","nextDueOn":"{{scheduledDueOn:yyyy-MM-dd}}"}"""
         );
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
         using (DbFixture.As(owner.Login))
