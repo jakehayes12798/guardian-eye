@@ -308,7 +308,17 @@ public partial class HealthTools(
                 && r.SourceKind == "self_reported"
                 && r.ContentHash == dedupHash
             );
-            if (previous is { ClaimStatus: "current" })
+            if (previous is not null)
+            {
+                NormalizeSelfReportedResource(node, type!, subject.Id, me, now, previous.FhirId);
+                raw = node.ToJsonString();
+                validation = FhirR4.Validate(FhirR4.Parse(raw));
+                if (!validation.Success)
+                    throw new ArgumentException(
+                        $"FHIR R4 validation rejected the {type} resource with {validation.Errors} errors after restoring its prior identifier; correct its required fields and retry."
+                    );
+            }
+            if (previous is { ClaimStatus: "current", IsCurrent: true })
                 return Ser(
                     new
                     {
@@ -379,7 +389,7 @@ public partial class HealthTools(
         using (var parsedResource = JsonDocument.Parse(raw))
             effectiveAt = FhirFields.Effective(parsedResource.RootElement, type!);
         var resource =
-            previous is { ClaimStatus: "stopped" } && action == "add"
+            previous is not null && action == "add"
                 ? previous
                 : new HealthResource
                 {
@@ -430,7 +440,7 @@ public partial class HealthTools(
             assertedAt: now
         );
         resource.FactClaimId = assertion.Claim.Id;
-        if (previous is { ClaimStatus: "stopped" } && action == "add")
+        if (previous is not null && action == "add")
         {
             resource.Resource = raw;
             resource.EffectiveAt = effectiveAt;
@@ -441,6 +451,7 @@ public partial class HealthTools(
             resource.ReporterId = me;
             resource.AssertedAt = now;
             resource.ClaimStatus = "current";
+            resource.IsCurrent = true;
             resource.Version++;
             resource.SupersededAt = null;
         }
@@ -501,24 +512,11 @@ public partial class HealthTools(
             .Resources.AsNoTracking()
             .Where(r => r.SubjectId == subject.Id)
             .ToListAsync();
-        var visibleFacts = healthRows
-            .GroupBy(r => (r.ResourceType, r.FhirId))
-            .Where(group => group.All(r => Allowed(subject.Reach, r.Sensitivity)))
-            .Select(group => group.Key)
+        var visibleClaimsFromHealth = healthRows
+            .Where(r => r.FactClaimId != null && Allowed(subject.Reach, r.Sensitivity))
+            .Select(r => r.FactClaimId!.Value)
             .ToHashSet();
-        var visibleClaims = claims
-            .Values.Where(c =>
-            {
-                using var value = JsonDocument.Parse(c.Value);
-                var root = value.RootElement;
-                return root.TryGetProperty("resourceType", out var type)
-                    && root.TryGetProperty("id", out var id)
-                    && type.GetString() is { } t
-                    && id.GetString() is { } fhirId
-                    && visibleFacts.Contains((t, fhirId));
-            })
-            .Select(c => c.Id)
-            .ToHashSet();
+        var visibleClaims = claims.Keys.Where(visibleClaimsFromHealth.Contains).ToHashSet();
         var visible = rows.Where(c =>
                 visibleClaims.Contains(c.ExistingClaimId)
                 && visibleClaims.Contains(c.IncomingClaimId)

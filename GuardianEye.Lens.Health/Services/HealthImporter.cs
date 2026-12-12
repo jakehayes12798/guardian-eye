@@ -372,19 +372,22 @@ public class HealthImporter(
                     ?? ""
             );
             var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
-            var assertion = await FactClaims.AssertAsync(
-                claimDb,
-                householdId,
-                subjectId,
-                "health",
-                factKey,
-                raw,
-                sourceKind,
-                claimSource,
-                assertedAt: doc.ImportedAt,
-                sourceDocumentId: doc.Id
-            );
-            healthResource.FactClaimId = assertion.Claim.Id;
+            if (type is not ("Provenance" or "List" or "DocumentReference"))
+            {
+                var assertion = await FactClaims.AssertAsync(
+                    claimDb,
+                    householdId,
+                    subjectId,
+                    "health",
+                    factKey,
+                    raw,
+                    sourceKind,
+                    claimSource,
+                    assertedAt: doc.ImportedAt,
+                    sourceDocumentId: doc.Id
+                );
+                healthResource.FactClaimId = assertion.Claim.Id;
+            }
             db.Resources.Add(healthResource);
             await db.SaveChangesAsync();
             // Count only after the save succeeds, so a failed run reports what was actually kept.

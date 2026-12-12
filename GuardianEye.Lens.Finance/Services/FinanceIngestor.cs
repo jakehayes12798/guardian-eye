@@ -137,6 +137,7 @@ public sealed class FinanceIngestor(
                         && c.FactKey == $"transaction|{removedId}"
                         && c.Source == source
                         && c.ClaimStatus == "active"
+                        && c.IsEffective
                         && !core.FactClaims.Any(stopped =>
                             stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
                         ),
