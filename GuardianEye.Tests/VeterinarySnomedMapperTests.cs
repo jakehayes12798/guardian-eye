@@ -61,7 +61,14 @@ public class VeterinarySnomedMapperTests
             FhirR4.Parse(PetFhirExporter.Export(pet, [], [], [], [], []))
         );
         var patient = Assert.IsType<Patient>(bundle.Entry.Single().Resource);
-        Assert.True(FhirR4.Validate(patient).Success);
+        var outcome = FhirR4.Validate(patient);
+        Assert.True(
+            outcome.Success,
+            string.Join(
+                "; ",
+                outcome.Issue.Select(issue => $"{issue.Severity}: {issue.Diagnostics}")
+            )
+        );
         var animal = Assert.Single(patient.Extension);
         var species = animal.Extension.Single(extension => extension.Url == "species").Value;
         var breed = animal.Extension.Single(extension => extension.Url == "breed").Value;
