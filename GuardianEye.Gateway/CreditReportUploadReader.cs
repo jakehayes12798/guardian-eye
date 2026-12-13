@@ -60,7 +60,11 @@ internal static class CreditReportUploadReader
         {
             while ((section = await reader.ReadNextSectionAsync(cancellationToken)) is not null)
             {
-                var contentDisposition = section.Headers?["Content-Disposition"].ToString();
+                var contentDisposition =
+                    section.Headers is { } headers
+                    && headers.TryGetValue("Content-Disposition", out var headerValue)
+                        ? headerValue.ToString()
+                        : null;
                 if (
                     string.IsNullOrWhiteSpace(contentDisposition)
                     || !ContentDispositionHeaderValue.TryParse(contentDisposition, out var parsed)
@@ -95,7 +99,7 @@ internal static class CreditReportUploadReader
             completed = true;
             return (state, pdf);
         }
-        catch (InvalidDataException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
         {
             throw new CreditReportImportException(
                 "The uploaded form is malformed or exceeds the size limit. Return to the upload page, choose one PDF smaller than 25 MB, and try again."
