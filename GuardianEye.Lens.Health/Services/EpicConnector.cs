@@ -56,7 +56,8 @@ public sealed class EpicConnector(
             provider,
             "standard",
             name,
-            "Patient portal FHIR sync"
+            "Patient portal FHIR sync",
+            "portal"
         );
         int added = result.Added,
             updated = result.Updated,
@@ -73,7 +74,8 @@ public sealed class EpicConnector(
                 provider,
                 "standard",
                 docName,
-                "Patient portal FHIR sync (C-CDA document)"
+                "Patient portal FHIR sync (C-CDA document)",
+                "portal"
             );
             added += dr.Added;
             updated += dr.Updated;

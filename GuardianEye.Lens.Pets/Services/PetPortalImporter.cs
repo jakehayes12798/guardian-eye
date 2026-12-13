@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +11,9 @@ namespace GuardianEye.Lens.Pets.Services;
 /// <summary>The visits, weights and vaccinations copied from a pet owner's portal session.</summary>
 public sealed class PetPortalSnapshot
 {
+    /// <summary>Pet subject that owns this retained portal snapshot.</summary>
+    public Guid? SubjectId { get; set; }
+
     /// <summary>Visits visible in the portal.</summary>
     public List<PetPortalVisit> Visits { get; set; } = [];
 
@@ -87,6 +91,7 @@ public static class PetPortalImporter
     /// <exception cref="ArgumentException">The JSON is empty, too large, malformed or holds an invalid value.</exception>
     public static async Task<object> ImportAsync(
         PetsDbContext db,
+        CoreDbContext core,
         DocumentStore documents,
         GuardianEye.Data.Household household,
         Pet pet,
@@ -142,6 +147,7 @@ public static class PetPortalImporter
             .ToList();
         var normalized = new PetPortalSnapshot
         {
+            SubjectId = pet.SubjectId,
             Visits = visits.Select(x => x.Source).ToList(),
             Weights = weights.Select(x => x.Source).ToList(),
             Vaccinations = vaccinations.Select(x => x.Source).ToList(),
@@ -190,6 +196,15 @@ public static class PetPortalImporter
                 SourceDocumentId = document.Id,
             };
             db.Visits.Add(visit);
+            await PetFactClaims.AssertAsync(
+                core,
+                household.Id,
+                pet.SubjectId,
+                visit.Id,
+                visit,
+                document.Id,
+                "portal"
+            );
             Audit(db, "create", "visit", visit.Id, visit.PetId, new { }, visit);
             existingVisits.Add(visit);
             importedVisits++;
@@ -215,6 +230,15 @@ public static class PetPortalImporter
                 SourceDocumentId = document.Id,
             };
             db.Measurements.Add(measurement);
+            await PetFactClaims.AssertAsync(
+                core,
+                household.Id,
+                pet.SubjectId,
+                measurement.Id,
+                measurement,
+                document.Id,
+                "portal"
+            );
             Audit(
                 db,
                 "create",
@@ -249,6 +273,15 @@ public static class PetPortalImporter
                 SourceDocumentId = document.Id,
             };
             db.Vaccinations.Add(vaccination);
+            await PetFactClaims.AssertAsync(
+                core,
+                household.Id,
+                pet.SubjectId,
+                vaccination.Id,
+                vaccination,
+                document.Id,
+                "portal"
+            );
             Audit(
                 db,
                 "create",

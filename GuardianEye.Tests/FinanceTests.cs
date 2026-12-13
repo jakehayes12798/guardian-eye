@@ -202,7 +202,9 @@ public class FinanceTests(DbFixture fx)
     public async Task Replaying_the_same_page_adds_nothing()
     {
         var (_, item, acc) = await LinkedPerson();
-        var page = Page(added: [Txn(Uid("t1"), acc), Txn(Uid("t2"), acc)]);
+        var firstId = Uid("t1");
+        var secondId = Uid("t2");
+        var page = Page(added: [Txn(firstId, acc), Txn(secondId, acc)]);
 
         var first = await Ingest(item, page, Account(acc));
         var second = await Ingest(item, page, Account(acc));
@@ -211,6 +213,15 @@ public class FinanceTests(DbFixture fx)
         Assert.Equal(0, second.Added);
         await using var db = fx.Finance();
         Assert.Equal(2, await db.Transactions.CountAsync(t => t.SubjectId == item.SubjectId));
+        await using var core = fx.Core();
+        Assert.Contains(
+            core.FactClaims,
+            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
+        );
+        Assert.Contains(
+            core.FactClaims,
+            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
+        );
     }
 
     [DbFact]
@@ -239,6 +250,51 @@ public class FinanceTests(DbFixture fx)
         Assert.False(rows[1].Pending);
     }
 
+    /// <summary>A reasserted historical account value becomes effective after a same-source change.</summary>
+    [DbFact]
+    public async Task A_same_source_value_that_returns_after_change_becomes_effective_again()
+    {
+        var person = fx.NewPerson("SyntheticFinanceClaimSubject");
+        await using var core = fx.Core();
+        const string key = "account|synthetic-account";
+        var first = await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-account",
+            assertedAt: DateTimeOffset.UtcNow.AddMinutes(-2)
+        );
+        await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":80}",
+            "portal",
+            "portal:synthetic-account",
+            assertedAt: DateTimeOffset.UtcNow.AddMinutes(-1)
+        );
+        var returned = await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-account"
+        );
+
+        Assert.NotEqual(first.Claim.Id, returned.Claim.Id);
+        Assert.True(returned.Claim.IsEffective);
+        Assert.Null(returned.Conflict);
+    }
+
     [DbFact]
     public async Task A_removed_transaction_is_no_longer_current_but_is_kept()
     {
@@ -256,6 +312,62 @@ public class FinanceTests(DbFixture fx)
         var row = await db.Transactions.SingleAsync(t => t.PlaidTransactionId == id);
         Assert.False(row.IsCurrent);
         Assert.NotNull(row.SupersededAt);
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c =>
+                c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{id}"
+            )
+            .ToListAsync();
+        Assert.DoesNotContain(claims, c => c.IsEffective);
+        Assert.Single(claims, c => c.ClaimStatus == "stopped");
+    }
+
+    /// <summary>Removing a modified transaction stops its latest claim while retaining earlier versions.</summary>
+    [DbFact]
+    public async Task Removing_a_modified_transaction_stops_its_effective_claim()
+    {
+        var (_, item, acc) = await LinkedPerson();
+        var id = Uid("t");
+        await Ingest(item, Page(added: [Txn(id, acc, 10m, pending: true)]), Account(acc));
+        await Ingest(item, Page(modified: [Txn(id, acc, 15m, pending: false)]), Account(acc));
+
+        Guid effectiveBeforeRemoval;
+        await using (var core = fx.Core())
+        {
+            effectiveBeforeRemoval = await core
+                .FactClaims.Where(c =>
+                    c.SubjectId == item.SubjectId
+                    && c.Lens == "finance"
+                    && c.FactKey == $"transaction|{id}"
+                    && c.IsEffective
+                )
+                .Select(c => c.Id)
+                .SingleAsync();
+        }
+
+        var removal = await Ingest(item, Page(removed: [id]), Account(acc));
+
+        Assert.Equal(1, removal.Removed);
+        await using var db = fx.Finance();
+        var transactionVersions = await db
+            .Transactions.Where(t => t.PlaidTransactionId == id)
+            .ToListAsync();
+        Assert.NotEmpty(transactionVersions);
+        Assert.DoesNotContain(transactionVersions, t => t.IsCurrent);
+        await using var finalCore = fx.Core();
+        var claims = await finalCore
+            .FactClaims.Where(c =>
+                c.SubjectId == item.SubjectId
+                && c.Lens == "finance"
+                && c.FactKey == $"transaction|{id}"
+            )
+            .ToListAsync();
+        Assert.DoesNotContain(claims, c => c.IsEffective);
+        Assert.Contains(
+            claims,
+            c => c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
+        );
+        Assert.Equal(2, claims.Count(c => c.ClaimStatus == "active"));
     }
 
     [DbFact]

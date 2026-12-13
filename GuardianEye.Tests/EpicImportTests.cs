@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
+using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
 using Bundle = Hl7.Fhir.Model.Bundle;
 using Resource = Hl7.Fhir.Model.Resource;
@@ -131,6 +132,204 @@ public class EpicImportTests(DbFixture fx)
         );
         return await fx.Get<HealthImporter>()
             .ImportAsync(fx.HouseholdId, subject, prov, "standard", name, "Epic FHIR sync");
+    }
+
+    /// <summary>Two observations with the same code and day remain separate facts when their effective times differ.</summary>
+    [DbFact]
+    public async Task SameDayObservationsWithDifferentTimesHaveDistinctClaims()
+    {
+        var owner = fx.NewPerson();
+        var provider = await NewProvider();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        JsonElement Observation(string id, string effectiveAt) =>
+            J(
+                "{\"resourceType\":\"Observation\",\"id\":\""
+                    + id
+                    + "\",\"subject\":{\"reference\":\"Patient/synthetic-person\"},\"status\":\"final\",\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"8480-6\",\"display\":\"Synthetic systolic pressure\"}]},\"effectiveDateTime\":\""
+                    + effectiveAt
+                    + "\",\"valueQuantity\":{\"value\":120,\"unit\":\"mmHg\",\"system\":\"http://unitsofmeasure.org\",\"code\":\"mm[Hg]\"}}"
+            );
+
+        await ImportBundle(
+            owner.Id,
+            provider,
+            $"same-day-observations-{tag}.json",
+            [
+                Observation("observation-morning-" + tag, "2026-06-02T08:00:00Z"),
+                Observation("observation-evening-" + tag, "2026-06-02T20:00:00Z"),
+            ]
+        );
+
+        await using var health = fx.Health();
+        var observations = await health
+            .Resources.Where(r => r.SubjectId == owner.Id && r.ResourceType == "Observation")
+            .ToListAsync();
+        Assert.Equal(2, observations.Count);
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c => c.SubjectId == owner.Id && c.Lens == "health")
+            .ToListAsync();
+        Assert.Equal(2, claims.Count);
+        Assert.Equal(2, claims.Select(c => c.FactKey).Distinct().Count());
+        Assert.All(claims, c => Assert.True(c.IsEffective));
+        Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
+    }
+
+    /// <summary>Equivalent provider data ignores FHIR source metadata and a claim replay updates its linked resource instead of duplicating it.</summary>
+    [DbFact]
+    public async Task ClinicallyEquivalentProviderVersionsShareNormalizedClaimValues()
+    {
+        var owner = fx.NewPerson();
+        var firstProvider = await NewProvider();
+        var secondProvider = await NewProvider();
+        static JsonElement Condition(
+            string id,
+            string patient,
+            string reporter,
+            string recordedDate
+        ) =>
+            J(
+                "{\"resourceType\":\"Condition\",\"id\":\""
+                    + id
+                    + "\",\"subject\":{\"reference\":\"Patient/"
+                    + patient
+                    + "\"},\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"verificationStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-ver-status\",\"code\":\"confirmed\"}]},\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"synthetic-condition\",\"display\":\"Synthetic condition\"}]},\"onsetDateTime\":\"2024-01-01\",\"asserter\":{\"reference\":\"Organization/"
+                    + reporter
+                    + "\"},\"recordedDate\":\""
+                    + recordedDate
+                    + "\"}"
+            );
+
+        var repeatedId = "condition-" + Guid.NewGuid().ToString("N")[..8];
+        await ImportBundle(
+            owner.Id,
+            firstProvider,
+            "equivalent-a-" + Guid.NewGuid().ToString("N") + ".json",
+            [
+                Condition(repeatedId, "patient-a", "provider-a", "2026-01-01"),
+                Condition(repeatedId, "patient-b", "provider-b", "2026-02-01"),
+                J(
+                    "{\"resourceType\":\"List\",\"id\":\"problem-list-"
+                        + Guid.NewGuid().ToString("N")
+                        + "\",\"status\":\"current\",\"mode\":\"snapshot\",\"title\":\"Synthetic problem list\",\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"11450-4\"}]},\"date\":\"2026-01-01\",\"entry\":[{\"item\":{\"reference\":\"Condition/"
+                        + repeatedId
+                        + "\"}}]}"
+                ),
+            ]
+        );
+        await ImportBundle(
+            owner.Id,
+            secondProvider,
+            "equivalent-b-" + Guid.NewGuid().ToString("N") + ".json",
+            [
+                Condition(
+                    "condition-" + Guid.NewGuid().ToString("N")[..8],
+                    "patient-c",
+                    "provider-c",
+                    "2026-03-01"
+                ),
+            ]
+        );
+
+        await using var health = fx.Health();
+        var resources = await health
+            .Resources.Where(r => r.SubjectId == owner.Id && r.ResourceType == "Condition")
+            .ToListAsync();
+        Assert.Equal(2, resources.Count);
+        var replayed = Assert.Single(resources, r => r.ProviderId == firstProvider.Id);
+        Assert.Equal(repeatedId, replayed.FhirId);
+        Assert.Contains("patient-b", replayed.Resource, StringComparison.Ordinal);
+        Assert.True(replayed.IsCurrent);
+
+        await using var core = fx.Core();
+        var claims = await core.FactClaims.Where(c => c.SubjectId == owner.Id).ToListAsync();
+        Assert.Equal(2, claims.Count);
+        Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
+        Assert.All(
+            claims,
+            claim =>
+            {
+                Assert.DoesNotContain("subject", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("asserter", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("recordedDate", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain(repeatedId, claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("patient-a", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("patient-b", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("patient-c", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("provider-a", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("provider-b", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("provider-c", claim.Value, StringComparison.Ordinal);
+            }
+        );
+        using (DbFixture.As(owner.Login))
+        using (
+            var currentList = JsonDocument.Parse(
+                await fx.Get<HealthTools>().GetCurrentHealthList("problems")
+            )
+        )
+            Assert.Contains(
+                "Synthetic condition",
+                currentList.RootElement.GetRawText(),
+                StringComparison.Ordinal
+            );
+    }
+
+    /// <summary>A provider update that changes a resource fact key retires its prior effective claim.</summary>
+    [DbFact]
+    public async Task UpdatingResourceFactKeyRetiresItsPreviousClaim()
+    {
+        var owner = fx.NewPerson();
+        var provider = await NewProvider();
+        var resourceId = "condition-" + Guid.NewGuid().ToString("N")[..8];
+        var firstResource = J(
+            "{\"resourceType\":\"Condition\",\"id\":\""
+                + resourceId
+                + "\",\"subject\":{\"reference\":\"Patient/synthetic-person\"},\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"synthetic-old-condition\",\"display\":\"Synthetic old condition\"}]},\"onsetDateTime\":\"2024-01-01\"}"
+        );
+        var replacementResource = J(
+            "{\"resourceType\":\"Condition\",\"id\":\""
+                + resourceId
+                + "\",\"subject\":{\"reference\":\"Patient/synthetic-person\"},\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"synthetic-new-condition\",\"display\":\"Synthetic new condition\"}]},\"onsetDateTime\":\"2024-01-01\"}"
+        );
+        await ImportBundle(
+            owner.Id,
+            provider,
+            "old-condition-" + Guid.NewGuid().ToString("N") + ".json",
+            [firstResource]
+        );
+        await ImportBundle(
+            owner.Id,
+            provider,
+            "new-condition-" + Guid.NewGuid().ToString("N") + ".json",
+            [replacementResource]
+        );
+
+        await using var health = fx.Health();
+        var versions = await health
+            .Resources.Where(r =>
+                r.SubjectId == owner.Id && r.ProviderId == provider.Id && r.FhirId == resourceId
+            )
+            .ToListAsync();
+        Assert.Equal(2, versions.Count);
+        Assert.Single(versions, r => r.IsCurrent && r.Display == "Synthetic new condition");
+        Assert.Single(versions, r => !r.IsCurrent && r.Display == "Synthetic old condition");
+
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c =>
+                c.SubjectId == owner.Id && c.Lens == "health" && c.Source.Contains(resourceId)
+            )
+            .ToListAsync();
+        Assert.Equal(3, claims.Count);
+        var oldClaim = Assert.Single(
+            claims,
+            c => c.FactKey.Contains("synthetic-old-condition") && c.ClaimStatus == "active"
+        );
+        var newClaim = Assert.Single(claims, c => c.FactKey.Contains("synthetic-new-condition"));
+        Assert.False(oldClaim.IsEffective);
+        Assert.Contains(claims, c => c.ClaimStatus == "stopped" && c.SupersedesId == oldClaim.Id);
+        Assert.True(newClaim.IsEffective);
+        Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
     }
 
     [DbFact]

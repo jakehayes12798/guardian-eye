@@ -78,6 +78,9 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.Property(x => x.ResourceType).IsRequired().HasMaxLength(50);
             e.Property(x => x.FhirId).IsRequired().HasMaxLength(200);
             e.Property(x => x.Resource).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.SourceKind).IsRequired().HasMaxLength(30).HasDefaultValue("provider");
+            e.Property(x => x.SourceType).IsRequired().HasMaxLength(30).HasDefaultValue("document");
+            e.Property(x => x.ClaimStatus).IsRequired().HasMaxLength(20).HasDefaultValue("current");
             e.Property(x => x.CodeSystem).HasMaxLength(300);
             e.Property(x => x.Code).HasMaxLength(100);
             e.Property(x => x.Display).HasMaxLength(500);
@@ -87,6 +90,17 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
                 .HasDefaultValue(Models.Sensitivity.Standard);
             e.Property(x => x.SourceRecordId).HasMaxLength(200);
             e.Property(x => x.ContentHash).IsRequired().HasMaxLength(64);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.ReporterId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.FactClaimId).IsUnique();
+            e.HasIndex(x => new
+            {
+                x.SubjectId,
+                x.SourceKind,
+                x.AssertedAt,
+            });
             e.Property(x => x.MappingVersion).IsRequired().HasMaxLength(50);
             e.HasOne<DataSubject>()
                 .WithMany()

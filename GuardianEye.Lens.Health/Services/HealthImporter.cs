@@ -27,7 +27,11 @@ public sealed record ImportResult(
 /// every other file type is stored as a source document with a DocumentReference and no extracted facts.
 /// The caller must already have authorized the import for the subject.
 /// </summary>
-public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string root)
+public class HealthImporter(
+    IDbContextFactory<HealthDbContext> dbFactory,
+    IDbContextFactory<CoreDbContext> coreFactory,
+    string root
+)
 {
     public const string MapperVersion = "fhir-r4-firely-1+ccda-1";
 
@@ -197,15 +201,22 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
         Provider provider,
         string requestedSensitivity,
         string fileName,
-        string? notes
+        string? notes,
+        string sourceKind = "document"
     )
     {
+        if (sourceKind is not ("portal" or "document" or "user"))
+            throw new ArgumentException(
+                "sourceKind must be portal, document, or user.",
+                nameof(sourceKind)
+            );
         var file = await PendingFolder.ReadAsync(root, fileName, AllowedTypes);
         var baseSensitivity = Sensitivity.Max(provider.DefaultSensitivity, requestedSensitivity);
         var actor = AuditContext.Current;
         var warnings = new List<string>();
 
         await using var db = await dbFactory.CreateDbContextAsync();
+        await using var claimDb = await coreFactory.CreateDbContextAsync();
 
         // --== Source document (deduplicated per household; never shared across people) ==-- //
         var doc = await db.SourceDocuments.FirstOrDefaultAsync(d =>
@@ -302,12 +313,13 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                     ? s
                     : "h-" + hash[..16];
             var (system, code, display) = FhirFields.Coding(resource, type);
-            var sensitivity =
-                sensitiveHint
-                || FhirFields.LooksSensitive(system, code)
-                || FhirFields.LooksSensitiveMedication(type, display)
-                    ? Sensitivity.Sensitive
-                    : Sensitivity.Standard;
+            var sensitivity = FhirFields.ClassifySensitivity(
+                type,
+                system,
+                code,
+                display,
+                sensitiveHint ? Sensitivity.Sensitive : Sensitivity.Standard
+            );
             var current = await db.Resources.FirstOrDefaultAsync(r =>
                 r.SubjectId == subjectId
                 && r.ProviderId == provider.Id
@@ -317,6 +329,7 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
             );
             var version = 1;
             var isUpdate = false;
+            var effectiveAt = FhirFields.Effective(resource, type);
             if (current is not null)
             {
                 current.IsCurrent = false;
@@ -326,28 +339,107 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                 isUpdate = true;
             }
 
-            db.Resources.Add(
-                new HealthResource
-                {
-                    HouseholdId = householdId,
-                    SubjectId = subjectId,
-                    ResourceType = type,
-                    FhirId = fhirId,
-                    Version = version,
-                    Resource = raw,
-                    EffectiveAt = FhirFields.Effective(resource, type),
-                    CodeSystem = system,
-                    Code = code,
-                    Display = display,
-                    Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity),
-                    ProviderId = provider.Id,
-                    SourceDocumentId = doc.Id,
-                    IngestRunId = run.Id,
-                    SourceRecordId = fhirId,
-                    ContentHash = hash,
-                    MappingVersion = MapperVersion,
-                }
+            var healthResource = new HealthResource
+            {
+                HouseholdId = householdId,
+                SubjectId = subjectId,
+                ResourceType = type,
+                FhirId = fhirId,
+                Version = version,
+                Resource = raw,
+                EffectiveAt = effectiveAt,
+                CodeSystem = system,
+                Code = code,
+                Display = display,
+                Sensitivity = Sensitivity.Max(baseSensitivity, sensitivity),
+                ProviderId = provider.Id,
+                SourceKind = "provider",
+                SourceType = sourceKind,
+                AssertedAt = doc.ImportedAt,
+                SourceDocumentId = doc.Id,
+                IngestRunId = run.Id,
+                SourceRecordId = fhirId,
+                ContentHash = hash,
+                MappingVersion = MapperVersion,
+            };
+            var effectiveFactKey =
+                type == "Observation" && effectiveAt is { } observationTime
+                    ? observationTime.UtcDateTime.ToString(
+                        "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'",
+                        CultureInfo.InvariantCulture
+                    )
+                    : effectiveAt?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+            var factKey = string.Join(
+                '|',
+                type,
+                system ?? "",
+                code ?? display ?? "",
+                effectiveFactKey
             );
+            var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
+            if (type is not ("Provenance" or "List" or "DocumentReference"))
+            {
+                if (current?.FactClaimId is { } previousClaimId)
+                {
+                    var previousClaim = await claimDb.FactClaims.FirstOrDefaultAsync(c =>
+                        c.Id == previousClaimId
+                    );
+                    if (previousClaim is { IsEffective: true } && previousClaim.FactKey != factKey)
+                        await FactClaims.StopClaimAsync(
+                            claimDb,
+                            previousClaim.Id,
+                            $"provider-update:{provider.Id}:{fhirId}:{run.Id}"
+                        );
+                }
+                var assertion = await FactClaims.AssertAsync(
+                    claimDb,
+                    householdId,
+                    subjectId,
+                    "health",
+                    factKey,
+                    FactClaims.NormalizeHealthValue(raw),
+                    sourceKind,
+                    claimSource,
+                    assertedAt: doc.ImportedAt,
+                    sourceDocumentId: doc.Id
+                );
+                var replayedResource = await db.Resources.FirstOrDefaultAsync(r =>
+                    r.FactClaimId == assertion.Claim.Id
+                );
+                if (replayedResource is null)
+                {
+                    healthResource.FactClaimId = assertion.Claim.Id;
+                }
+                else
+                {
+                    replayedResource.Resource = healthResource.Resource;
+                    replayedResource.EffectiveAt = healthResource.EffectiveAt;
+                    replayedResource.CodeSystem = healthResource.CodeSystem;
+                    replayedResource.Code = healthResource.Code;
+                    replayedResource.Display = healthResource.Display;
+                    replayedResource.Sensitivity = Sensitivity.Max(
+                        replayedResource.Sensitivity,
+                        healthResource.Sensitivity
+                    );
+                    replayedResource.AssertedAt = healthResource.AssertedAt;
+                    replayedResource.SourceType = healthResource.SourceType;
+                    replayedResource.SourceDocumentId = healthResource.SourceDocumentId;
+                    replayedResource.IngestRunId = healthResource.IngestRunId;
+                    replayedResource.SourceRecordId = healthResource.SourceRecordId;
+                    replayedResource.ContentHash = healthResource.ContentHash;
+                    replayedResource.MappingVersion = healthResource.MappingVersion;
+                    replayedResource.ClaimStatus = "current";
+                    replayedResource.IsCurrent = true;
+                    replayedResource.SupersededAt = null;
+                    replayedResource.Version =
+                        current == replayedResource
+                            ? version
+                            : Math.Max(replayedResource.Version + 1, version);
+                    healthResource = replayedResource;
+                }
+            }
+            if (db.Entry(healthResource).State == EntityState.Detached)
+                db.Resources.Add(healthResource);
             await db.SaveChangesAsync();
             // Count only after the save succeeds, so a failed run reports what was actually kept.
             if (isUpdate)
@@ -512,6 +604,8 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
                         Display = file.FileName,
                         Sensitivity = baseSensitivity,
                         ProviderId = provider.Id,
+                        SourceKind = sourceKind,
+                        AssertedAt = doc.ImportedAt,
                         SourceDocumentId = doc.Id,
                         IngestRunId = run.Id,
                         SourceRecordId = doc.Id.ToString(),
@@ -580,6 +674,28 @@ public class HealthImporter(IDbContextFactory<HealthDbContext> dbFactory, string
 /// <summary>Field extraction from FHIR R4 JSON for the indexed columns. The full resource is always kept unchanged.</summary>
 public static class FhirFields
 {
+    /// <summary>Returns the strongest sensitivity required by a provider hint and the coded resource content.</summary>
+    /// <param name="type">FHIR resource type.</param>
+    /// <param name="system">Coding system, when present.</param>
+    /// <param name="code">Coded value, when present.</param>
+    /// <param name="display">Human-readable coded value, when present.</param>
+    /// <param name="minimum">Existing or provider-imposed sensitivity tier.</param>
+    /// <returns>The stronger of the supplied tier and automatic classification.</returns>
+    public static string ClassifySensitivity(
+        string type,
+        string? system,
+        string? code,
+        string? display,
+        string minimum = Sensitivity.Standard
+    )
+    {
+        var automatic =
+            LooksSensitive(system, code) || LooksSensitiveMedication(type, display)
+                ? Sensitivity.Sensitive
+                : Sensitivity.Standard;
+        return Sensitivity.Max(minimum, automatic);
+    }
+
     public static (string? System, string? Code, string? Display) Coding(JsonElement r, string type)
     {
         var path = type switch

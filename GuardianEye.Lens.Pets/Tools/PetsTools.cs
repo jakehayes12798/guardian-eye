@@ -18,7 +18,8 @@ namespace GuardianEye.Lens.Pets.Tools;
 public partial class PetsTools(
     IDbContextFactory<PetsDbContext> dbFactory,
     DocumentStore documents,
-    CareReminderService reminders
+    CareReminderService reminders,
+    IDbContextFactory<CoreDbContext> coreFactory
 )
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -382,6 +383,7 @@ public partial class PetsTools(
             new { subject.DisplayName, profile = createdPet }
         );
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(subject.Id, subject.Id, "profile", createdPet);
         return Ser(new { subject.Id, name });
     }
 
@@ -478,6 +480,17 @@ public partial class PetsTools(
             }
         );
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(
+            p.SubjectId,
+            p.SubjectId,
+            "profile",
+            new
+            {
+                name = p.Subject!.DisplayName,
+                profile = p,
+                aliases = p.Aliases.Select(a => a.Alias).ToArray(),
+            }
+        );
         return Ser(new { updated = p.Subject!.DisplayName });
     }
 
@@ -514,6 +527,7 @@ public partial class PetsTools(
         db.Visits.Add(v);
         Audit(db, "create", "visit", v.Id, v.PetId, new { }, v);
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(v.PetId, v.Id, "visit", v, v.SourceDocumentId);
         return Ser(new { v.Id });
     }
 
@@ -548,6 +562,7 @@ public partial class PetsTools(
         db.Vaccinations.Add(v);
         Audit(db, "create", "vaccination", v.Id, v.PetId, new { }, v);
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(v.PetId, v.Id, "vaccination", v, v.SourceDocumentId);
         return Ser(new { v.Id });
     }
 
@@ -600,6 +615,7 @@ public partial class PetsTools(
         db.Medications.Add(m);
         Audit(db, "create", "medication", m.Id, m.PetId, new { }, m);
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(m.PetId, m.Id, "medication", m, m.SourceDocumentId);
         return Ser(new { m.Id });
     }
 
@@ -634,6 +650,7 @@ public partial class PetsTools(
         db.Conditions.Add(c);
         Audit(db, "create", "condition", c.Id, c.PetId, new { }, c);
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(c.PetId, c.Id, "condition", c, c.SourceDocumentId);
         return Ser(new { c.Id });
     }
 
@@ -672,6 +689,7 @@ public partial class PetsTools(
         db.Measurements.Add(m);
         Audit(db, "create", "measurement", m.Id, m.PetId, new { }, m);
         await db.SaveChangesAsync();
+        await AssertPetFactAsync(m.PetId, m.Id, "measurement", m, m.SourceDocumentId);
         return Ser(new { m.Id });
     }
 
@@ -731,7 +749,15 @@ public partial class PetsTools(
         await using var db = await dbFactory.CreateDbContextAsync();
         var household = await Household(db);
         var p = await FindPet(db, pet);
-        var result = await PetPortalImporter.ImportAsync(db, documents, household, p, recordsJson);
+        await using var core = await coreFactory.CreateDbContextAsync();
+        var result = await PetPortalImporter.ImportAsync(
+            db,
+            core,
+            documents,
+            household,
+            p,
+            recordsJson
+        );
         return Ser(result);
     }
 
@@ -767,6 +793,28 @@ public partial class PetsTools(
     }
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
+
+    private async Task AssertPetFactAsync(
+        Guid petId,
+        Guid recordId,
+        string kind,
+        object value,
+        Guid? sourceDocumentId = null,
+        string? sourceKind = null
+    )
+    {
+        await using var core = await coreFactory.CreateDbContextAsync();
+        var subject = await core.DataSubjects.FirstAsync(s => s.Id == petId);
+        await PetFactClaims.AssertAsync(
+            core,
+            subject.HouseholdId,
+            petId,
+            recordId,
+            value,
+            sourceDocumentId,
+            sourceKind
+        );
+    }
 
     private static DateOnly? D(string? s) =>
         string.IsNullOrWhiteSpace(s) ? null

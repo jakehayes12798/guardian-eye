@@ -29,6 +29,7 @@ public static class HealthServiceCollectionExtensions
         services.AddSingleton<ProviderDirectory>();
         services.AddSingleton(sp => new HealthImporter(
             sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
+            sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
             documentRoot
         ));
         return services;
