@@ -445,6 +445,7 @@ public static class FactClaims
             claim.IsEffective = false;
         await db.SaveChangesAsync(cancellationToken);
         selected.IsEffective = true;
+        selected.ClaimStatus = "active";
         conflict.ResolvedAt = DateTimeOffset.UtcNow;
         conflict.ResolvedBy = actorId;
         conflict.ResolvedClaimId = selected.Id;

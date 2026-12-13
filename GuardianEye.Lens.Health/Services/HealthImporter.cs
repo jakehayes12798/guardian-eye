@@ -374,6 +374,18 @@ public class HealthImporter(
             var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
             if (type is not ("Provenance" or "List" or "DocumentReference"))
             {
+                if (current?.FactClaimId is { } previousClaimId)
+                {
+                    var previousClaim = await claimDb.FactClaims.FirstOrDefaultAsync(c =>
+                        c.Id == previousClaimId
+                    );
+                    if (previousClaim is { IsEffective: true } && previousClaim.FactKey != factKey)
+                        await FactClaims.StopClaimAsync(
+                            claimDb,
+                            previousClaim.Id,
+                            $"provider-update:{provider.Id}:{fhirId}:{run.Id}"
+                        );
+                }
                 var assertion = await FactClaims.AssertAsync(
                     claimDb,
                     householdId,

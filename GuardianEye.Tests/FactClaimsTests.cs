@@ -66,6 +66,43 @@ public class FactClaimsTests(DbFixture fixture)
         );
     }
 
+    /// <summary>Resolving a backfilled conflict activates the selected formerly superseded claim.</summary>
+    [DbFact]
+    public async Task ResolvingBackfilledConflictActivatesTheSelectedClaim()
+    {
+        var person = fixture.NewPerson("ClaimBackfillResolution");
+        await using var db = fixture.Core();
+        var original = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-backfill-resolution",
+            "{\"value\":\"present\"}",
+            "portal",
+            "portal:synthetic-backfill-a"
+        );
+        var competing = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "health",
+            "Condition|synthetic-backfill-resolution",
+            "{\"value\":\"absent\"}",
+            "document",
+            "document:synthetic-backfill-b"
+        );
+        competing.Claim.ClaimStatus = "superseded";
+        await db.SaveChangesAsync();
+
+        await FactClaims.ResolveAsync(db, competing.Conflict!.Id, competing.Claim.Id, person.Id);
+
+        var selected = await db.FactClaims.SingleAsync(c => c.Id == competing.Claim.Id);
+        Assert.True(selected.IsEffective);
+        Assert.Equal("active", selected.ClaimStatus);
+        Assert.False((await db.FactClaims.SingleAsync(c => c.Id == original.Claim.Id)).IsEffective);
+    }
+
     /// <summary>Replaying an unresolved competing assertion returns its existing claim and conflict.</summary>
     [DbFact]
     public async Task ReplayingAnUnresolvedCompetingClaimIsIdempotent()

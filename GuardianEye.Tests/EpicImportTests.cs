@@ -233,6 +233,64 @@ public class EpicImportTests(DbFixture fx)
             );
     }
 
+    /// <summary>A provider update that changes a resource fact key retires its prior effective claim.</summary>
+    [DbFact]
+    public async Task UpdatingResourceFactKeyRetiresItsPreviousClaim()
+    {
+        var owner = fx.NewPerson();
+        var provider = await NewProvider();
+        var resourceId = "condition-" + Guid.NewGuid().ToString("N")[..8];
+        var firstResource = J(
+            "{\"resourceType\":\"Condition\",\"id\":\""
+                + resourceId
+                + "\",\"subject\":{\"reference\":\"Patient/synthetic-person\"},\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"synthetic-old-condition\",\"display\":\"Synthetic old condition\"}]},\"onsetDateTime\":\"2024-01-01\"}"
+        );
+        var replacementResource = J(
+            "{\"resourceType\":\"Condition\",\"id\":\""
+                + resourceId
+                + "\",\"subject\":{\"reference\":\"Patient/synthetic-person\"},\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"synthetic-new-condition\",\"display\":\"Synthetic new condition\"}]},\"onsetDateTime\":\"2024-01-01\"}"
+        );
+        await ImportBundle(
+            owner.Id,
+            provider,
+            "old-condition-" + Guid.NewGuid().ToString("N") + ".json",
+            [firstResource]
+        );
+        await ImportBundle(
+            owner.Id,
+            provider,
+            "new-condition-" + Guid.NewGuid().ToString("N") + ".json",
+            [replacementResource]
+        );
+
+        await using var health = fx.Health();
+        var versions = await health
+            .Resources.Where(r =>
+                r.SubjectId == owner.Id && r.ProviderId == provider.Id && r.FhirId == resourceId
+            )
+            .ToListAsync();
+        Assert.Equal(2, versions.Count);
+        Assert.Single(versions, r => r.IsCurrent && r.Display == "Synthetic new condition");
+        Assert.Single(versions, r => !r.IsCurrent && r.Display == "Synthetic old condition");
+
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c =>
+                c.SubjectId == owner.Id && c.Lens == "health" && c.Source.Contains(resourceId)
+            )
+            .ToListAsync();
+        Assert.Equal(3, claims.Count);
+        var oldClaim = Assert.Single(
+            claims,
+            c => c.FactKey.Contains("synthetic-old-condition") && c.ClaimStatus == "active"
+        );
+        var newClaim = Assert.Single(claims, c => c.FactKey.Contains("synthetic-new-condition"));
+        Assert.False(oldClaim.IsEffective);
+        Assert.Contains(claims, c => c.ClaimStatus == "stopped" && c.SupersedesId == oldClaim.Id);
+        Assert.True(newClaim.IsEffective);
+        Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
+    }
+
     [DbFact]
     public async Task A_synced_record_imports_with_current_lists_and_a_second_sync_adds_nothing()
     {
