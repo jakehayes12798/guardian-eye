@@ -77,6 +77,30 @@ public sealed class CreditReportPdfParserTests
         Assert.DoesNotContain("12345678", text);
     }
 
+    /// <summary>Checks that year-first birth dates are redacted and the report date is preserved.</summary>
+    /// <param name="label">The synthetic birth-date field label.</param>
+    /// <param name="date">The synthetic year-first date to redact.</param>
+    [Theory]
+    [InlineData("Date of Birth", "1980-01-02")]
+    [InlineData("DOB", "1980/01/02")]
+    public void Redacts_year_first_birth_dates(string label, string date)
+    {
+        var parsed = new CreditReportPdfParser().Parse(
+            new MemoryStream(
+                SyntheticPdf(
+                    "Experian Credit Report",
+                    "Report Date: 01/15/2025",
+                    $"{label}: {date}"
+                )
+            )
+        );
+
+        var page = Assert.Single(parsed.Pages);
+        Assert.Contains($"{label}: [REDACTED]", page);
+        Assert.DoesNotContain(date, page);
+        Assert.Equal(new DateOnly(2025, 1, 15), parsed.DetectedReportDate);
+    }
+
     [Fact]
     public void Organizes_source_fields_across_report_sections_without_interpreting_values()
     {
@@ -292,7 +316,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
             "Experian Credit Report",
             $"Report Date: {reportDate:MM/dd/yyyy}",
             "SSN: 123-45-6789",
-            "Date of Birth: 01/02/1980",
+            "Date of Birth: 1980-01-02",
             "Account Number: 123456789012",
             "Account Number: 1234-ABCD-5678",
             "Creditor: Nelnet Student Loan",
@@ -305,7 +329,8 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         var previewText = string.Join('\n', preview.Pages);
         Assert.Contains("Nelnet Student Loan", previewText);
         Assert.DoesNotContain("123-45-6789", previewText);
-        Assert.DoesNotContain("01/02/1980", previewText);
+        Assert.Contains("Date of Birth: [REDACTED]", previewText);
+        Assert.DoesNotContain("1980-01-02", previewText);
         Assert.DoesNotContain("1234-ABCD-5678", previewText);
 
         await using (var db = fx.Finance())
@@ -323,6 +348,11 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
                         StringComparison.Ordinal
                     )
                     .Replace("SSN: [REDACTED]", "SSN: 123-45-6789", StringComparison.Ordinal)
+                    .Replace(
+                        "Date of Birth: [REDACTED]",
+                        "Date of Birth: 1980/01/02",
+                        StringComparison.Ordinal
+                    )
             )
             .ToArray();
         var saved = await flow.ConfirmAsync(
@@ -381,6 +411,8 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
                 data
             );
             Assert.DoesNotContain("123-45-6789", data);
+            Assert.DoesNotContain("1980-01-02", data);
+            Assert.DoesNotContain("1980/01/02", data);
             Assert.DoesNotContain("1234-ABCD-5678", data);
             var search = await tools.SearchCreditReportData(
                 saved.ReportId.ToString(),

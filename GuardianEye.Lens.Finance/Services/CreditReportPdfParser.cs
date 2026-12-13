@@ -354,7 +354,7 @@ public sealed partial class CreditReportPdfParser
     private static partial Regex SocialSecurityNumber();
 
     [GeneratedRegex(
-        @"(?i)(\b(?:date\s+of\s+birth|birth\s+date|DOB|D\.O\.B\.)\s*[:#]?\s*)(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|[A-Z]+\s+\d{1,2},?\s+\d{4})"
+        @"(?i)(\b(?:date\s+of\s+birth|birth\s+date|DOB|D\.O\.B\.)\s*[:#]?\s*)(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|[A-Z]+\s+\d{1,2},?\s+\d{4})"
     )]
     private static partial Regex DateOfBirth();
 
