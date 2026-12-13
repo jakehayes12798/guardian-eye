@@ -21,6 +21,8 @@ param(
     [uri]$PublicHealthUrl,
     [string]$PetsLensDll,
     [string]$HealthLensDll,
+    [ValidateNotNullOrEmpty()]
+    [string]$DiagnosticLogPath = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GuardianEye/Logs/host-health.log'),
     [switch]$EventLog
 )
 
@@ -47,7 +49,16 @@ function Test-HealthResponse([uri]$Url, [bool]$Local) {
     } catch {
         $status = $_.Exception.Response.StatusCode
         if ($status) { throw "Health endpoint returned HTTP $([int]$status)." }
-        throw 'Health endpoint did not complete the HTTP request within the network checks. Check connectivity and TLS.'
+        $diagnostic = $_.Exception.ToString()
+        $probeName = if ($Local) { 'Local Gateway' } else { 'Public Gateway' }
+        try {
+            $logFile = [IO.Path]::GetFullPath($DiagnosticLogPath)
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($logFile)) | Out-Null
+            [IO.File]::AppendAllText($logFile, "[$([DateTimeOffset]::UtcNow.ToString('o'))] $probeName`n$diagnostic`n")
+        } catch {
+            throw "Health endpoint did not complete the HTTP request. The diagnostic log could not be written ($($_.Exception.GetBaseException().GetType().Name)). Check -DiagnosticLogPath and the monitor account's write permissions."
+        }
+        throw 'Health endpoint did not complete the HTTP request. See the monitor diagnostic log for the cause (default: LocalAppData/GuardianEye/Logs/host-health.log under the monitor account).'
     }
 
     try {
@@ -58,6 +69,41 @@ function Test-HealthResponse([uri]$Url, [bool]$Local) {
     if ($response.StatusCode -ne 200 -or $body.status -cne 'ok') {
         throw 'Health response must have HTTP 200 and status ok.'
     }
+}
+
+function Get-StorageAvailableBytes([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if (-not $item -or $item.PSProvider.Name -ne 'FileSystem' -or -not $item.PSIsContainer) {
+        throw 'The configured path is missing, inaccessible, or is not a filesystem directory.'
+    }
+
+    if (-not ('GuardianEye.HostStorage' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace GuardianEye
+{
+    public static class HostStorage
+    {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool GetDiskFreeSpaceEx(
+            string directory, out ulong available, out ulong total, out ulong free);
+
+        public static ulong GetAvailableBytes(string directory)
+        {
+            ulong available, total, free;
+            if (!GetDiskFreeSpaceEx(directory, out available, out total, out free))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return available;
+        }
+    }
+}
+'@
+    }
+
+    # A directory path lets Windows select the volume mounted there, including mounted folders.
+    [GuardianEye.HostStorage]::GetAvailableBytes($item.FullName.TrimEnd('\') + '\')
 }
 
 function Test-LensReadiness([string]$Dll) {
@@ -107,9 +153,7 @@ $results = @(
     }
     for ($index = 0; $index -lt $StoragePath.Count; $index++) {
         Check "Storage path $($index + 1)" {
-            $item = Get-Item -LiteralPath $StoragePath[$index] -ErrorAction SilentlyContinue
-            $free = $item.PSDrive.Free
-            if ($null -eq $free) { throw 'The configured path is missing, inaccessible, or has no free-space reading.' }
+            $free = Get-StorageAvailableBytes $StoragePath[$index]
             if ($free -lt $MinimumFreeGiB * 1GB) {
                 throw "Volume has $([math]::Round($free / 1GB, 2)) GiB free, below the $MinimumFreeGiB GiB threshold."
             }
