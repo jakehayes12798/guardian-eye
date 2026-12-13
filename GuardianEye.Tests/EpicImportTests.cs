@@ -134,6 +134,47 @@ public class EpicImportTests(DbFixture fx)
             .ImportAsync(fx.HouseholdId, subject, prov, "standard", name, "Epic FHIR sync");
     }
 
+    /// <summary>Two observations with the same code and day remain separate facts when their effective times differ.</summary>
+    [DbFact]
+    public async Task SameDayObservationsWithDifferentTimesHaveDistinctClaims()
+    {
+        var owner = fx.NewPerson();
+        var provider = await NewProvider();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        JsonElement Observation(string id, string effectiveAt) =>
+            J(
+                "{\"resourceType\":\"Observation\",\"id\":\""
+                    + id
+                    + "\",\"subject\":{\"reference\":\"Patient/synthetic-person\"},\"status\":\"final\",\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"8480-6\",\"display\":\"Synthetic systolic pressure\"}]},\"effectiveDateTime\":\""
+                    + effectiveAt
+                    + "\",\"valueQuantity\":{\"value\":120,\"unit\":\"mmHg\",\"system\":\"http://unitsofmeasure.org\",\"code\":\"mm[Hg]\"}}"
+            );
+
+        await ImportBundle(
+            owner.Id,
+            provider,
+            $"same-day-observations-{tag}.json",
+            [
+                Observation("observation-morning-" + tag, "2026-06-02T08:00:00Z"),
+                Observation("observation-evening-" + tag, "2026-06-02T20:00:00Z"),
+            ]
+        );
+
+        await using var health = fx.Health();
+        var observations = await health
+            .Resources.Where(r => r.SubjectId == owner.Id && r.ResourceType == "Observation")
+            .ToListAsync();
+        Assert.Equal(2, observations.Count);
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c => c.SubjectId == owner.Id && c.Lens == "health")
+            .ToListAsync();
+        Assert.Equal(2, claims.Count);
+        Assert.Equal(2, claims.Select(c => c.FactKey).Distinct().Count());
+        Assert.All(claims, c => Assert.True(c.IsEffective));
+        Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
+    }
+
     /// <summary>Equivalent provider data ignores FHIR source metadata and a claim replay updates its linked resource instead of duplicating it.</summary>
     [DbFact]
     public async Task ClinicallyEquivalentProviderVersionsShareNormalizedClaimValues()

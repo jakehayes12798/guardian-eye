@@ -24,7 +24,10 @@ public partial class AddHealthClaimProvenance : Migration
             WITH facts AS (
                 SELECT r."Id" AS resource_id, gen_random_uuid() AS claim_id, r."HouseholdId" AS household_id,
                        r."SubjectId" AS subject_id,
-                       concat_ws('|', r."ResourceType", coalesce(r."CodeSystem", ''), coalesce(r."Code", r."Display", ''), coalesce(to_char(r."EffectiveAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD'), '')) AS fact_key,
+                       concat_ws('|', r."ResourceType", coalesce(r."CodeSystem", ''), coalesce(r."Code", r."Display", ''),
+                           CASE WHEN r."ResourceType" = 'Observation'
+                                THEN coalesce(to_char(r."EffectiveAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '')
+                                ELSE coalesce(to_char(r."EffectiveAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD'), '') END) AS fact_key,
                        r."Resource" AS fact_value, r."SourceType" AS source_kind,
                        concat_ws(':', r."SourceType", coalesce(r."ProviderId"::text, 'unknown'), r."FhirId") AS source,
                        coalesce(d."ImportedAt", r."IngestedAt") AS asserted_at,

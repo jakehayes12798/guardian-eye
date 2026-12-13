@@ -790,6 +790,40 @@ public partial class HealthTools(
         );
     }
 
+    private static bool IsActiveSelfReportedFact(HealthResource resource)
+    {
+        using var document = JsonDocument.Parse(resource.Resource);
+        var root = document.RootElement;
+        if (
+            resource.ResourceType is "MedicationStatement" or "MedicationRequest"
+            && root.TryGetProperty("status", out var status)
+        )
+            return status.GetString() == "active";
+        if (resource.ResourceType is "Condition" or "AllergyIntolerance")
+        {
+            if (
+                root.TryGetProperty("verificationStatus", out var verification)
+                && verification.TryGetProperty("coding", out var verificationCoding)
+                && verificationCoding
+                    .EnumerateArray()
+                    .Any(c =>
+                        c.TryGetProperty("code", out var code)
+                        && code.GetString() is "entered-in-error" or "refuted"
+                    )
+            )
+                return false;
+            return root.TryGetProperty("clinicalStatus", out var clinicalStatus)
+                && clinicalStatus.TryGetProperty("coding", out var coding)
+                && coding
+                    .EnumerateArray()
+                    .Any(c =>
+                        c.TryGetProperty("code", out var code)
+                        && code.GetString() is "active" or "recurrence" or "relapse"
+                    );
+        }
+        return true;
+    }
+
     private static DateTimeOffset? ParseDate(string? s) =>
         string.IsNullOrWhiteSpace(s)
             ? null
@@ -1141,6 +1175,7 @@ public partial class HealthTools(
             )
             .OrderBy(r => r.Display)
             .ToListAsync();
+        selfReports = selfReports.Where(IsActiveSelfReportedFact).ToList();
         if (selfReports.Count > 0)
         {
             var reporters = await core

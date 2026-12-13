@@ -128,6 +128,36 @@ public class SelfReportedHealthTests(DbFixture fixture)
         Assert.Equal(4, await db.Resources.CountAsync(r => r.SubjectId == person.Id));
     }
 
+    /// <summary>Resolved conditions and stopped medications are absent from the current self-reported list.</summary>
+    [DbFact]
+    public async Task CurrentListOmitsInactiveSelfReportedFacts()
+    {
+        var person = fixture.NewPerson("SyntheticInactiveFacts");
+        var tools = fixture.Get<HealthTools>();
+        using (DbFixture.As(person.Login))
+        {
+            await tools.AddSelfReportedHealthFact(
+                "{\"resourceType\":\"MedicationStatement\",\"status\":\"stopped\",\"medicationCodeableConcept\":{\"text\":\"Synthetic stopped medicine\"}}"
+            );
+            await tools.AddSelfReportedHealthFact(
+                "{\"resourceType\":\"Condition\",\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"resolved\"}]},\"code\":{\"text\":\"Synthetic resolved condition\"}}"
+            );
+
+            var medications = await tools.GetCurrentHealthList("medications");
+            var problems = await tools.GetCurrentHealthList("problems");
+            Assert.DoesNotContain(
+                "Synthetic stopped medicine",
+                medications,
+                StringComparison.Ordinal
+            );
+            Assert.DoesNotContain(
+                "Synthetic resolved condition",
+                problems,
+                StringComparison.Ordinal
+            );
+        }
+    }
+
     /// <summary>Correcting a resource cannot lower inherited sensitivity or expose it through standard health sharing.</summary>
     [DbFact]
     public async Task CorrectingSelfReportPreservesItsExistingSensitivityTier()

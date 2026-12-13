@@ -329,6 +329,7 @@ public class HealthImporter(
             );
             var version = 1;
             var isUpdate = false;
+            var effectiveAt = FhirFields.Effective(resource, type);
             if (current is not null)
             {
                 current.IsCurrent = false;
@@ -346,7 +347,7 @@ public class HealthImporter(
                 FhirId = fhirId,
                 Version = version,
                 Resource = raw,
-                EffectiveAt = FhirFields.Effective(resource, type),
+                EffectiveAt = effectiveAt,
                 CodeSystem = system,
                 Code = code,
                 Display = display,
@@ -361,15 +362,19 @@ public class HealthImporter(
                 ContentHash = hash,
                 MappingVersion = MapperVersion,
             };
+            var effectiveFactKey =
+                type == "Observation" && effectiveAt is { } observationTime
+                    ? observationTime.UtcDateTime.ToString(
+                        "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'",
+                        CultureInfo.InvariantCulture
+                    )
+                    : effectiveAt?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
             var factKey = string.Join(
                 '|',
                 type,
                 system ?? "",
                 code ?? display ?? "",
-                FhirFields
-                    .Effective(resource, type)
-                    ?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-                    ?? ""
+                effectiveFactKey
             );
             var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
             if (type is not ("Provenance" or "List" or "DocumentReference"))
