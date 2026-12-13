@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
+using GuardianEye.Lens.Finance.Models;
 using GuardianEye.Lens.Finance.Services;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
@@ -228,7 +229,7 @@ public class FinanceTools(
                 );
 
         await using var db = await dbFactory.CreateDbContextAsync();
-        var q = db.Transactions.AsNoTracking().Where(t => t.SubjectId == subject.Id && t.IsCurrent);
+        var q = CurrentTransactions(db, subject.Id);
         if (account is { } a)
             q = q.Where(t => t.FinanceAccountId == a);
         if (fromDate is { } f)
@@ -271,6 +272,167 @@ public class FinanceTools(
             }
         );
     }
+
+    /// <summary>Summarizes stored, posted spending by month, currency, category and merchant.</summary>
+    /// <param name="fromMonth">First calendar month in yyyy-MM format.</param>
+    /// <param name="toMonth">Optional last calendar month, inclusive. Defaults to the first month.</param>
+    /// <param name="person">An authorized person reference, or null for the caller.</param>
+    /// <returns>JSON containing monthly totals, category totals, and top merchants for each currency.</returns>
+    /// <exception cref="ArgumentException">The month format or the requested range is invalid.</exception>
+    [
+        McpServerTool(Name = "get_spending_summary", ReadOnly = true),
+        Description(
+            "Summarizes stored gross spending by calendar month, Plaid category, and top merchants. Use this for where-the-money-went questions and merchant trends. Returns each currency separately. Excludes pending charges, credits, transfers and credit card payments."
+        )
+    ]
+    public async Task<string> GetSpendingSummary(
+        [Description("First month, yyyy-MM.")] string fromMonth,
+        [Description(
+            "Last month, yyyy-MM, inclusive. Defaults to the first month; up to 12 months."
+        )]
+            string? toMonth = null,
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
+    {
+        var first = ParseSpendingMonth(fromMonth, nameof(fromMonth));
+        var last = toMonth is null ? first : ParseSpendingMonth(toMonth, nameof(toMonth));
+        if (last < first || (last.Year - first.Year) * 12 + last.Month - first.Month >= 12)
+            throw new ArgumentException(
+                "The spending summary range is reversed or longer than 12 months. Choose an end month on or after the start month and keep the range within 12 calendar months."
+            );
+        var lastDay = new DateOnly(
+            last.Year,
+            last.Month,
+            DateTime.DaysInMonth(last.Year, last.Month)
+        );
+
+        const string tool = "get_spending_summary";
+        var (subject, caller) = await access.ResolveAsync(person, tool);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var snapshot = await db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead
+        );
+        var spending = CurrentTransactions(db, subject.Id)
+            .Where(t =>
+                t.Date >= first
+                && t.Date <= lastDay
+                && !t.Pending
+                && t.Amount > 0
+                && t.CategoryPrimary != "TRANSFER_OUT"
+                && t.CategoryPrimary != "TRANSFER_IN"
+                && t.CategoryDetailed != "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"
+            );
+        var priced = spending.Where(t => t.IsoCurrencyCode != null && t.IsoCurrencyCode != "");
+        var categories = await priced
+            .GroupBy(t => new
+            {
+                t.Date.Year,
+                t.Date.Month,
+                Currency = t.IsoCurrencyCode,
+                Category = t.CategoryPrimary,
+            })
+            .Select(g => new
+            {
+                g.Key,
+                amount = g.Sum(t => t.Amount),
+                count = g.Count(),
+            })
+            .ToListAsync();
+        var merchants = await priced
+            .Where(t => t.MerchantName != null && t.MerchantName.Trim() != "")
+            .GroupBy(t => new
+            {
+                t.Date.Year,
+                t.Date.Month,
+                Currency = t.IsoCurrencyCode,
+                Merchant = t.MerchantName!.Trim().ToUpper(),
+            })
+            .Select(g => new
+            {
+                g.Key,
+                merchant = g.Min(t => t.MerchantName!.Trim()),
+                amount = g.Sum(t => t.Amount),
+                count = g.Count(),
+            })
+            .ToListAsync();
+        var missingCurrencyCount = await spending.CountAsync(t =>
+            t.IsoCurrencyCode == null || t.IsoCurrencyCode == ""
+        );
+        await snapshot.CommitAsync();
+        await access.LogReadAsync(caller, subject.Id, tool, categories.Sum(c => c.count));
+        var merchantsByMonth = merchants.ToLookup(m => (m.Key.Year, m.Key.Month, m.Key.Currency));
+        return Ser(
+            new
+            {
+                person = subject.Name,
+                fromMonth = first.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                toMonth = last.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                note = "Gross spending from stored, posted transactions. Credits (including refunds), known transfers, credit card payments, and rows without currency are excluded. Months with no matching spending are omitted.",
+                missingCurrencyCount,
+                months = categories
+                    .GroupBy(c => (c.Key.Year, c.Key.Month, c.Key.Currency))
+                    .OrderBy(g => g.Key.Year)
+                    .ThenBy(g => g.Key.Month)
+                    .ThenBy(g => g.Key.Currency, StringComparer.Ordinal)
+                    .Select(g =>
+                    {
+                        var rankedMerchants = merchantsByMonth[g.Key]
+                            .OrderByDescending(m => m.amount)
+                            .ThenBy(m => m.merchant, StringComparer.Ordinal)
+                            .ToList();
+                        return new
+                        {
+                            month = new DateOnly(g.Key.Year, g.Key.Month, 1).ToString(
+                                "yyyy-MM",
+                                CultureInfo.InvariantCulture
+                            ),
+                            currency = g.Key.Currency,
+                            total = g.Sum(c => c.amount),
+                            transactionCount = g.Sum(c => c.count),
+                            categories = g.OrderByDescending(c => c.amount)
+                                .ThenBy(c => c.Key.Category, StringComparer.Ordinal)
+                                .Select(c => new
+                                {
+                                    category = c.Key.Category ?? "Uncategorized",
+                                    c.amount,
+                                    c.count,
+                                }),
+                            topMerchants = rankedMerchants
+                                .Take(20)
+                                .Select(m => new
+                                {
+                                    m.merchant,
+                                    m.amount,
+                                    m.count,
+                                }),
+                            merchantsTruncated = rankedMerchants.Count > 20,
+                        };
+                    }),
+            }
+        );
+    }
+
+    private static DateOnly ParseSpendingMonth(string? month, string parameter) =>
+        DateOnly.TryParseExact(
+            month?.Trim() + "-01",
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var date
+        )
+            ? date
+            : throw new ArgumentException(
+                $"The spending summary could not read {parameter}. Supply a calendar month as yyyy-MM, such as 2026-12.",
+                parameter
+            );
+
+    private static IQueryable<FinanceTransaction> CurrentTransactions(
+        FinanceDbContext db,
+        Guid subjectId
+    ) => db.Transactions.AsNoTracking().Where(t => t.SubjectId == subjectId && t.IsCurrent);
 
     [
         McpServerTool(Name = "sync_finance_item"),

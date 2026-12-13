@@ -163,6 +163,7 @@ public static class GatewayPolicy
         "list_finance_shares",
         "get_account_balances",
         "get_transactions",
+        "get_spending_summary",
         "search_media",
         "get_media_link",
         "get_guardianeye_version",

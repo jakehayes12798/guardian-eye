@@ -198,6 +198,128 @@ public class FinanceTests(DbFixture fx)
         await fx.Get<FinanceIngestor>()
             .RunAsync(item.HouseholdId, item.SubjectId, item.Id, page, accounts, "test", default);
 
+    /// <summary>Checks spending filters, currency separation, merchant aggregation, and month boundaries.</summary>
+    [DbFact]
+    public async Task Spending_summary_uses_only_current_posted_outflows_in_the_requested_months()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var corrected = Uid("corrected");
+        var removed = Uid("removed");
+        await Ingest(
+            item,
+            Page(
+                added:
+                [
+                    Txn(corrected, acc, 99m, "Example Cafe"),
+                    Txn(Uid("same-merchant"), acc, 5m, " example cafe "),
+                    Txn(Uid("uncategorized"), acc, 2m) with
+                    {
+                        CategoryPrimary = null,
+                        MerchantName = null,
+                    },
+                    Txn(removed, acc, 80m),
+                    Txn(Uid("pending"), acc, 40m, pending: true),
+                    Txn(Uid("refund"), acc, -2m),
+                    Txn(Uid("transfer"), acc, 60m) with
+                    {
+                        CategoryPrimary = "TRANSFER_OUT",
+                    },
+                    Txn(Uid("card"), acc, 70m) with
+                    {
+                        CategoryDetailed = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+                    },
+                    Txn(Uid("eur"), acc, 8m) with
+                    {
+                        IsoCurrencyCode = "EUR",
+                    },
+                    Txn(Uid("unknown"), acc, 90m) with
+                    {
+                        IsoCurrencyCode = null,
+                    },
+                    Txn(Uid("previous"), acc, 3m, "Example Cafe") with
+                    {
+                        Date = new DateOnly(2026, 11, 30),
+                    },
+                    Txn(Uid("after"), acc, 200m) with
+                    {
+                        Date = new DateOnly(2027, 1, 1),
+                    },
+                ]
+            ),
+            Account(acc)
+        );
+        await Ingest(
+            item,
+            Page(modified: [Txn(corrected, acc, 10m, "Example Cafe")], removed: [removed]),
+            Account(acc)
+        );
+        var tools = fx.Get<FinanceTools>();
+
+        using var who = DbFixture.As(person.Login);
+        using var response = JsonDocument.Parse(
+            await tools.GetSpendingSummary("2026-11", "2026-12")
+        );
+        var result = response.RootElement;
+        var months = result.GetProperty("months");
+        Assert.Equal(3, months.GetArrayLength());
+        Assert.Equal(1, result.GetProperty("missingCurrencyCount").GetInt32());
+
+        Assert.Equal("2026-11", months[0].GetProperty("month").GetString());
+        Assert.Equal(3m, months[0].GetProperty("total").GetDecimal());
+        Assert.Equal("EUR", months[1].GetProperty("currency").GetString());
+        Assert.Equal(8m, months[1].GetProperty("total").GetDecimal());
+
+        var december = months[2];
+        Assert.Equal("2026-12", december.GetProperty("month").GetString());
+        Assert.Equal("USD", december.GetProperty("currency").GetString());
+        Assert.Equal(17m, december.GetProperty("total").GetDecimal());
+        Assert.Equal(3, december.GetProperty("transactionCount").GetInt32());
+        var merchant = Assert.Single(december.GetProperty("topMerchants").EnumerateArray());
+        Assert.Equal(15m, merchant.GetProperty("amount").GetDecimal());
+        Assert.Equal(2, merchant.GetProperty("count").GetInt32());
+        var categories = december.GetProperty("categories");
+        Assert.Equal("FOOD_AND_DRINK", categories[0].GetProperty("category").GetString());
+        Assert.Equal("Uncategorized", categories[1].GetProperty("category").GetString());
+
+        using var empty = JsonDocument.Parse(await tools.GetSpendingSummary("2026-10"));
+        Assert.Empty(empty.RootElement.GetProperty("months").EnumerateArray());
+    }
+
+    /// <summary>Checks the public tool rejects invalid month formats and unsafe ranges before querying.</summary>
+    [Theory]
+    [InlineData("2026-00", null, "yyyy-MM")]
+    [InlineData("2026-1", null, "yyyy-MM")]
+    [InlineData("2026-01", "2026-01-02", "yyyy-MM")]
+    [InlineData("2026-12", "2026-11", "12 months")]
+    [InlineData("2026-01", "2027-01", "12 months")]
+    public async Task Spending_summary_validates_range(
+        string start,
+        string? end,
+        string expectedMessage
+    )
+    {
+        var tools = new FinanceTools(null!, null!);
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            tools.GetSpendingSummary(start, end)
+        );
+        Assert.Contains(expectedMessage, error.Message);
+    }
+
+    /// <summary>Checks Gateway read-only approval and denies another person's summary without a grant.</summary>
+    [DbFact]
+    public async Task Spending_summary_respects_finance_access_and_gateway_policy()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "get_spending_summary"));
+        Assert.False(GatewayPolicy.Allows(null, "get_spending_summary"));
+        var owner = fx.NewPerson();
+        var stranger = fx.NewPerson();
+        var tools = fx.Get<FinanceTools>();
+        using var who = DbFixture.As(stranger.Login);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            tools.GetSpendingSummary("2026-12", person: owner.Id.ToString())
+        );
+    }
+
     [DbFact]
     public async Task Replaying_the_same_page_adds_nothing()
     {
