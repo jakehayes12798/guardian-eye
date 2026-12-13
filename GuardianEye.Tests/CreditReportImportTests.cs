@@ -176,7 +176,10 @@ public sealed class CreditReportPdfParserTests
     }
 
     internal static byte[] SyntheticPdfWithMisalignedWords() =>
-        BuildPdf("BT /F1 12 Tf 130 720 Td ($123) Tj 1 0 0 1 72 719.5 Tm (Balance:) Tj ET");
+        BuildPdf(
+            "BT /F1 12 Tf 14 TL 72 760 Td (Experian Credit Report) Tj T* (This synthetic report includes enough selectable text for validation.) Tj ET "
+                + "BT /F1 12 Tf 130 720 Td ($123) Tj 1 0 0 1 72 719.5 Tm (Balance:) Tj ET"
+        );
 
     private static byte[] BuildPdf(string content)
     {
