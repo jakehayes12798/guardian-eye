@@ -226,6 +226,25 @@ Which version is running: every build is stamped with its git version. Ask the a
 
 Audit trail: every create, update, import and delete is in `pets.change_log` with before and after values, who did it and where from. It is append-only: the database refuses updates and deletes on it. The gateway log also records each remote tool call and who made it, without the arguments.
 
+### Monitor the Windows host
+
+Run `scripts/check-host-health.ps1` as the account that runs the local Lenses. Provide every distinct local volume that holds the database, documents, logs or backups by passing one existing directory per volume. Pass the published Pets and Health DLL paths for the Lenses you use. Supply the public HTTPS health URL to check Funnel reachability from the Windows host.
+
+```powershell
+.\scripts\check-host-health.ps1 -StoragePath C:\GuardianEye\documents,D:\GuardianEye\backups `
+  -MinimumFreeGiB 10 -PetsLensDll C:\GuardianEye\pets\GuardianEye.Lens.Pets.dll `
+  -HealthLensDll C:\GuardianEye\health\GuardianEye.Lens.Health.dll `
+  -PublicHealthUrl 'https://example.invalid/healthz'
+```
+
+Replace the example paths and public address. Set `-PgIsReady` and `-PostgresPort` if PostgreSQL uses a different installation or port. The Lens checks use each installed Lens's DB configuration and require the same Bitwarden access as the corresponding local Lens. They check migrations without applying them. The local Gateway health endpoint checks the running process. Pair this with a periodic authorized read-only MCP check for any in-process Lens you use.
+
+When a Gateway request fails without an HTTP response, read `%LOCALAPPDATA%\GuardianEye\Logs\host-health.log` under the monitor account for details such as DNS, TLS, or timeout errors. Use `-DiagnosticLogPath` to put the log in a different private location writable by that account. Keep its contents private. The output and Application event refer to the log without including the underlying exception.
+
+For unattended checks, register the Application event source once in elevated Windows PowerShell using `New-EventLog -LogName Application -Source GuardianEyeHealth`. In Task Scheduler, run the script with Windows PowerShell and the verified arguments plus `-EventLog`, every five minutes. Use the Lens account and choose **Do not start a new instance** if a check is already running. Failures exit with code 1 and produce Application event **4601** under source **GuardianEyeHealth**. Set up your event-log monitor to notify on that source and ID. Verify one failure in a staging run by passing an unrealistically high free-space threshold, then repeat with the real threshold and check for exit code 0.
+
+Also configure an independent HTTPS monitor to check the public `/healthz` from outside the household and notify the operator on repeated failures. It should expect HTTP 200 with a JSON `status` of `ok`. The outside monitor covers outages that prevent Windows from running tasks or sending events.
+
 ## 8. Host replacement recovery
 
 Use this sequence to restore GuardianEye on a replacement host:
