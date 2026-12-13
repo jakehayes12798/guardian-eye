@@ -829,9 +829,7 @@ public class FinanceTests(DbFixture fx)
         async Task<Dictionary<Guid, bool>> Shares((Guid Id, string Login, string Name) caller)
         {
             using (DbFixture.As(caller.Login))
-            using (
-                var response = JsonDocument.Parse(await tools.ListFinanceShares())
-            )
+            using (var response = JsonDocument.Parse(await tools.ListFinanceShares()))
             {
                 return response
                     .RootElement.GetProperty("people")
@@ -844,42 +842,30 @@ public class FinanceTests(DbFixture fx)
         }
 
         void AssertShares(Dictionary<Guid, bool> expected, Dictionary<Guid, bool> actual) =>
-            Assert.Equal(
-                expected.OrderBy(pair => pair.Key),
-                actual.OrderBy(pair => pair.Key)
-            );
+            Assert.Equal(expected.OrderBy(pair => pair.Key), actual.OrderBy(pair => pair.Key));
 
         var standardShares = await Shares(standard);
         AssertShares(
-            new Dictionary<Guid, bool>
-            {
-                [standard.Id] = true,
-                [target.Id] = false,
-            },
+            new Dictionary<Guid, bool> { [standard.Id] = true, [target.Id] = false },
             standardShares
         );
 
         var sensitiveShares = await Shares(sensitive);
         AssertShares(
-            new Dictionary<Guid, bool>
-            {
-                [sensitive.Id] = true,
-                [target.Id] = true,
-            },
+            new Dictionary<Guid, bool> { [sensitive.Id] = true, [target.Id] = true },
             sensitiveShares
         );
 
         var guardianShares = await Shares(guardian);
         AssertShares(
-            new Dictionary<Guid, bool>
-            {
-                [guardian.Id] = true,
-                [target.Id] = true,
-            },
+            new Dictionary<Guid, bool> { [guardian.Id] = true, [target.Id] = true },
             guardianShares
         );
 
-        AssertShares(new Dictionary<Guid, bool> { [healthOnly.Id] = true }, await Shares(healthOnly));
+        AssertShares(
+            new Dictionary<Guid, bool> { [healthOnly.Id] = true },
+            await Shares(healthOnly)
+        );
         AssertShares(new Dictionary<Guid, bool> { [revoked.Id] = true }, await Shares(revoked));
         AssertShares(new Dictionary<Guid, bool> { [expired.Id] = true }, await Shares(expired));
         AssertShares(new Dictionary<Guid, bool> { [unrelated.Id] = true }, await Shares(unrelated));

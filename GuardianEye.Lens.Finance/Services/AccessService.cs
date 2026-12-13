@@ -26,7 +26,8 @@ public sealed record AccessibleSubject(Guid Id, string Name, string Relationship
 public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
 {
     public const string Domain = "finance";
-    private const string NoAccess = "The supplied person is not available for this Finance request. Check list_finance_shares and use one of its personId values.";
+    private const string NoAccess =
+        "The supplied person is not available for this Finance request. Check list_finance_shares and use one of its personId values.";
 
     public async Task<Caller> GetCallerAsync()
     {
@@ -165,7 +166,9 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
                         .Where(s => s.Kind == DataSubjectKind.Person)
                         .ToListAsync();
                     var exact = people
-                        .Where(s => s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                        .Where(s =>
+                            s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase)
+                        )
                         .ToList();
                     target = exact.Count == 1 ? exact[0].Id : null;
                 }

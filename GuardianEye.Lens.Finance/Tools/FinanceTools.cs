@@ -83,7 +83,7 @@ public class FinanceTools(
         [Description(
             "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
         )]
-        string? person = null
+            string? person = null
     )
     {
         var (subject, caller) = await access.ResolveAsync(person, "list_plaid_connections");
@@ -121,7 +121,7 @@ public class FinanceTools(
         [Description(
             "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
         )]
-        string? person = null
+            string? person = null
     )
     {
         var (subject, caller) = await access.ResolveAsync(person, "list_finance_accounts");
@@ -167,7 +167,7 @@ public class FinanceTools(
         [Description(
             "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
         )]
-        string? person = null
+            string? person = null
     )
     {
         var (subject, caller) = await access.ResolveAsync(person, "get_account_balances");
@@ -207,7 +207,7 @@ public class FinanceTools(
         [Description(
             "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
         )]
-        string? person = null,
+            string? person = null,
         string? accountId = null,
         [Description("yyyy-MM-dd")] string? from = null,
         [Description("yyyy-MM-dd")] string? to = null,
@@ -282,7 +282,7 @@ public class FinanceTools(
         [Description(
             "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
         )]
-        string? person = null,
+            string? person = null,
         string? institution = null
     )
     {
@@ -314,7 +314,7 @@ public class FinanceTools(
         [Description(
             "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
         )]
-        string? person = null,
+            string? person = null,
         string? reconnectItemId = null
     )
     {
