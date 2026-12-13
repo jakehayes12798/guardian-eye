@@ -72,3 +72,6 @@ try {
     Remove-Item -LiteralPath $probe -Force
     [IO.Directory]::Delete($dir)
 }
+
+# The last negative-path assertion leaves the child's expected exit 1 in LASTEXITCODE.
+exit 0
