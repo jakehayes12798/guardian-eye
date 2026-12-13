@@ -34,16 +34,18 @@ public sealed class CreditReportPdfParserTests
     public void Extracts_all_selectable_text_and_redacts_sensitive_identifiers()
     {
         var parsed = new CreditReportPdfParser().Parse(
-            new MemoryStream(SyntheticPdf(
-                "Experian Credit Report",
-                "Report Date: 01/15/2025",
-                "SSN: 123-45-6789",
-                "Date of Birth: 01/02/1980",
-                "Account Number: 1234 5678 9012",
-                "Acct No: AB1234567890",
-                "Account: 12345678",
-                "Creditor: Nelnet Student Loan"
-            ))
+            new MemoryStream(
+                SyntheticPdf(
+                    "Experian Credit Report",
+                    "Report Date: 01/15/2025",
+                    "SSN: 123-45-6789",
+                    "Date of Birth: 01/02/1980",
+                    "Account Number: 1234 5678 9012",
+                    "Acct No: AB1234567890",
+                    "Account: 12345678",
+                    "Creditor: Nelnet Student Loan"
+                )
+            )
         );
         var text = string.Join('\n', parsed.Pages);
 
@@ -100,17 +102,13 @@ public sealed class CreditReportPdfParserTests
             parsed.Sections,
             section =>
                 section.Category == "scores"
-                && section.Fields.Any(field =>
-                    field.Label == "FICO Score" && field.Value == "720"
-                )
+                && section.Fields.Any(field => field.Label == "FICO Score" && field.Value == "720")
         );
         Assert.Contains(
             parsed.Sections,
             section =>
                 section.Category == "tradelines"
-                && section.Fields.Any(field =>
-                    field.Label == "Balance" && field.Value == "$12,345"
-                )
+                && section.Fields.Any(field => field.Label == "Balance" && field.Value == "$12,345")
         );
         Assert.Contains(parsed.Sections, section => section.Category == "collections");
         Assert.Contains(parsed.Sections, section => section.Category == "inquiries");
@@ -151,11 +149,9 @@ public sealed class CreditReportPdfParserTests
 
     internal static byte[] SyntheticPdf(params string[] lines)
     {
-        var content = "BT /F1 12 Tf 14 TL 72 720 Td "
-            + string.Join(
-                " T* ",
-                lines.Select(line => $"({EscapePdfString(line)}) Tj")
-            )
+        var content =
+            "BT /F1 12 Tf 14 TL 72 720 Td "
+            + string.Join(" T* ", lines.Select(line => $"({EscapePdfString(line)}) Tj"))
             + " ET";
         var contentLength = Encoding.ASCII.GetByteCount(content);
         var objects = new[]
@@ -188,7 +184,8 @@ public sealed class CreditReportPdfParserTests
     }
 
     private static string EscapePdfString(string value) =>
-        value.Replace("\\", "\\\\", StringComparison.Ordinal)
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("(", "\\(", StringComparison.Ordinal)
             .Replace(")", "\\)", StringComparison.Ordinal);
 }
@@ -211,10 +208,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         string url;
         using (DbFixture.As(person.Login))
             (url, _, _) = await flow.StartAsync("me");
-        Assert.StartsWith(
-            "https://gateway.test.example/finance/credit-report/import#state=",
-            url
-        );
+        Assert.StartsWith("https://gateway.test.example/finance/credit-report/import#state=", url);
         var state = url[(url.IndexOf("#state=", StringComparison.Ordinal) + 7)..];
 
         var malformed = Encoding.ASCII.GetBytes("not a pdf");
@@ -243,22 +237,20 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         Assert.DoesNotContain("01/02/1980", previewText);
 
         await using (var db = fx.Finance())
-            Assert.Empty(await db.CreditReports.Where(report => report.SubjectId == person.Id).ToListAsync());
+            Assert.Empty(
+                await db.CreditReports.Where(report => report.SubjectId == person.Id).ToListAsync()
+            );
         await Assert.ThrowsAsync<CreditReportImportException>(() =>
             flow.ConfirmAsync(preview.DraftToken, "Experian", null, preview.Pages)
         );
-        var reviewedPages = preview.Pages
-            .Select(page =>
+        var reviewedPages = preview
+            .Pages.Select(page =>
                 page.Replace(
                         "Creditor: Nelnet Student Loan",
                         "Creditor: Nelnet Student Loan (verified)",
                         StringComparison.Ordinal
                     )
-                    .Replace(
-                        "SSN: [REDACTED]",
-                        "SSN: 123-45-6789",
-                        StringComparison.Ordinal
-                    )
+                    .Replace("SSN: [REDACTED]", "SSN: 123-45-6789", StringComparison.Ordinal)
             )
             .ToArray();
         var saved = await flow.ConfirmAsync(
@@ -270,9 +262,11 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         Assert.False(saved.WasDuplicate);
         await using (var db = fx.Finance())
         {
-            var audit = await db.ChangeLog.AsNoTracking().SingleAsync(entry =>
-                entry.RecordId == saved.ReportId && entry.Kind == "credit_report"
-            );
+            var audit = await db
+                .ChangeLog.AsNoTracking()
+                .SingleAsync(entry =>
+                    entry.RecordId == saved.ReportId && entry.Kind == "credit_report"
+                );
             Assert.Equal("import", audit.Action);
             Assert.DoesNotContain("Nelnet", audit.After);
             Assert.DoesNotContain("123-45-6789", audit.After);
@@ -281,8 +275,9 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         string duplicateUrl;
         using (DbFixture.As(person.Login))
             (duplicateUrl, _, _) = await flow.StartAsync("me");
-        var duplicateState =
-            duplicateUrl[(duplicateUrl.IndexOf("#state=", StringComparison.Ordinal) + 7)..];
+        var duplicateState = duplicateUrl[
+            (duplicateUrl.IndexOf("#state=", StringComparison.Ordinal) + 7)..
+        ];
         var duplicatePdf = CreditReportPdfParserTests.SyntheticPdf(
             "Experian Credit Report",
             $"Report Date: {reportDate:MM/dd/yyyy}",
@@ -308,7 +303,10 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
             var data = await tools.GetCreditReportData(saved.ReportId.ToString(), "me");
             Assert.Contains("Nelnet Student Loan (verified)", data);
             Assert.Contains("\"category\":\"tradelines\"", data);
-            Assert.Contains("\"label\":\"Creditor\",\"value\":\"Nelnet Student Loan (verified)\"", data);
+            Assert.Contains(
+                "\"label\":\"Creditor\",\"value\":\"Nelnet Student Loan (verified)\"",
+                data
+            );
             Assert.DoesNotContain("123-45-6789", data);
             var search = await tools.SearchCreditReportData(
                 saved.ReportId.ToString(),
@@ -359,21 +357,17 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.ListCreditReports(person.Name)
             );
-            using var balances = JsonDocument.Parse(
-                await tools.GetAccountBalances(person.Name)
-            );
+            using var balances = JsonDocument.Parse(await tools.GetAccountBalances(person.Name));
             Assert.False(
-                balances.RootElement.GetProperty("creditReportFreshness")
+                balances
+                    .RootElement.GetProperty("creditReportFreshness")
                     .GetProperty("available")
                     .GetBoolean()
             );
         }
         using (DbFixture.As(sensitiveShare.Login))
         {
-            Assert.Contains(
-                saved.ReportId.ToString(),
-                await tools.ListCreditReports(person.Name)
-            );
+            Assert.Contains(saved.ReportId.ToString(), await tools.ListCreditReports(person.Name));
         }
         using (DbFixture.As(person.Login))
         {
@@ -381,10 +375,12 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
             Assert.Contains("\"deleted\":true", deleted);
         }
         await using var verify = fx.Finance();
-        Assert.Empty(await verify.CreditReports.Where(report => report.SubjectId == person.Id).ToListAsync());
-        var deletionAudit = await verify.ChangeLog.AsNoTracking().SingleAsync(entry =>
-            entry.RecordId == saved.ReportId && entry.Action == "delete"
+        Assert.Empty(
+            await verify.CreditReports.Where(report => report.SubjectId == person.Id).ToListAsync()
         );
+        var deletionAudit = await verify
+            .ChangeLog.AsNoTracking()
+            .SingleAsync(entry => entry.RecordId == saved.ReportId && entry.Action == "delete");
         Assert.DoesNotContain("Nelnet", deletionAudit.Before);
     }
 
@@ -414,7 +410,10 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         {
             var due = JsonDocument.Parse(await tools.ListCreditReports("me"));
             Assert.True(due.RootElement.GetProperty("reminder").GetProperty("due").GetBoolean());
-            Assert.Contains("90 days old", due.RootElement.GetProperty("reminder").GetProperty("message").GetString());
+            Assert.Contains(
+                "90 days old",
+                due.RootElement.GetProperty("reminder").GetProperty("message").GetString()
+            );
         }
 
         await using (var db = fx.Finance())

@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using GuardianEye.Lens.Finance.Services;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
-using GuardianEye.Lens.Finance.Services;
 
 namespace GuardianEye.Gateway;
 
@@ -17,12 +17,14 @@ internal static class CreditReportUploadReader
         CancellationToken cancellationToken
     )
     {
-        if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var mediaType)
+        if (
+            !MediaTypeHeaderValue.TryParse(request.ContentType, out var mediaType)
             || !string.Equals(
                 mediaType.MediaType.Value,
                 "multipart/form-data",
                 StringComparison.OrdinalIgnoreCase
-            ))
+            )
+        )
             throw new CreditReportImportException(
                 "The upload request is not multipart form data. Return to the upload page and select a PDF."
             );
@@ -150,7 +152,5 @@ internal static class CreditReportUploadReader
 
     private static bool HasFileName(ContentDispositionHeaderValue disposition) =>
         !string.IsNullOrWhiteSpace(HeaderUtilities.RemoveQuotes(disposition.FileName).Value)
-        || !string.IsNullOrWhiteSpace(
-            HeaderUtilities.RemoveQuotes(disposition.FileNameStar).Value
-        );
+        || !string.IsNullOrWhiteSpace(HeaderUtilities.RemoveQuotes(disposition.FileNameStar).Value);
 }

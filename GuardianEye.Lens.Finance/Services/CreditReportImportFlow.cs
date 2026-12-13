@@ -79,10 +79,7 @@ public sealed class CreditReportImportFlow
     )
     {
         var (subject, caller) = await _access.ResolveAsync(person, "start_credit_report_import");
-        if (
-            caller.PersonId is not { } callerId
-            || !await CanManageAsync(callerId, subject.Id)
-        )
+        if (caller.PersonId is not { } callerId || !await CanManageAsync(callerId, subject.Id))
         {
             await _access.LogAsync(caller, subject.Id, "start_credit_report_import", "denied", 0);
             throw new UnauthorizedAccessException(
@@ -121,9 +118,7 @@ public sealed class CreditReportImportFlow
                 throw new CreditReportImportException(
                     $"The PDF must be between 1 byte and {MaximumPdfBytes / 1024 / 1024} MB. Choose a smaller AnnualCreditReport.com PDF and try again."
                 );
-            if (
-                pdfBytes.AsSpan(0, Math.Min(pdfBytes.Length, 1024)).IndexOf("%PDF-"u8) < 0
-            )
+            if (pdfBytes.AsSpan(0, Math.Min(pdfBytes.Length, 1024)).IndexOf("%PDF-"u8) < 0)
                 throw new CreditReportImportException(
                     "The selected file does not have a PDF signature. Download the bureau's PDF report and try again."
                 );
@@ -226,9 +221,7 @@ public sealed class CreditReportImportFlow
                 throw new CreditReportImportException(
                     $"Review all {activeDraft.Pages.Count} extracted pages before confirming. Return to the review page and try again."
                 );
-            var sanitizedPages = reviewedPages
-                .Select(CreditReportPdfParser.RedactText)
-                .ToArray();
+            var sanitizedPages = reviewedPages.Select(CreditReportPdfParser.RedactText).ToArray();
             var totalCharacters = sanitizedPages.Sum(page => page.Length);
             if (totalCharacters > CreditReportPdfParser.MaximumTextCharacters)
                 throw new CreditReportImportException(
@@ -253,15 +246,15 @@ public sealed class CreditReportImportFlow
             );
             var contentHash = Convert.ToHexString(
                 SHA256.HashData(
-                    Encoding.UTF8.GetBytes(
-                        $"{canonicalBureau}\n{asOf:yyyy-MM-dd}\n{pagesJson}"
-                    )
+                    Encoding.UTF8.GetBytes($"{canonicalBureau}\n{asOf:yyyy-MM-dd}\n{pagesJson}")
                 )
             );
             await using var db = await _financeFactory.CreateDbContextAsync();
-            var existing = await db.CreditReports.AsNoTracking().FirstOrDefaultAsync(report =>
-                report.SubjectId == activeDraft.SubjectId && report.ContentHash == contentHash
-            );
+            var existing = await db
+                .CreditReports.AsNoTracking()
+                .FirstOrDefaultAsync(report =>
+                    report.SubjectId == activeDraft.SubjectId && report.ContentHash == contentHash
+                );
             var duplicate = existing is not null;
             var report = existing;
             if (report is null)
@@ -325,10 +318,7 @@ public sealed class CreditReportImportFlow
     public async Task<string> DeleteAsync(string? person, string? reportId)
     {
         var (subject, caller) = await _access.ResolveAsync(person, "delete_credit_report");
-        if (
-            caller.PersonId is not { } callerId
-            || !await CanManageAsync(callerId, subject.Id)
-        )
+        if (caller.PersonId is not { } callerId || !await CanManageAsync(callerId, subject.Id))
         {
             await _access.LogAsync(caller, subject.Id, "delete_credit_report", "denied", 0);
             throw new CreditReportImportException(
@@ -397,7 +387,8 @@ public sealed class CreditReportImportFlow
     }
 
     private static string NewToken() =>
-        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        Convert
+            .ToBase64String(RandomNumberGenerator.GetBytes(32))
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');

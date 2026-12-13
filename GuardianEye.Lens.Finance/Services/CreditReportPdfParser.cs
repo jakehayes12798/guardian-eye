@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using GuardianEye.Lens.Finance.Models;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
-using GuardianEye.Lens.Finance.Models;
 
 namespace GuardianEye.Lens.Finance.Services;
 
@@ -61,7 +61,8 @@ public sealed partial class CreditReportPdfParser
                     $"The PDF has {document.NumberOfPages} pages; credit reports must have between 1 and {MaximumPages} pages. Download a shorter bureau report and try again."
                 );
 
-            var pages = document.GetPages()
+            var pages = document
+                .GetPages()
                 .Select(page => RedactText(ExtractPageText(page)))
                 .ToArray();
             var totalCharacters = pages.Sum(page => page.Length);
@@ -102,14 +103,18 @@ public sealed partial class CreditReportPdfParser
         var sanitized = page.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         sanitized = SocialSecurityNumber().Replace(sanitized, "$1[REDACTED]");
         sanitized = DateOfBirthLine().Replace(sanitized, "$1[REDACTED]");
-        sanitized = AccountNumber().Replace(
-            sanitized,
-            match => $"{match.Groups[1].Value}[ACCOUNT ENDING {LastFour(match.Groups[2].Value)}]"
-        );
-        sanitized = AlphanumericAccountNumber().Replace(
-            sanitized,
-            match => $"{match.Groups[1].Value}[ACCOUNT ENDING {LastFour(match.Groups[2].Value)}]"
-        );
+        sanitized = AccountNumber()
+            .Replace(
+                sanitized,
+                match =>
+                    $"{match.Groups[1].Value}[ACCOUNT ENDING {LastFour(match.Groups[2].Value)}]"
+            );
+        sanitized = AlphanumericAccountNumber()
+            .Replace(
+                sanitized,
+                match =>
+                    $"{match.Groups[1].Value}[ACCOUNT ENDING {LastFour(match.Groups[2].Value)}]"
+            );
         sanitized = LongNumber().Replace(sanitized, "[REDACTED LONG NUMBER]");
         return sanitized;
     }
@@ -118,9 +123,7 @@ public sealed partial class CreditReportPdfParser
     /// <param name="pages">The reviewed, sanitized page text.</param>
     /// <returns>Section records covering all non-empty source lines without interpreting their values.</returns>
     /// <exception cref="ArgumentNullException">When <paramref name="pages"/> is null.</exception>
-    public static IReadOnlyList<CreditReportSection> ExtractSections(
-        IReadOnlyList<string> pages
-    )
+    public static IReadOnlyList<CreditReportSection> ExtractSections(IReadOnlyList<string> pages)
     {
         ArgumentNullException.ThrowIfNull(pages);
         var sections = new List<CreditReportSection>();
@@ -304,7 +307,9 @@ public sealed partial class CreditReportPdfParser
             CreditReportBureaus.Equifax,
             CreditReportBureaus.Experian,
             CreditReportBureaus.TransUnion,
-        }.Where(bureau => text.Contains(bureau, StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+            .Where(bureau => text.Contains(bureau, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
 
@@ -324,21 +329,29 @@ public sealed partial class CreditReportPdfParser
             : null;
     }
 
-    [GeneratedRegex(@"(?im)(\b(?:SSN|social security(?: number)?)\s*[:#]?\s*)\d{3}[- ]?\d{2}[- ]?\d{4}\b")]
+    [GeneratedRegex(
+        @"(?im)(\b(?:SSN|social security(?: number)?)\s*[:#]?\s*)\d{3}[- ]?\d{2}[- ]?\d{4}\b"
+    )]
     private static partial Regex SocialSecurityNumber();
 
     [GeneratedRegex(@"(?im)^(\s*(?:date of birth|DOB)\s*[:#]?\s*).*$")]
     private static partial Regex DateOfBirthLine();
 
-    [GeneratedRegex(@"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([0-9X*][0-9X* -]{2,33}[0-9X*])\b")]
+    [GeneratedRegex(
+        @"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([0-9X*][0-9X* -]{2,33}[0-9X*])\b"
+    )]
     private static partial Regex AccountNumber();
 
-    [GeneratedRegex(@"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([A-Z0-9X*]{4,24})\b")]
+    [GeneratedRegex(
+        @"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([A-Z0-9X*]{4,24})\b"
+    )]
     private static partial Regex AlphanumericAccountNumber();
 
     [GeneratedRegex(@"(?<!\d)(?:\d[ -]?){9,20}(?!\d)")]
     private static partial Regex LongNumber();
 
-    [GeneratedRegex(@"(?i)\b(?:report\s*(?:date|as of|prepared on)|date of report)\s*[:#-]?\s*(?<date>\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|[A-Z]+\s+\d{1,2},?\s+\d{4})")]
+    [GeneratedRegex(
+        @"(?i)\b(?:report\s*(?:date|as of|prepared on)|date of report)\s*[:#-]?\s*(?<date>\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|[A-Z]+\s+\d{1,2},?\s+\d{4})"
+    )]
     private static partial Regex ReportDate();
 }

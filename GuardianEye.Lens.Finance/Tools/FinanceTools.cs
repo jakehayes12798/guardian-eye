@@ -331,7 +331,8 @@ public class FinanceTools(
         var (subject, caller) = await access.ResolveAsync(person, "list_credit_reports");
         await EnsureSensitiveReportAccessAsync(subject, caller, "list_credit_reports");
         await using var db = await dbFactory.CreateDbContextAsync();
-        var reports = await db.CreditReports.AsNoTracking()
+        var reports = await db
+            .CreditReports.AsNoTracking()
             .Where(report => report.SubjectId == subject.Id)
             .OrderByDescending(report => report.ReportDate)
             .ThenByDescending(report => report.ImportedAt)
@@ -377,9 +378,9 @@ public class FinanceTools(
         await EnsureSensitiveReportAccessAsync(subject, caller, "get_credit_report_data");
         var id = ParseReportId(reportId);
         await using var db = await dbFactory.CreateDbContextAsync();
-        var report = await db.CreditReports.AsNoTracking().FirstOrDefaultAsync(item =>
-            item.Id == id && item.SubjectId == subject.Id
-        );
+        var report = await db
+            .CreditReports.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == id && item.SubjectId == subject.Id);
         if (report is null)
             throw new ArgumentException(
                 "That report was not found for this person. Use list_credit_reports to choose a report id."
@@ -438,18 +439,21 @@ public class FinanceTools(
         var id = ParseReportId(reportId);
         limit = Math.Clamp(limit, 1, 50);
         await using var db = await dbFactory.CreateDbContextAsync();
-        var report = await db.CreditReports.AsNoTracking().FirstOrDefaultAsync(item =>
-            item.Id == id && item.SubjectId == subject.Id
-        );
+        var report = await db
+            .CreditReports.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == id && item.SubjectId == subject.Id);
         if (report is null)
             throw new ArgumentException(
                 "That report was not found for this person. Use list_credit_reports to choose a report id."
             );
         var matches = DeserializePages(report)
-            .SelectMany((text, index) =>
-                text.Split('\n')
-                    .Where(line => line.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .Select(line => new { page = index + 1, text = line.Trim() })
+            .SelectMany(
+                (text, index) =>
+                    text.Split('\n')
+                        .Where(line =>
+                            line.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase)
+                        )
+                        .Select(line => new { page = index + 1, text = line.Trim() })
             )
             .Take(limit)
             .ToList();
@@ -557,7 +561,8 @@ public class FinanceTools(
                 message = "No imported credit report is on file.",
             };
 
-        var ageDays = DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - latest.ReportDate.DayNumber;
+        var ageDays =
+            DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - latest.ReportDate.DayNumber;
         var due = ageDays >= 90;
         return new
         {
@@ -597,7 +602,8 @@ public class FinanceTools(
                 due = false,
                 message = "Credit-report freshness is not included in this finance share.",
             };
-        var latest = await db.CreditReports.AsNoTracking()
+        var latest = await db
+            .CreditReports.AsNoTracking()
             .Where(report => report.SubjectId == subjectId)
             .OrderByDescending(report => report.ReportDate)
             .ThenByDescending(report => report.ImportedAt)

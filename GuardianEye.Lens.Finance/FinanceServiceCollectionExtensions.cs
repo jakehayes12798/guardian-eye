@@ -4,9 +4,9 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace GuardianEye.Lens.Finance;
 
@@ -33,16 +33,14 @@ public static class FinanceServiceCollectionExtensions
         services.AddSingleton<AccessService>();
         services.AddMemoryCache();
         services.AddSingleton<CreditReportPdfParser>();
-        services.AddSingleton(sp =>
-            new CreditReportImportFlow(
-                sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
-                sp.GetRequiredService<IDbContextFactory<FinanceDbContext>>(),
-                sp.GetRequiredService<AccessService>(),
-                sp.GetRequiredService<IMemoryCache>(),
-                sp.GetRequiredService<CreditReportPdfParser>(),
-                config["Gateway:PublicUrl"] ?? "http://127.0.0.1:5180"
-            )
-        );
+        services.AddSingleton(sp => new CreditReportImportFlow(
+            sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
+            sp.GetRequiredService<IDbContextFactory<FinanceDbContext>>(),
+            sp.GetRequiredService<AccessService>(),
+            sp.GetRequiredService<IMemoryCache>(),
+            sp.GetRequiredService<CreditReportPdfParser>(),
+            config["Gateway:PublicUrl"] ?? "http://127.0.0.1:5180"
+        ));
 
         // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.
         if (

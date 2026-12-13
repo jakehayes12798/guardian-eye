@@ -704,13 +704,13 @@ app.MapPost(
                         NumberStyles.None,
                         CultureInfo.InvariantCulture,
                         out var pageCount
-                    )
-                    || pageCount is < 1 or > CreditReportPdfParser.MaximumPages
+                    ) || pageCount is < 1 or > CreditReportPdfParser.MaximumPages
                 )
                     throw new CreditReportImportException(
                         $"The review form must include between 1 and {CreditReportPdfParser.MaximumPages} report pages."
                     );
-                var pages = Enumerable.Range(0, pageCount)
+                var pages = Enumerable
+                    .Range(0, pageCount)
                     .Select(index => form[$"page_{index}"].FirstOrDefault() ?? "")
                     .ToArray();
                 var result = await flow.ConfirmAsync(
