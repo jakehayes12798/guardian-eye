@@ -228,18 +228,7 @@ Audit trail: every create, update, import and delete is in `pets.change_log` wit
 
 ## 8. Host replacement recovery
 
-Use this sequence to restore GuardianEye on a replacement host:
-
-1. Install PostgreSQL 17, the .NET SDK, Tailscale, rclone and Git. Clone the repository.
-2. `setup-pets-database.ps1` to create the database, the `guardianeye` role and empty tables.
-3. `rclone config`: recreate `gdrive` and `gdrive-crypt` with the saved crypt password and salt.
-4. Download the newest dump from `gdrive-crypt:<backup-folder>/db` and the folder `documents` into `<DocumentRoot>`.
-5. As `postgres`, restore the dump over the new database with `pg_restore --clean --if-exists -d guardianeye`. Do not use `--no-owner` here, so the `guardianeye` role keeps ownership.
-6. Re-enter Gateway User Secrets and set the `GuardianEye__Database__ConnectionStringSecretId` user environment variable; restore the shared connection string to Bitwarden.
-7. Run `install-gateway-service.ps1` (elevated), then re-enable Funnel.
-8. Run `restore-test.ps1`-style row counts against the restored data, and make an authorized request from a client.
-
-If the host name or public URL changes, update the Auth0 API identifier, `Gateway:Audience` and `Gateway:PublicUrl` to match, then reconnect each account.
+Follow the [disaster recovery runbook](disaster-recovery.md) after host loss or a Windows reinstall. For a planned move, see the [mini-PC migration runbook](mini-pc-migration.md).
 
 ## 9. Open items
 
