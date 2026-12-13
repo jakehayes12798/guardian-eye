@@ -44,6 +44,7 @@ public sealed class CreditReportPdfParserTests
                     "Name: Example Person; D.O.B.: 04/05/1982; Account Status: Open",
                     "Account Number: 1234 5678 9012",
                     "Account Number: AB12-3456-7890",
+                    "Account Number: 1234-ABCD-5678",
                     "Acct No: AB1234567890",
                     "Account: 12345678",
                     "Creditor: Nelnet Student Loan"
@@ -60,7 +61,6 @@ public sealed class CreditReportPdfParserTests
         Assert.Contains("Date of Birth: [REDACTED]", text);
         Assert.Contains("[ACCOUNT ENDING 9012]", text);
         Assert.Contains("[ACCOUNT ENDING 7890]", text);
-        Assert.Contains("[ACCOUNT ENDING 7890]", text);
         Assert.Contains("[ACCOUNT ENDING 5678]", text);
         Assert.DoesNotContain("123-45-6789", text);
         Assert.DoesNotContain("01/02/1980", text);
@@ -71,6 +71,8 @@ public sealed class CreditReportPdfParserTests
         Assert.DoesNotContain("1234 5678 9012", text);
         Assert.DoesNotContain("AB1234567890", text);
         Assert.DoesNotContain("AB12-3456-7890", text);
+        Assert.DoesNotContain("1234-ABCD-5678", text);
+        Assert.DoesNotContain("ABCD", text);
         Assert.DoesNotContain("3456", text);
         Assert.DoesNotContain("12345678", text);
     }
@@ -292,6 +294,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
             "SSN: 123-45-6789",
             "Date of Birth: 01/02/1980",
             "Account Number: 123456789012",
+            "Account Number: 1234-ABCD-5678",
             "Creditor: Nelnet Student Loan",
             "Account Status: Open"
         );
@@ -303,6 +306,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         Assert.Contains("Nelnet Student Loan", previewText);
         Assert.DoesNotContain("123-45-6789", previewText);
         Assert.DoesNotContain("01/02/1980", previewText);
+        Assert.DoesNotContain("1234-ABCD-5678", previewText);
 
         await using (var db = fx.Finance())
             Assert.Empty(
@@ -352,6 +356,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
             "SSN: 123-45-6789",
             "Date of Birth: 01/02/1980",
             "Account Number: 123456789012",
+            "Account Number: 1234-ABCD-5678",
             "Creditor: Nelnet Student Loan (verified)",
             "Account Status: Open"
         );
@@ -376,6 +381,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
                 data
             );
             Assert.DoesNotContain("123-45-6789", data);
+            Assert.DoesNotContain("1234-ABCD-5678", data);
             var search = await tools.SearchCreditReportData(
                 saved.ReportId.ToString(),
                 "Nelnet",

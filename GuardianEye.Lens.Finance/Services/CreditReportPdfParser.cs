@@ -117,13 +117,13 @@ public sealed partial class CreditReportPdfParser
         var sanitized = page.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         sanitized = SocialSecurityNumber().Replace(sanitized, "$1[REDACTED]");
         sanitized = DateOfBirth().Replace(sanitized, "$1[REDACTED]");
-        sanitized = AccountNumber()
+        sanitized = AlphanumericAccountNumber()
             .Replace(
                 sanitized,
                 match =>
                     $"{match.Groups[1].Value}[ACCOUNT ENDING {LastFour(match.Groups[2].Value)}]"
             );
-        sanitized = AlphanumericAccountNumber()
+        sanitized = AccountNumber()
             .Replace(
                 sanitized,
                 match =>
