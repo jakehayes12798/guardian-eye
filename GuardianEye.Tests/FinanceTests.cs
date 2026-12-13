@@ -751,6 +751,10 @@ public class FinanceTests(DbFixture fx)
             );
     }
 
+    /// <summary>
+    /// Verifies that Finance share discovery exposes only active authorized subjects and reports
+    /// standard, sensitive, and guardianship access correctly.
+    /// </summary>
     [DbFact]
     public async Task Finance_share_discovery_includes_only_active_access_and_reports_sensitivity()
     {
