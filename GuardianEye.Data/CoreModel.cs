@@ -155,6 +155,7 @@ public static class CoreModel
                     .IsUnique()
                     .HasFilter("\"IsEffective\"");
                 e.HasIndex(x => x.ActorSubjectId);
+                e.HasIndex(x => x.HouseholdId);
                 e.HasIndex(x => x.SupersedesId);
                 e.HasIndex(x => x.SourceDocumentId);
                 e.HasOne<Household>()
@@ -196,6 +197,7 @@ public static class CoreModel
                 e.HasIndex(x => x.ExistingClaimId);
                 e.HasIndex(x => x.IncomingClaimId);
                 e.HasIndex(x => x.ResolvedClaimId);
+                e.HasIndex(x => x.ResolvedBy);
                 e.HasOne<Household>()
                     .WithMany()
                     .HasForeignKey(x => x.HouseholdId)

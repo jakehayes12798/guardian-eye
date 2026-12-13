@@ -480,6 +480,7 @@ namespace GuardianEye.Data.Migrations
                     b.HasIndex("SubjectId", "Lens", "FactKey", "AssertedAt");
                     b.HasIndex("SourceDocumentId");
                     b.HasIndex("ActorSubjectId");
+                    b.HasIndex("HouseholdId");
                     b.HasIndex("SupersedesId");
                     b.HasIndex("SubjectId", "Lens", "FactKey").IsUnique().HasFilter("\"IsEffective\"");
                     b.ToTable("fact_claim", "core");
@@ -504,6 +505,7 @@ namespace GuardianEye.Data.Migrations
                     b.HasIndex("HouseholdId");
                     b.HasIndex("ExistingClaimId");
                     b.HasIndex("IncomingClaimId");
+                    b.HasIndex("ResolvedBy");
                     b.HasIndex("ResolvedClaimId");
                     b.ToTable("fact_conflict", "core");
                 });
