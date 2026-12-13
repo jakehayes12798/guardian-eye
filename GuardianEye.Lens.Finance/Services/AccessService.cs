@@ -26,7 +26,8 @@ public sealed record AccessibleSubject(Guid Id, string Name, string Relationship
 public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
 {
     public const string Domain = "finance";
-    private const string NoAccess = "You do not have access to that person's finance records.";
+    private const string NoAccess =
+        "The supplied person is not available for this Finance request. Check list_finance_shares and use one of its personId values.";
 
     public async Task<Caller> GetCallerAsync()
     {
@@ -106,7 +107,12 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
         return result;
     }
 
-    /// <summary>Resolves "me", null, or a person's name to a subject the caller may read. Denials are logged.</summary>
+    /// <summary>Resolves the caller or an accessible subject by stable id or unambiguous name and logs denied lookups.</summary>
+    /// <param name="person">Null, <c>me</c>, a stable person id, or an exact name or unambiguous name prefix.</param>
+    /// <param name="tool">The Finance tool name recorded in the access log.</param>
+    /// <returns>The authorized subject and caller.</returns>
+    /// <exception cref="ArgumentException">When a name prefix matches multiple accessible people; use a stable person id.</exception>
+    /// <exception cref="UnauthorizedAccessException">When the login is not linked to a person or the requested subject is inaccessible.</exception>
     public async Task<(AccessibleSubject Subject, Caller Caller)> ResolveAsync(
         string? person,
         string tool
@@ -119,12 +125,35 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
                 ? null
                 : person.Trim();
         var visible = await SubjectsAsync(caller);
-        AccessibleSubject? match = wanted is null
-            ? visible.FirstOrDefault(s => s.Id == caller.PersonId)
-            : visible.FirstOrDefault(s => s.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
-                ?? visible.SingleOrDefault(s =>
-                    s.Name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase)
+        AccessibleSubject? match = null;
+        if (wanted is null)
+        {
+            match = visible.FirstOrDefault(s => s.Id == caller.PersonId);
+        }
+        else if (Guid.TryParse(wanted, out var subjectId))
+        {
+            match = visible.SingleOrDefault(s => s.Id == subjectId);
+        }
+        else
+        {
+            var exact = visible
+                .Where(s => s.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var candidates =
+                exact.Count > 0
+                    ? exact
+                    : visible
+                        .Where(s => s.Name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+            if (candidates.Count > 1)
+            {
+                await LogAsync(caller, null, tool, "denied", 0);
+                throw new ArgumentException(
+                    "The supplied person name matches more than one person you can access. Use the intended person's personId from list_finance_shares."
                 );
+            }
+            match = candidates.SingleOrDefault();
+        }
         if (match is null)
         {
             // Record the refused attempt against the person who was named (if there is one), so they can see it in their
@@ -133,23 +162,32 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             if (wanted is not null)
             {
                 await using var core = await coreFactory.CreateDbContextAsync();
-                var people = await core
-                    .DataSubjects.AsNoTracking()
-                    .Where(s => s.Kind == DataSubjectKind.Person)
-                    .ToListAsync();
-                target = (
-                    people.FirstOrDefault(s =>
-                        s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase)
-                    )
-                    ?? people.FirstOrDefault(s =>
-                        s.DisplayName.StartsWith(wanted, StringComparison.OrdinalIgnoreCase)
-                    )
-                )?.Id;
+                if (Guid.TryParse(wanted, out var subjectId))
+                {
+                    target = await core
+                        .DataSubjects.AsNoTracking()
+                        .Where(s => s.Id == subjectId && s.Kind == DataSubjectKind.Person)
+                        .Select(s => (Guid?)s.Id)
+                        .SingleOrDefaultAsync();
+                }
+                else
+                {
+                    var people = await core
+                        .DataSubjects.AsNoTracking()
+                        .Where(s => s.Kind == DataSubjectKind.Person)
+                        .ToListAsync();
+                    var exact = people
+                        .Where(s =>
+                            s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase)
+                        )
+                        .ToList();
+                    target = exact.Count == 1 ? exact[0].Id : null;
+                }
             }
             await LogAsync(caller, target, tool, "denied", 0);
             throw new UnauthorizedAccessException(
                 wanted is null
-                    ? "This login is not linked to a person, so it has no finance records."
+                    ? "This login is not linked to a person, so it has no finance records. Link the login to a household person before using Finance tools."
                     : NoAccess
             );
         }

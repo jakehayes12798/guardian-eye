@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GuardianEye.Data;
+using GuardianEye.Gateway;
 using GuardianEye.Lens.Finance;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
@@ -602,6 +603,14 @@ public class FinanceTests(DbFixture fx)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.GetTransactions(owner.Name)
             );
+            var deniedId = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.GetTransactions(owner.Id.ToString())
+            );
+            Assert.Equal(
+                "The supplied person is not available for this Finance request. Check list_finance_shares and use one of its personId values.",
+                deniedId.Message
+            );
+            Assert.DoesNotContain(owner.Id.ToString(), deniedId.Message);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.ListPlaidConnections(owner.Name)
             );
@@ -618,8 +627,63 @@ public class FinanceTests(DbFixture fx)
         Assert.True(
             await core.AccessLog.CountAsync(l =>
                 l.CallerPersonId == stranger.Id && l.Domain == "finance" && l.Outcome == "denied"
-            ) >= 6
+            ) >= 7
         );
+        Assert.True(
+            await core.AccessLog.AnyAsync(l =>
+                l.CallerPersonId == stranger.Id
+                && l.SubjectId == owner.Id
+                && l.Tool == "get_transactions"
+                && l.Domain == "finance"
+                && l.Outcome == "denied"
+            )
+        );
+    }
+
+    /// <summary>Finance resolution accepts stable ids and rejects ambiguous accessible name prefixes.</summary>
+    [DbFact]
+    public async Task Finance_person_resolution_uses_ids_and_rejects_ambiguous_names()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "list_finance_shares"));
+        Assert.False(GatewayPolicy.Allows(null, "list_finance_shares"));
+        var owner = fx.NewPerson("Shared");
+        var grantee = fx.NewPerson("Shared");
+        await using (var core = fx.Core())
+        {
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = grantee.Id,
+                    Domain = "finance",
+                    CreatedBy = owner.Id,
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+
+        var access = fx.Get<GuardianEye.Lens.Finance.Services.AccessService>();
+        using (DbFixture.As(grantee.Login))
+        {
+            var ambiguous = await Assert.ThrowsAsync<ArgumentException>(async () =>
+                await access.ResolveAsync("Shared-", "get_transactions")
+            );
+            Assert.Contains("list_finance_shares", ambiguous.Message);
+
+            var (resolved, _) = await access.ResolveAsync(owner.Id.ToString(), "get_transactions");
+            Assert.Equal(owner.Id, resolved.Id);
+
+            var tools = fx.Get<FinanceTools>();
+            using var shares = JsonDocument.Parse(await tools.ListFinanceShares());
+            var personIds = shares
+                .RootElement.GetProperty("people")
+                .EnumerateArray()
+                .Select(person => person.GetProperty("personId").GetGuid())
+                .ToList();
+            Assert.Contains(owner.Id, personIds);
+            Assert.Contains(grantee.Id, personIds);
+        }
     }
 
     [DbFact]
@@ -682,6 +746,130 @@ public class FinanceTests(DbFixture fx)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.StartPlaidLink(owner.Name)
             );
+    }
+
+    /// <summary>
+    /// Verifies that Finance share discovery exposes only active authorized subjects and reports
+    /// standard, sensitive, and guardianship access correctly.
+    /// </summary>
+    [DbFact]
+    public async Task Finance_share_discovery_includes_only_active_access_and_reports_sensitivity()
+    {
+        var target = fx.NewPerson();
+        var standard = fx.NewPerson();
+        var sensitive = fx.NewPerson();
+        var healthOnly = fx.NewPerson();
+        var revoked = fx.NewPerson();
+        var expired = fx.NewPerson();
+        var guardian = fx.NewPerson();
+        var unrelated = fx.NewPerson();
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var core = fx.Core())
+        {
+            core.AccessGrants.AddRange(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = standard.Id,
+                    Domain = "finance",
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = sensitive.Id,
+                    Domain = "finance",
+                    IncludesSensitive = true,
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = healthOnly.Id,
+                    Domain = "health",
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = revoked.Id,
+                    Domain = "finance",
+                    RevokedAt = now,
+                    RevokedBy = target.Id,
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = expired.Id,
+                    Domain = "finance",
+                    ExpiresAt = now.AddSeconds(-1),
+                    CreatedBy = target.Id,
+                }
+            );
+            core.Guardianships.Add(
+                new Guardianship
+                {
+                    HouseholdId = fx.HouseholdId,
+                    GuardianId = guardian.Id,
+                    ChildId = target.Id,
+                    StartsOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1),
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+
+        var tools = fx.Get<FinanceTools>();
+
+        async Task<Dictionary<Guid, bool>> Shares((Guid Id, string Login, string Name) caller)
+        {
+            using (DbFixture.As(caller.Login))
+            using (var response = JsonDocument.Parse(await tools.ListFinanceShares()))
+            {
+                return response
+                    .RootElement.GetProperty("people")
+                    .EnumerateArray()
+                    .ToDictionary(
+                        person => person.GetProperty("personId").GetGuid(),
+                        person => person.GetProperty("includesSensitiveAccounts").GetBoolean()
+                    );
+            }
+        }
+
+        void AssertShares(Dictionary<Guid, bool> expected, Dictionary<Guid, bool> actual) =>
+            Assert.Equal(expected.OrderBy(pair => pair.Key), actual.OrderBy(pair => pair.Key));
+
+        var standardShares = await Shares(standard);
+        AssertShares(
+            new Dictionary<Guid, bool> { [standard.Id] = true, [target.Id] = false },
+            standardShares
+        );
+
+        var sensitiveShares = await Shares(sensitive);
+        AssertShares(
+            new Dictionary<Guid, bool> { [sensitive.Id] = true, [target.Id] = true },
+            sensitiveShares
+        );
+
+        var guardianShares = await Shares(guardian);
+        AssertShares(
+            new Dictionary<Guid, bool> { [guardian.Id] = true, [target.Id] = true },
+            guardianShares
+        );
+
+        AssertShares(
+            new Dictionary<Guid, bool> { [healthOnly.Id] = true },
+            await Shares(healthOnly)
+        );
+        AssertShares(new Dictionary<Guid, bool> { [revoked.Id] = true }, await Shares(revoked));
+        AssertShares(new Dictionary<Guid, bool> { [expired.Id] = true }, await Shares(expired));
+        AssertShares(new Dictionary<Guid, bool> { [unrelated.Id] = true }, await Shares(unrelated));
     }
 
     [DbFact]

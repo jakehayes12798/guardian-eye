@@ -30,6 +30,37 @@ public class FinanceTools(
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
+    /// <summary>Lists the people whose Finance records the caller is authorized to access.</summary>
+    /// <returns>
+    /// A serialized JSON object with a <c>people</c> array containing each person's <c>personId</c>, <c>name</c>,
+    /// <c>relationship</c>, and whether <c>includesSensitiveAccounts</c> is true.
+    /// </returns>
+    [
+        McpServerTool(Name = "list_finance_shares", ReadOnly = true),
+        Description(
+            "Lists the people whose Finance records you can access, including yourself, children you are a guardian for, and people who shared Finance access with you. Returns each person's stable personId, relationship, and whether sensitive accounts are included. Use the personId with other Finance tools when names are duplicated or unclear. This does not reveal people or accounts you are not authorized to see."
+        )
+    ]
+    public async Task<string> ListFinanceShares()
+    {
+        var caller = await access.GetCallerAsync();
+        var subjects = await access.SubjectsAsync(caller);
+        foreach (var subject in subjects)
+            await access.LogReadAsync(caller, subject.Id, "list_finance_shares", 1);
+        return Ser(
+            new
+            {
+                people = subjects.Select(s => new
+                {
+                    personId = s.Id,
+                    name = s.Name,
+                    relationship = s.Relationship,
+                    includesSensitiveAccounts = s.Reach == Reach.All,
+                }),
+            }
+        );
+    }
+
     private static DateOnly? ParseDate(string? s) =>
         string.IsNullOrWhiteSpace(s) ? null
         : DateOnly.TryParseExact(
@@ -45,10 +76,15 @@ public class FinanceTools(
     [
         McpServerTool(Name = "list_plaid_connections", ReadOnly = true),
         Description(
-            "Use this to see which banks are linked for a person (person is a name or 'me'): each connection's institution, status, when it last synced and any error. A status of needs-reconnect means the bank needs a new sign-in: offer start_plaid_link with that connection's itemId. Only connections the signed-in person may see are listed. Never guess; say when nothing is linked."
+            "Use this to see which banks are linked for a person (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person): each connection's institution, status, when it last synced and any error. A status of needs-reconnect means the bank needs a new sign-in: offer start_plaid_link with that connection's itemId. Only connections the signed-in person may see are listed. Never guess; say when nothing is linked."
         )
     ]
-    public async Task<string> ListPlaidConnections(string? person = null)
+    public async Task<string> ListPlaidConnections(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "list_plaid_connections");
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -78,10 +114,15 @@ public class FinanceTools(
     [
         McpServerTool(Name = "list_finance_accounts", ReadOnly = true),
         Description(
-            "Use this to list a person's bank and card accounts (person is a name or 'me'), with each account's id, institution, type, last four digits and latest balance. Use account ids with get_transactions. Only accounts the signed-in person may see are returned."
+            "Use this to list a person's bank and card accounts (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person), with each account's id, institution, type, last four digits and latest balance. Use account ids with get_transactions. Only accounts the signed-in person may see are returned."
         )
     ]
-    public async Task<string> ListFinanceAccounts(string? person = null)
+    public async Task<string> ListFinanceAccounts(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "list_finance_accounts");
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -119,10 +160,15 @@ public class FinanceTools(
     [
         McpServerTool(Name = "get_account_balances", ReadOnly = true),
         Description(
-            "Use this for how much is in a person's accounts (person is a name or 'me'). Returns each account's current and available balance as Plaid last reported it, with retrievedAt, the time GuardianEye last asked Plaid. Plaid's balances are cached and typically refreshed about once a day, so they can be older than retrievedAt: say so and never call them live. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned."
+            "Use this for how much is in a person's accounts (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person). Returns each account's current and available balance as Plaid last reported it, with retrievedAt, the time GuardianEye last asked Plaid. Plaid's balances are cached and typically refreshed about once a day, so they can be older than retrievedAt: say so and never call them live. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned."
         )
     ]
-    public async Task<string> GetAccountBalances(string? person = null)
+    public async Task<string> GetAccountBalances(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "get_account_balances");
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -154,11 +200,14 @@ public class FinanceTools(
     [
         McpServerTool(Name = "get_transactions", ReadOnly = true),
         Description(
-            "Use this for any question about a person's spending or deposits (person is a name or 'me'). Filters: accountId (from list_finance_accounts), from and to (yyyy-MM-dd, on the transaction date), text (matches the merchant or description). Newest first, current transactions only (removed or corrected ones are not returned). Amounts: positive is money out, negative is money in. Returns up to limit rows (default 50, max 200); say so when the result may be truncated. Only transactions the signed-in person may see are returned."
+            "Use this for any question about a person's spending or deposits (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person). Filters: accountId (from list_finance_accounts), from and to (yyyy-MM-dd, on the transaction date), text (matches the merchant or description). Newest first, current transactions only (removed or corrected ones are not returned). Amounts: positive is money out, negative is money in. Returns up to limit rows (default 50, max 200); say so when the result may be truncated. Only transactions the signed-in person may see are returned."
         )
     ]
     public async Task<string> GetTransactions(
-        string? person = null,
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null,
         string? accountId = null,
         [Description("yyyy-MM-dd")] string? from = null,
         [Description("yyyy-MM-dd")] string? to = null,
@@ -226,10 +275,16 @@ public class FinanceTools(
     [
         McpServerTool(Name = "sync_finance_item"),
         Description(
-            "Use this to pull the latest transactions and balances now for a person's linked banks (person is a name or 'me'; institution optionally limits it to one bank). Banks also refresh on their own when Plaid reports new activity, so use this when data looks stale or the person asks to refresh. Reports how many transactions were added, changed and removed. Fails for a bank that needs a new sign-in: offer start_plaid_link."
+            "Use this to pull the latest transactions and balances now for a person's linked banks (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person; institution optionally limits it to one bank). Banks also refresh on their own when Plaid reports new activity, so use this when data looks stale or the person asks to refresh. Reports how many transactions were added, changed and removed. Fails for a bank that needs a new sign-in: offer start_plaid_link."
         )
     ]
-    public async Task<string> SyncFinanceItem(string? person = null, string? institution = null)
+    public async Task<string> SyncFinanceItem(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null,
+        string? institution = null
+    )
     {
         if (link is null)
             throw new InvalidOperationException("Syncing is not available on this server.");
@@ -252,10 +307,16 @@ public class FinanceTools(
     [
         McpServerTool(Name = "start_plaid_link"),
         Description(
-            "Use this to link a person's bank so their accounts and transactions refresh on their own, or to reconnect one that list_plaid_connections shows as needs-reconnect (pass that connection's itemId as reconnectItemId). person is a name or 'me'. Only the person themself, or a guardian of a child, can link. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their bank through Plaid, then sees a confirmation. The link works once and expires in about 10 minutes. You never see a bank password, token or secret. Afterwards list_plaid_connections shows the connection."
+            "Use this to link a person's bank so their accounts and transactions refresh on their own, or to reconnect one that list_plaid_connections shows as needs-reconnect (pass that connection's itemId as reconnectItemId). person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person. Only the person themself, or a guardian of a child, can link. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their bank through Plaid, then sees a confirmation. The link works once and expires in about 10 minutes. You never see a bank password, token or secret. Afterwards list_plaid_connections shows the connection."
         )
     ]
-    public async Task<string> StartPlaidLink(string? person = null, string? reconnectItemId = null)
+    public async Task<string> StartPlaidLink(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null,
+        string? reconnectItemId = null
+    )
     {
         if (link is null)
             throw new InvalidOperationException(

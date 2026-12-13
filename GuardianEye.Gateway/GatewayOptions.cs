@@ -159,6 +159,7 @@ public static class GatewayPolicy
         "list_connectable_health_systems",
         "list_plaid_connections",
         "list_finance_accounts",
+        "list_finance_shares",
         "get_account_balances",
         "get_transactions",
         "search_media",
