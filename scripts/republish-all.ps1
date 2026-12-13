@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Applies migrations and republishes the gateway and local Pets and Health Lenses.
+  Applies migrations and republishes the gateway and local Lenses.
 .DESCRIPTION
   Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both).
   A full run checks the gateway configuration and builds the solution before stopping anything.
@@ -68,6 +68,7 @@ if (-not $SkipGateway) {
 
     Write-Step 'Checking Gateway BWS secret and project IDs'
     Set-GatewayBwsIdentifiers -Secrets $gatewaySecrets -Project $gatewayProject -RepromptAll:$RepromptAllSecrets
+    Set-GatewayEpicSystemNames -Secrets $gatewaySecrets -Project $gatewayProject -RepromptAll:$RepromptAllSecrets
     $databaseSecretId = $gatewaySecrets['GuardianEye:Database:ConnectionStringSecretId']
 
     # Preserve the existing migration fallback in case a future requirement does not add a Gateway setting.

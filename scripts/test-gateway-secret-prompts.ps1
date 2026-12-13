@@ -49,6 +49,9 @@ $epic = @{
     'GuardianEye:Epic:Systems:0:ClientId' = 'synthetic-public-client-id'
     'GuardianEye:Epic:Systems:0:PublicClient' = 'true'
 }
+Assert-True (Test-GatewayEpicConfigured -Secrets $epic) 'configured Epic systems satisfy the shared configuration predicate'
+Assert-True (-not (Test-GatewayEpicConfigured -Secrets @{ 'GuardianEye:Epic:RedirectUri' = 'https://synthetic.example/callback' })) 'Epic configuration requires at least one FHIR system'
+Assert-True (-not (Test-GatewayEpicConfigured -Secrets @{ 'GuardianEye:Epic:Systems:0:FhirBase' = 'https://fhir.synthetic.example/r4' })) 'Epic configuration requires an HTTPS callback'
 $epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
 Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId') 'configured public Epic clients need the token project but no client ID or secret BWS reference'
 $epic['GuardianEye:Epic:Systems:0:PublicClient'] = 'false'
@@ -62,6 +65,54 @@ $epic['GuardianEye:Epic:ClientIdSecretId'] = 'synthetic-epic-default-client-id-r
 $epic['GuardianEye:Epic:Systems:0:ClientIdSecretId'] = 'synthetic-epic-system-client-id-ref'
 $epicRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $epic
 Assert-True (($epicRequirements.Key -join '|') -eq 'GuardianEye:Database:ConnectionStringSecretId|GuardianEye:Epic:TokenProjectId|GuardianEye:Epic:ClientIdSecretId|GuardianEye:Epic:Systems:0:ClientIdSecretId|GuardianEye:Epic:Systems:0:ClientSecretId') 'configured Epic client-ID BWS references remain in the manifest for reprompt-all'
+
+# Epic prompts name each system by its configured Name and FHIR host, not just its index.
+$labelled = @{
+    'GuardianEye:Database:ConnectionStringSecretId' = 'synthetic-database-id'
+    'GuardianEye:Epic:RedirectUri' = 'https://synthetic.example/callback'
+    'GuardianEye:Epic:Systems:0:FhirBase' = 'https://fhir.first.synthetic.example/r4'
+    'GuardianEye:Epic:Systems:0:Name' = 'First Synthetic Health'
+    'GuardianEye:Epic:Systems:1:FhirBase' = 'https://fhir.second.synthetic.example/r4'
+}
+$labelRequirements = Get-GatewayBwsIdentifierRequirements -Secrets $labelled
+$firstPurpose = ($labelRequirements | Where-Object Key -eq 'GuardianEye:Epic:Systems:0:ClientSecretId').Purpose
+$secondPurpose = ($labelRequirements | Where-Object Key -eq 'GuardianEye:Epic:Systems:1:ClientSecretId').Purpose
+Assert-True ($firstPurpose -eq 'Epic client secret for system 0 (First Synthetic Health, fhir.first.synthetic.example)') 'a named Epic system is identified by name and FHIR host in its prompt'
+Assert-True ($secondPurpose -eq 'Epic client secret for system 1 (fhir.second.synthetic.example)') 'an unnamed Epic system is identified by its FHIR host in its prompt'
+
+# Epic system names are optional plain settings: prompted only when missing, and a blank answer skips.
+$nameSecrets = @{
+    'GuardianEye:Epic:RedirectUri' = 'https://synthetic.example/callback'
+    'GuardianEye:Epic:Systems:0:FhirBase' = 'https://fhir.first.synthetic.example/r4'
+    'GuardianEye:Epic:Systems:0:Name' = 'First Synthetic Health'
+    'GuardianEye:Epic:Systems:1:FhirBase' = 'https://fhir.second.synthetic.example/r4'
+    'GuardianEye:Epic:Systems:2:FhirBase' = 'https://fhir.third.synthetic.example/r4'
+}
+$nameRequirements = Get-GatewayEpicSystemNameRequirements -Secrets $nameSecrets
+Assert-True (($nameRequirements.Key -join '|') -eq 'GuardianEye:Epic:Systems:0:Name|GuardianEye:Epic:Systems:1:Name|GuardianEye:Epic:Systems:2:Name') 'every configured Epic system gets a name requirement'
+Assert-True (@(Get-GatewayEpicSystemNameRequirements -Secrets @{ 'GuardianEye:Epic:Systems:0:FhirBase' = 'https://fhir.synthetic.example/r4' }).Count -eq 0) 'no name prompts without a configured Epic callback'
+
+$namePrompted = [System.Collections.Generic.List[string]]::new()
+$nameSaved = [System.Collections.Generic.Dictionary[string,string]]::new()
+$namePrompt = {
+    param($key, $purpose, $current)
+    $namePrompted.Add($key)
+    if ($key -like '*:1:Name') { return '  Second Synthetic Clinic  ' }
+    return ''
+}
+$nameSave = {
+    param($key, $value, $projectPath)
+    $nameSaved[$key] = $value
+}
+Set-GatewayEpicSystemNames -Secrets $nameSecrets -Project $project -PromptForName $namePrompt -SaveUserSecret $nameSave 6>&1 | Out-Null
+Assert-True (($namePrompted -join '|') -eq 'GuardianEye:Epic:Systems:1:Name|GuardianEye:Epic:Systems:2:Name') 'only missing system names are prompted'
+Assert-True ($nameSaved.Count -eq 1 -and $nameSaved['GuardianEye:Epic:Systems:1:Name'] -eq 'Second Synthetic Clinic') 'a trimmed answer is saved and a blank answer saves nothing'
+Assert-True ($nameSecrets['GuardianEye:Epic:Systems:1:Name'] -eq 'Second Synthetic Clinic' -and -not $nameSecrets.ContainsKey('GuardianEye:Epic:Systems:2:Name')) 'the in-memory settings follow what was saved'
+
+$namePrompted.Clear(); $nameSaved.Clear()
+Set-GatewayEpicSystemNames -Secrets $nameSecrets -Project $project -RepromptAll -PromptForName $namePrompt -SaveUserSecret $nameSave 6>&1 | Out-Null
+Assert-True ($namePrompted.Count -eq 3) 'reprompt-all asks about every system, including ones already named'
+Assert-True ($nameSecrets['GuardianEye:Epic:Systems:0:Name'] -eq 'First Synthetic Health') 'a blank answer during reprompt-all keeps the existing name'
 
 # The release entry point must gather IDs before the password prompt, service stop and migration.
 $releaseScript = Get-Content (Join-Path $PSScriptRoot 'republish-all.ps1') -Raw

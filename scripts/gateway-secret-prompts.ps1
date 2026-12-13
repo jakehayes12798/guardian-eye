@@ -17,6 +17,49 @@ $script:GatewayBwsIdentifierManifest = @{
     }
 }
 
+function Get-ConfiguredEpicSystemIndexes {
+    # Indexes <n> of every GuardianEye:Epic:Systems:<n>:FhirBase that has a value.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][hashtable]$Secrets)
+
+    return @(
+        $Secrets.Keys | ForEach-Object {
+            if ($_ -match '^GuardianEye:Epic:Systems:(?<index>\d+):FhirBase$' -and -not [string]::IsNullOrWhiteSpace($Secrets[$_])) {
+                [int]$Matches.index
+            }
+        } | Sort-Object -Unique
+    )
+}
+
+function Get-EpicSystemLabel {
+    # Names a configured Epic system by its Name and FHIR host so prompts do not just say "system 0".
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Secrets,
+        [Parameter(Mandatory)][int]$Index
+    )
+
+    $name = [string]$Secrets["GuardianEye:Epic:Systems:${Index}:Name"]
+    $fhirBase = [string]$Secrets["GuardianEye:Epic:Systems:${Index}:FhirBase"]
+    $uri = $null
+    $hostName = ''
+    if ([Uri]::TryCreate($fhirBase, [UriKind]::Absolute, [ref]$uri)) { $hostName = $uri.Host }
+
+    $details = @($name.Trim(), $hostName) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    if ($details.Count -gt 0) { return "system $Index ($($details -join ', '))" }
+    return "system $Index"
+}
+
+function Test-GatewayEpicConfigured {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][hashtable]$Secrets)
+
+    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
+    return $systemIndexes.Count -gt 0 -and
+        $Secrets.ContainsKey('GuardianEye:Epic:RedirectUri') -and
+        $Secrets['GuardianEye:Epic:RedirectUri'] -match '^https://'
+}
+
 function Get-GatewayBwsIdentifierRequirements {
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Secrets)
@@ -50,14 +93,8 @@ function Get-GatewayBwsIdentifierRequirements {
 
     # A configured chat connection has a callback and at least one FHIR system.
     # Public clients may use a direct client ID and do not need a client secret.
-    $systemIndexes = @(
-        $Secrets.Keys | ForEach-Object {
-            if ($_ -match '^GuardianEye:Epic:Systems:(?<index>\d+):FhirBase$' -and -not [string]::IsNullOrWhiteSpace($Secrets[$_])) {
-                [int]$Matches.index
-            }
-        } | Sort-Object -Unique
-    )
-    $epicConfigured = $systemIndexes.Count -gt 0 -and $Secrets.ContainsKey('GuardianEye:Epic:RedirectUri') -and $Secrets['GuardianEye:Epic:RedirectUri'] -match '^https://'
+    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
+    $epicConfigured = Test-GatewayEpicConfigured -Secrets $Secrets
     if ($epicConfigured) {
         & $add $script:GatewayBwsIdentifierManifest.Epic.TokenProjectId 'Epic refresh-token project'
 
@@ -70,20 +107,21 @@ function Get-GatewayBwsIdentifierRequirements {
         $defaultClientSecretConfigured = -not [string]::IsNullOrWhiteSpace($Secrets[$defaultClientSecretIdKey])
         foreach ($index in $systemIndexes) {
             $prefix = "GuardianEye:Epic:Systems:${index}:"
+            $systemLabel = Get-EpicSystemLabel -Secrets $Secrets -Index $index
             $systemClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.SystemClientIdSecretId -replace '<n>', [string]$index
             if (-not [string]::IsNullOrWhiteSpace($Secrets[$systemClientIdSecretIdKey])) {
-                & $add $systemClientIdSecretIdKey "Epic client ID reference for system $index"
+                & $add $systemClientIdSecretIdKey "Epic client ID reference for $systemLabel"
             }
 
             $systemClientSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.SystemClientSecretId -replace '<n>', [string]$index
             $publicClient = [string]::Equals([string]$Secrets["${prefix}PublicClient"], 'true', [StringComparison]::OrdinalIgnoreCase)
             if (-not $publicClient) {
                 if (-not [string]::IsNullOrWhiteSpace($Secrets[$systemClientSecretIdKey])) {
-                    & $add $systemClientSecretIdKey "Epic client secret for system $index"
+                    & $add $systemClientSecretIdKey "Epic client secret for $systemLabel"
                 } elseif ($defaultClientSecretConfigured) {
                     & $add $defaultClientSecretIdKey 'Epic default client secret'
                 } else {
-                    & $add $systemClientSecretIdKey "Epic client secret for system $index"
+                    & $add $systemClientSecretIdKey "Epic client secret for $systemLabel"
                 }
             }
         }
@@ -168,6 +206,65 @@ function Set-GatewayBwsIdentifiers {
             throw "Could not save '$($requirement.Key)' to Gateway User Secrets. Cause: $cause Next: verify the Gateway project path and User Secrets configuration, then rerun scripts/republish-all.ps1. The BWS ID was not printed."
         }
         $Secrets[$requirement.Key] = ([string]$value).Trim()
+        Write-Host "  Set $($requirement.Key) in Gateway User Secrets."
+    }
+}
+
+function Get-GatewayEpicSystemNameRequirements {
+    # The display name of each configured Epic system. A plain, non-secret setting that is optional:
+    # it only makes prompts and list_connectable_health_systems easier to read.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][hashtable]$Secrets)
+
+    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
+    $epicConfigured = Test-GatewayEpicConfigured -Secrets $Secrets
+    if (-not $epicConfigured) { return @() }
+
+    return @(
+        foreach ($index in $systemIndexes) {
+            $label = Get-EpicSystemLabel -Secrets $Secrets -Index $index
+            [pscustomobject]@{
+                Key = "GuardianEye:Epic:Systems:${index}:Name"
+                Purpose = "display name of Epic $label"
+            }
+        }
+    )
+}
+
+function Read-GatewaySystemName {
+    param([string]$Key, [string]$Purpose, [string]$Current)
+    $keep = if ([string]::IsNullOrWhiteSpace($Current)) { 'blank skips' } else { "blank keeps '$Current'" }
+    return Read-Host "Enter the $Purpose, for example the hospital or clinic name [$Key] ($keep)"
+}
+
+function Set-GatewayEpicSystemNames {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Secrets,
+        [Parameter(Mandatory)][string]$Project,
+        [switch]$RepromptAll,
+        [scriptblock]$PromptForName = { param($key, $purpose, $current) Read-GatewaySystemName -Key $key -Purpose $purpose -Current $current },
+        [scriptblock]$SaveUserSecret
+    )
+
+    foreach ($requirement in (Get-GatewayEpicSystemNameRequirements -Secrets $Secrets)) {
+        $current = [string]$Secrets[$requirement.Key]
+        if (-not [string]::IsNullOrWhiteSpace($current) -and -not $RepromptAll) { continue }
+
+        $value = ([string](& $PromptForName $requirement.Key $requirement.Purpose $current)).Trim()
+        if ([string]::IsNullOrWhiteSpace($value)) {
+            Write-Host "  Left $($requirement.Key) as it was."
+            continue
+        }
+
+        try {
+            if ($SaveUserSecret) { & $SaveUserSecret $requirement.Key $value $Project }
+            else { Save-GatewayUserSecret -Key $requirement.Key -Value $value -ProjectPath $Project }
+        }
+        catch {
+            throw "Could not save '$($requirement.Key)' to Gateway User Secrets. Cause: $($_.Exception.Message) Next: verify the Gateway project path and User Secrets configuration, then rerun scripts/republish-all.ps1."
+        }
+        $Secrets[$requirement.Key] = $value
         Write-Host "  Set $($requirement.Key) in Gateway User Secrets."
     }
 }
