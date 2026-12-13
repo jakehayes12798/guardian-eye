@@ -15,13 +15,16 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 const string HouseholdNameKey = "GuardianEye:HouseholdName";
 
 var migrate = args.Contains("--migrate");
+var checkHealth = args.Contains("--check-health");
 
 // stdout is the MCP transport in server mode, so the console sink is only safe for --migrate.
-SerilogSetup.Configure(includeConsoleSink: migrate, path: LogPath);
+SerilogSetup.Configure(includeConsoleSink: migrate && !checkHealth, path: LogPath);
 
 try
 {
-    var builder = Host.CreateApplicationBuilder(args.Where(a => a != "--migrate").ToArray());
+    var builder = Host.CreateApplicationBuilder(
+        args.Where(a => a is not ("--migrate" or "--check-health")).ToArray()
+    );
     builder.Configuration.AddUserSecrets<PetsDbContext>(optional: true).AddEnvironmentVariables();
 
     builder.Logging.ClearProviders();
@@ -34,6 +37,14 @@ try
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
 
     builder.Services.AddPetsLens(connectionString, documentRoot);
+
+    if (checkHealth)
+    {
+        using var host = builder.Build();
+        await LensReadiness.VerifyAsync<PetsDbContext>(host.Services);
+        Console.WriteLine("Lens is ready.");
+        return;
+    }
 
     if (migrate)
     {
@@ -72,6 +83,14 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Pets Lens failed");
+    if (checkHealth)
+    {
+        Console.Error.WriteLine(
+            $"Lens readiness failed. See {LogPath} for the cause and next step."
+        );
+        Environment.ExitCode = 1;
+        return;
+    }
     if (migrate)
         Console.Error.WriteLine(ex.Message);
     throw;

@@ -39,6 +39,7 @@ static string? ReadVaultSecret(string? secretId, string what) =>
     GuardianEye.Lens.Health.Services.VaultSecrets.Read(secretId, what);
 
 var migrate = args.Contains("--migrate");
+var checkHealth = args.Contains("--check-health");
 var reflag = args.Contains("--reflag-medications");
 var reimport = args.Contains("--reimport-documents");
 var epic = args.Contains("--epic-sync");
@@ -59,7 +60,7 @@ var admin =
     || args.Contains("--add-guardian");
 
 // stdout is the MCP transport in server mode, so the console sink is only safe for administrative commands.
-SerilogSetup.Configure(includeConsoleSink: admin, path: LogPath);
+SerilogSetup.Configure(includeConsoleSink: admin && !checkHealth, path: LogPath);
 
 try
 {
@@ -74,6 +75,14 @@ try
     );
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
     builder.Services.AddHealthLens(connectionString, documentRoot);
+
+    if (checkHealth)
+    {
+        using var host = builder.Build();
+        await LensReadiness.VerifyAsync<HealthDbContext>(host.Services);
+        Console.WriteLine("Lens is ready.");
+        return;
+    }
 
     if (admin)
     {
@@ -450,6 +459,14 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Health Lens failed");
+    if (checkHealth)
+    {
+        Console.Error.WriteLine(
+            $"Lens readiness failed. See {LogPath} for the cause and next step."
+        );
+        Environment.ExitCode = 1;
+        return;
+    }
     if (admin)
         Console.Error.WriteLine(ex.Message);
     throw;
