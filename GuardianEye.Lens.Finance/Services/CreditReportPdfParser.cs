@@ -364,7 +364,7 @@ public sealed partial class CreditReportPdfParser
     private static partial Regex AccountNumber();
 
     [GeneratedRegex(
-        @"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([A-Z0-9X*]{4,24})\b"
+        @"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([A-Z0-9X*]{4,24}(?:-[A-Z0-9X*]{2,24}| [0-9X*]{2,24})*)\b"
     )]
     private static partial Regex AlphanumericAccountNumber();
 

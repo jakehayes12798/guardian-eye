@@ -43,6 +43,7 @@ public sealed class CreditReportPdfParserTests
                     "Birth Date: February 3, 1981",
                     "Name: Example Person; D.O.B.: 04/05/1982; Account Status: Open",
                     "Account Number: 1234 5678 9012",
+                    "Account Number: AB12-3456-7890",
                     "Acct No: AB1234567890",
                     "Account: 12345678",
                     "Creditor: Nelnet Student Loan"
@@ -59,6 +60,7 @@ public sealed class CreditReportPdfParserTests
         Assert.Contains("Date of Birth: [REDACTED]", text);
         Assert.Contains("[ACCOUNT ENDING 9012]", text);
         Assert.Contains("[ACCOUNT ENDING 7890]", text);
+        Assert.Contains("[ACCOUNT ENDING 7890]", text);
         Assert.Contains("[ACCOUNT ENDING 5678]", text);
         Assert.DoesNotContain("123-45-6789", text);
         Assert.DoesNotContain("01/02/1980", text);
@@ -68,6 +70,8 @@ public sealed class CreditReportPdfParserTests
         Assert.DoesNotContain("123456789012", text);
         Assert.DoesNotContain("1234 5678 9012", text);
         Assert.DoesNotContain("AB1234567890", text);
+        Assert.DoesNotContain("AB12-3456-7890", text);
+        Assert.DoesNotContain("3456", text);
         Assert.DoesNotContain("12345678", text);
     }
 
