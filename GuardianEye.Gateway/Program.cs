@@ -658,46 +658,45 @@ app.MapPost(
         {
             c.Response.Headers.CacheControl = "no-store";
             c.Response.Headers["Referrer-Policy"] = "no-referrer";
-            if (!c.Request.HasFormContentType)
-                return Results.Content(
-                    CreditReportImportPage.Message(
-                        "Report not saved",
-                        "The confirmation form was invalid. Return to the review page and confirm the report again."
-                    ),
-                    "text/html; charset=utf-8",
-                    statusCode: StatusCodes.Status400BadRequest
-                );
-
-            var form = await c.Request.ReadFormAsync(c.RequestAborted);
-            if (!string.Equals(form["reviewed"].FirstOrDefault(), "true", StringComparison.Ordinal))
-                return Results.Content(
-                    CreditReportImportPage.Message(
-                        "Report not saved",
-                        "Confirm that you reviewed the extracted text before saving."
-                    ),
-                    "text/html; charset=utf-8",
-                    statusCode: StatusCodes.Status400BadRequest
-                );
-            if (
-                !DateOnly.TryParseExact(
-                    form["reportDate"].FirstOrDefault(),
-                    "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var reportDate
-                )
-            )
-                return Results.Content(
-                    CreditReportImportPage.Message(
-                        "Report not saved",
-                        "Enter the report's as-of date in the date field, then try again."
-                    ),
-                    "text/html; charset=utf-8",
-                    statusCode: StatusCodes.Status400BadRequest
-                );
-
             try
             {
+                var form = await CreditReportConfirmationForm.ReadAsync(
+                    c.Request,
+                    c.RequestAborted
+                );
+                if (
+                    !string.Equals(
+                        form["reviewed"].FirstOrDefault(),
+                        "true",
+                        StringComparison.Ordinal
+                    )
+                )
+                    return Results.Content(
+                        CreditReportImportPage.Message(
+                            "Report not saved",
+                            "Confirm that you reviewed the extracted text before saving."
+                        ),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status400BadRequest
+                    );
+                if (
+                    !DateOnly.TryParseExact(
+                        form["reportDate"].FirstOrDefault(),
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var reportDate
+                    )
+                )
+                    return Results.Content(
+                        CreditReportImportPage.Message(
+                            "Report not saved",
+                            "Enter the report's as-of date in the date field, then try again."
+                        ),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status400BadRequest
+                    );
+
                 if (
                     !int.TryParse(
                         form["pageCount"].FirstOrDefault(),
