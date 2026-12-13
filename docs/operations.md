@@ -200,6 +200,14 @@ References: [Claude connector OAuth client options](https://support.claude.com/e
 
 **Reboot:** the gateway and Postgres should start automatically. After a restart, check `Get-Service GuardianEyeGateway` and open `https://<host-label>.<tailnet-domain>.ts.net/healthz`. It should return `{"status":"ok"}`.
 
+### Check a FamilyMobile bill
+
+1. Open FamilyMobile's official website or app and sign in yourself. Complete any verification there.
+2. Open the current bill or payment summary. Check the amount due, due date, and billing period. If the portal shows a recent payment or an autopay date, compare it with the current bill before recording anything.
+3. If you want a reminder or a history, record the provider, amount, due date, billing period, and date checked in your private budget or calendar. Leave a field blank when the portal does not show it. Keep phone numbers, account identifiers, passwords, and verification codes out of notes shared with an assistant.
+
+The sign-in challenge makes FamilyMobile a manual source. A FamilyMobile error or missing entry in `get_all_bills` leaves its balance unknown. Check the portal for the current balance.
+
 ## 7. When something breaks
 
 Which version is running: every build is stamped with its git version. Ask the assistant "what version of GuardianEye is running?" (it calls `get_guardianeye_version`), or read the `GuardianEye starting:` line at the top of the gateway log. A value like `vYYYY.MM.DD` is that release exactly; `vYYYY.MM.DD-3-g<sha>` is 3 changes after it; `-dirty` means it was published with uncommitted changes. Include the value in bug reports. Compare the running version with the expected release after publishing.
