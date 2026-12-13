@@ -114,6 +114,72 @@ public class FactClaimsTests(DbFixture fixture)
         Assert.True(original.Claim.IsEffective);
     }
 
+    /// <summary>A newer assertion from a source supersedes its older unresolved conflict replay candidate.</summary>
+    [DbFact]
+    public async Task A_stale_competing_claim_does_not_mask_a_later_same_source_assertion()
+    {
+        var person = fixture.NewPerson("ClaimLatestSourceAssertion");
+        await using var db = fixture.Core();
+        var assertedAt = DateTimeOffset.UtcNow;
+        const string key = "account|synthetic-latest-source";
+        await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-a",
+            assertedAt: assertedAt
+        );
+        var competing = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":80}",
+            "portal",
+            "portal:synthetic-b",
+            assertedAt: assertedAt.AddSeconds(1)
+        );
+        var matching = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-b",
+            assertedAt: assertedAt.AddSeconds(2)
+        );
+        var changedAgain = await FactClaims.AssertAsync(
+            db,
+            fixture.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":80}",
+            "portal",
+            "portal:synthetic-b",
+            assertedAt: assertedAt.AddSeconds(3)
+        );
+
+        Assert.NotNull(competing.Conflict);
+        Assert.True(matching.Claim.IsEffective);
+        Assert.NotEqual(competing.Claim.Id, changedAgain.Claim.Id);
+        Assert.True(changedAgain.Claim.IsEffective);
+        Assert.Equal(
+            changedAgain.Claim.Id,
+            await db
+                .FactClaims.Where(c => c.SubjectId == person.Id && c.IsEffective)
+                .Select(c => c.Id)
+                .SingleAsync()
+        );
+    }
+
     /// <summary>JSONB formatting differences from another source do not create a false conflict.</summary>
     [DbFact]
     public async Task EquivalentJsonValuesFromDifferentSourcesDoNotConflict()

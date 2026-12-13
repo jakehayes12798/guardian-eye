@@ -276,6 +276,37 @@ public class SelfReportedHealthTests(DbFixture fixture)
         Assert.Contains(resources, r => r.IsCurrent && r.Resource.Contains("Synthetic value A"));
     }
 
+    /// <summary>Immunization corrections returning to an earlier value receive a distinct version hash.</summary>
+    [DbFact]
+    public async Task ReturningToHistoricalImmunizationValueCreatesOneCurrentVersion()
+    {
+        var person = fixture.NewPerson("SyntheticHistoricalImmunizationCorrection");
+        var tools = fixture.Get<HealthTools>();
+        var valueA =
+            "{\"resourceType\":\"Immunization\",\"status\":\"completed\",\"vaccineCode\":{\"text\":\"Synthetic vaccine A\"},\"occurrenceDateTime\":\"2026-01-01\"}";
+        var valueB =
+            "{\"resourceType\":\"Immunization\",\"status\":\"completed\",\"vaccineCode\":{\"text\":\"Synthetic vaccine B\"},\"occurrenceDateTime\":\"2026-01-01\"}";
+
+        using (DbFixture.As(person.Login))
+        {
+            var first = await tools.AddSelfReportedHealthFact(valueA);
+            var recordA = JsonDocument.Parse(first).RootElement.GetProperty("recordId").GetGuid();
+            await tools.CorrectSelfReportedHealthFact(recordA.ToString(), valueB);
+            var currentB = await FindResourceIdAsync(
+                fixture,
+                person.Id,
+                r => r.Resource.Contains("Synthetic vaccine B")
+            );
+            await tools.CorrectSelfReportedHealthFact(currentB.ToString(), valueA);
+        }
+
+        await using var health = fixture.Health();
+        var resources = await health.Resources.Where(r => r.SubjectId == person.Id).ToListAsync();
+        Assert.Equal(3, resources.Count);
+        Assert.Single(resources, r => r.IsCurrent);
+        Assert.Contains(resources, r => r.IsCurrent && r.Resource.Contains("Synthetic vaccine A"));
+    }
+
     private static async Task<Guid> FindResourceIdAsync(
         DbFixture fixture,
         Guid subjectId,
@@ -363,6 +394,12 @@ public class SelfReportedHealthTests(DbFixture fixture)
 
                 original.IsCurrent = false;
                 original.SupersededAt = DateTimeOffset.UtcNow;
+                var otherProvider = new GuardianEye.Lens.Health.Models.Provider
+                {
+                    HouseholdId = fixture.HouseholdId,
+                    Name = "Synthetic other provider",
+                };
+                health.Providers.Add(otherProvider);
                 health.Resources.Add(
                     new GuardianEye.Lens.Health.Models.HealthResource
                     {
@@ -375,6 +412,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
                         ContentHash = Guid.NewGuid().ToString("N"),
                         MappingVersion = "test-historical-version",
                         SourceKind = "provider",
+                        ProviderId = otherProvider.Id,
                         FactClaimId = competing.Claim.Id,
                     }
                 );
@@ -396,11 +434,11 @@ public class SelfReportedHealthTests(DbFixture fixture)
             .OrderBy(r => r.Version)
             .ToListAsync();
         Assert.Equal(2, versions.Count);
-        Assert.True(versions[0].IsCurrent);
-        Assert.False(versions[1].IsCurrent);
+        Assert.True(versions.Single(r => r.ProviderId == null).IsCurrent);
+        Assert.True(versions.Single(r => r.ProviderId != null).IsCurrent);
     }
 
-    /// <summary>A newly entered sensitive replacement stays sensitive when resolving a conflict.</summary>
+    /// <summary>A conflict correction inherits historical sensitivity and its resulting self-report can be stopped.</summary>
     [DbFact]
     public async Task SensitiveConflictCorrectionRetainsAutomaticClassification()
     {
@@ -408,11 +446,13 @@ public class SelfReportedHealthTests(DbFixture fixture)
         var tools = fixture.Get<HealthTools>();
         var initial =
             "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}";
+        Guid correctedRecordId;
         using (DbFixture.As(person.Login))
         {
             var added = await tools.AddSelfReportedHealthFact(initial);
             var recordId = JsonDocument.Parse(added).RootElement.GetProperty("recordId").GetGuid();
             Guid conflictId;
+            Guid competingClaimId;
             await using (var health = fixture.Health())
             await using (var core = fixture.Core())
             {
@@ -431,19 +471,69 @@ public class SelfReportedHealthTests(DbFixture fixture)
                     "document:synthetic-sensitive-conflict"
                 );
                 conflictId = competing.Conflict!.Id;
+                competingClaimId = competing.Claim.Id;
             }
 
-            await tools.ResolveConflict(
-                conflictId.ToString(),
-                newValueJson: "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"lithium\"}}"
+            await using (var health = fixture.Health())
+            {
+                var healthRecord = await health.Resources.SingleAsync(r => r.Id == recordId);
+                healthRecord.Sensitivity = GuardianEye.Lens.Health.Models.Sensitivity.Sensitive;
+                healthRecord.IsCurrent = false;
+                var provider = new GuardianEye.Lens.Health.Models.Provider
+                {
+                    HouseholdId = fixture.HouseholdId,
+                    Name = "Synthetic updated provider",
+                };
+                health.Providers.Add(provider);
+                health.Resources.Add(
+                    new GuardianEye.Lens.Health.Models.HealthResource
+                    {
+                        HouseholdId = fixture.HouseholdId,
+                        SubjectId = person.Id,
+                        ResourceType = healthRecord.ResourceType,
+                        FhirId = healthRecord.FhirId,
+                        Version = healthRecord.Version + 1,
+                        Resource = healthRecord.Resource,
+                        ContentHash = Guid.NewGuid().ToString("N"),
+                        MappingVersion = "test-updated-provider-version",
+                        SourceKind = "provider",
+                        ProviderId = provider.Id,
+                        FactClaimId = competingClaimId,
+                    }
+                );
+                await health.SaveChangesAsync();
+            }
+
+            var resolution = JsonDocument.Parse(
+                await tools.ResolveConflict(
+                    conflictId.ToString(),
+                    newValueJson: "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic corrected medicine\"}}"
+                )
             );
+            var selectedClaim = resolution.RootElement.GetProperty("selectedClaim").GetGuid();
+            await using (var health = fixture.Health())
+            {
+                var storedCorrection = await health.Resources.SingleAsync(r =>
+                    r.FactClaimId == selectedClaim
+                );
+                Assert.Equal(
+                    GuardianEye.Lens.Health.Models.Sensitivity.Sensitive,
+                    storedCorrection.Sensitivity
+                );
+                correctedRecordId = storedCorrection.Id;
+            }
+            await tools.StopSelfReportedHealthFact(correctedRecordId.ToString());
         }
 
         await using var resultDb = fixture.Health();
-        var corrected = await resultDb
-            .Resources.Where(r => r.SubjectId == person.Id && r.Display == "lithium")
-            .SingleAsync();
-        Assert.Equal(GuardianEye.Lens.Health.Models.Sensitivity.Sensitive, corrected.Sensitivity);
+        var correctedResource = await resultDb.Resources.SingleAsync(r =>
+            r.Id == correctedRecordId
+        );
+        Assert.Equal(
+            GuardianEye.Lens.Health.Models.Sensitivity.Sensitive,
+            correctedResource.Sensitivity
+        );
+        Assert.Equal("stopped", correctedResource.ClaimStatus);
     }
 
     /// <summary>A different active guardian can correct a report and stop the resulting correction.</summary>

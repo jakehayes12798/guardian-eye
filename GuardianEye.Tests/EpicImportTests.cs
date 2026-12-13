@@ -133,6 +133,81 @@ public class EpicImportTests(DbFixture fx)
             .ImportAsync(fx.HouseholdId, subject, prov, "standard", name, "Epic FHIR sync");
     }
 
+    /// <summary>Equivalent provider data ignores FHIR source metadata and a claim replay updates its linked resource instead of duplicating it.</summary>
+    [DbFact]
+    public async Task ClinicallyEquivalentProviderVersionsShareNormalizedClaimValues()
+    {
+        var owner = fx.NewPerson();
+        var firstProvider = await NewProvider();
+        var secondProvider = await NewProvider();
+        static JsonElement Condition(
+            string id,
+            string patient,
+            string reporter,
+            string recordedDate
+        ) =>
+            J(
+                "{\"resourceType\":\"Condition\",\"id\":\""
+                    + id
+                    + "\",\"subject\":{\"reference\":\"Patient/"
+                    + patient
+                    + "\"},\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"verificationStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-ver-status\",\"code\":\"confirmed\"}]},\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"synthetic-condition\",\"display\":\"Synthetic condition\"}]},\"onsetDateTime\":\"2024-01-01\",\"asserter\":{\"reference\":\"Organization/"
+                    + reporter
+                    + "\"},\"recordedDate\":\""
+                    + recordedDate
+                    + "\"}"
+            );
+
+        var repeatedId = "condition-" + Guid.NewGuid().ToString("N")[..8];
+        await ImportBundle(
+            owner.Id,
+            firstProvider,
+            "equivalent-a-" + Guid.NewGuid().ToString("N") + ".json",
+            [
+                Condition(repeatedId, "patient-a", "provider-a", "2026-01-01"),
+                Condition(repeatedId, "patient-b", "provider-b", "2026-02-01"),
+            ]
+        );
+        await ImportBundle(
+            owner.Id,
+            secondProvider,
+            "equivalent-b-" + Guid.NewGuid().ToString("N") + ".json",
+            [
+                Condition(
+                    "condition-" + Guid.NewGuid().ToString("N")[..8],
+                    "patient-c",
+                    "provider-c",
+                    "2026-03-01"
+                ),
+            ]
+        );
+
+        await using var health = fx.Health();
+        var resources = await health
+            .Resources.Where(r => r.SubjectId == owner.Id && r.ResourceType == "Condition")
+            .ToListAsync();
+        Assert.Equal(2, resources.Count);
+        var replayed = Assert.Single(resources, r => r.ProviderId == firstProvider.Id);
+        Assert.Equal(repeatedId, replayed.FhirId);
+        Assert.Contains("patient-b", replayed.Resource, StringComparison.Ordinal);
+        Assert.True(replayed.IsCurrent);
+
+        await using var core = fx.Core();
+        var claims = await core.FactClaims.Where(c => c.SubjectId == owner.Id).ToListAsync();
+        Assert.Equal(2, claims.Count);
+        Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
+        Assert.All(
+            claims,
+            claim =>
+            {
+                Assert.DoesNotContain("subject", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("asserter", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("recordedDate", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("condition-", claim.Value, StringComparison.Ordinal);
+            }
+        );
+    }
+
     [DbFact]
     public async Task A_synced_record_imports_with_current_lists_and_a_second_sync_adds_nothing()
     {

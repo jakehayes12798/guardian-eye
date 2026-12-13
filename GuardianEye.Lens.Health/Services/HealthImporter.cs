@@ -380,15 +380,49 @@ public class HealthImporter(
                     subjectId,
                     "health",
                     factKey,
-                    raw,
+                    FactClaims.NormalizeHealthValue(raw),
                     sourceKind,
                     claimSource,
                     assertedAt: doc.ImportedAt,
                     sourceDocumentId: doc.Id
                 );
-                healthResource.FactClaimId = assertion.Claim.Id;
+                var replayedResource = await db.Resources.FirstOrDefaultAsync(r =>
+                    r.FactClaimId == assertion.Claim.Id
+                );
+                if (replayedResource is null)
+                {
+                    healthResource.FactClaimId = assertion.Claim.Id;
+                }
+                else
+                {
+                    replayedResource.Resource = healthResource.Resource;
+                    replayedResource.EffectiveAt = healthResource.EffectiveAt;
+                    replayedResource.CodeSystem = healthResource.CodeSystem;
+                    replayedResource.Code = healthResource.Code;
+                    replayedResource.Display = healthResource.Display;
+                    replayedResource.Sensitivity = Sensitivity.Max(
+                        replayedResource.Sensitivity,
+                        healthResource.Sensitivity
+                    );
+                    replayedResource.AssertedAt = healthResource.AssertedAt;
+                    replayedResource.SourceType = healthResource.SourceType;
+                    replayedResource.SourceDocumentId = healthResource.SourceDocumentId;
+                    replayedResource.IngestRunId = healthResource.IngestRunId;
+                    replayedResource.SourceRecordId = healthResource.SourceRecordId;
+                    replayedResource.ContentHash = healthResource.ContentHash;
+                    replayedResource.MappingVersion = healthResource.MappingVersion;
+                    replayedResource.ClaimStatus = "current";
+                    replayedResource.IsCurrent = true;
+                    replayedResource.SupersededAt = null;
+                    replayedResource.Version =
+                        current == replayedResource
+                            ? version
+                            : Math.Max(replayedResource.Version + 1, version);
+                    healthResource = replayedResource;
+                }
             }
-            db.Resources.Add(healthResource);
+            if (db.Entry(healthResource).State == EntityState.Detached)
+                db.Resources.Add(healthResource);
             await db.SaveChangesAsync();
             // Count only after the save succeeds, so a failed run reports what was actually kept.
             if (isUpdate)

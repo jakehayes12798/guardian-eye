@@ -49,6 +49,19 @@ public partial class HealthTools(
     )
     {
         node["id"] = fhirId;
+        JsonObject meta;
+        if (node["meta"] is JsonObject existingMeta)
+            meta = existingMeta;
+        else if (node["meta"] is null)
+        {
+            meta = new JsonObject();
+            node["meta"] = meta;
+        }
+        else
+            throw new ArgumentException(
+                "FHIR resource meta must be a JSON object; correct the meta value and retry."
+            );
+        meta["lastUpdated"] = assertedAt.ToString("O");
         var patientRef = new JsonObject { ["reference"] = "Patient/" + subjectId.ToString("N") };
         if (type is "AllergyIntolerance" or "Immunization")
             node["patient"] = patientRef;
@@ -130,29 +143,12 @@ public partial class HealthTools(
 
     private static string ClinicalDedupHash(string resourceJson)
     {
-        var node = JsonNode.Parse(resourceJson)?.AsObject();
-        if (node is null)
-            return Convert
-                .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceJson)))
-                .ToLowerInvariant();
-        foreach (
-            var propertyToRemove in new[]
-            {
-                "id",
-                "meta",
-                "subject",
-                "patient",
-                "informationSource",
-                "asserter",
-                "dateAsserted",
-                "recordedDate",
-                "reportOrigin",
-            }
-        )
-            node.Remove(propertyToRemove);
-        var canonical = CanonicalizeJson(node)?.ToJsonString();
         return Convert
-            .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical ?? "{}")))
+            .ToHexString(
+                SHA256.HashData(
+                    Encoding.UTF8.GetBytes(FactClaims.NormalizeHealthValue(resourceJson))
+                )
+            )
             .ToLowerInvariant();
     }
 
@@ -388,7 +384,8 @@ public partial class HealthTools(
         if (
             action == "correct"
             && previous is not null
-            && FactClaims.ValuesEquivalent("health", previous.Resource, raw)
+            && FactClaims.NormalizeHealthValue(previous.Resource)
+                == FactClaims.NormalizeHealthValue(raw)
         )
             return Ser(
                 new
@@ -477,7 +474,7 @@ public partial class HealthTools(
             subject.Id,
             "health",
             key,
-            raw,
+            FactClaims.NormalizeHealthValue(raw),
             "user",
             $"user:{me}:{resource.FhirId}",
             me,
@@ -705,7 +702,7 @@ public partial class HealthTools(
                     $"FHIR R4 validation rejected the {type} value with {validation.Errors} errors; correct its required fields and retry."
                 );
             var previous = await db.Resources.FirstOrDefaultAsync(r =>
-                r.FactClaimId == conflict.ExistingClaimId && r.IsCurrent
+                r.FactClaimId == conflict.ExistingClaimId
             );
             if (previous is not null && previous.ResourceType != type)
                 throw new ArgumentException(
@@ -717,7 +714,12 @@ public partial class HealthTools(
                 NormalizeSelfReportedResource(node, type!, conflict.SubjectId, me, now, fhirId);
                 raw = node.ToJsonString();
             }
-            var selected = await FactClaims.ResolveWithCorrectionAsync(core, conflictKey, raw, me);
+            var selected = await FactClaims.ResolveWithCorrectionAsync(
+                core,
+                conflictKey,
+                FactClaims.NormalizeHealthValue(raw),
+                me
+            );
             resolvedClaimId = selected.Id;
             if (previous is not null)
             {

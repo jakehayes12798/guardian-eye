@@ -112,6 +112,15 @@ public static class FactClaims
                 && c.SourceDocumentId == sourceDocumentId
                 && !c.IsEffective
                 && db.FactConflicts.Any(f => f.IncomingClaimId == c.Id && f.ResolvedAt == null)
+                && !db.FactClaims.Any(later =>
+                    later.HouseholdId == c.HouseholdId
+                    && later.SubjectId == c.SubjectId
+                    && later.Lens == c.Lens
+                    && later.FactKey == c.FactKey
+                    && later.Source == c.Source
+                    && later.SourceDocumentId == c.SourceDocumentId
+                    && later.AssertedAt > c.AssertedAt
+                )
             )
             .ToListAsync(cancellationToken);
         var competingReplay = competingReplayCandidates.FirstOrDefault(c =>
@@ -216,14 +225,44 @@ public static class FactClaims
     /// <returns>True when the values are semantically equivalent for the Lens.</returns>
     public static bool ValuesEquivalent(string lens, string existingJson, string incomingJson)
     {
+        if (lens == "health")
+            return string.Equals(
+                NormalizeHealthValue(existingJson),
+                NormalizeHealthValue(incomingJson),
+                StringComparison.Ordinal
+            );
         var existingNode = System.Text.Json.Nodes.JsonNode.Parse(existingJson);
         var incomingNode = System.Text.Json.Nodes.JsonNode.Parse(incomingJson);
-        if (lens == "health")
-        {
-            StripHealthSourceMetadata(existingNode);
-            StripHealthSourceMetadata(incomingNode);
-        }
         return System.Text.Json.Nodes.JsonNode.DeepEquals(existingNode, incomingNode);
+    }
+
+    /// <summary>Returns canonical clinical JSON for a Health resource, excluding source-specific FHIR metadata.</summary>
+    /// <param name="resourceJson">A Health FHIR resource encoded as a JSON object.</param>
+    /// <returns>Canonical JSON containing only the clinical value.</returns>
+    /// <exception cref="ArgumentException">The value is malformed JSON or is not a JSON object.</exception>
+    public static string NormalizeHealthValue(string resourceJson)
+    {
+        System.Text.Json.Nodes.JsonObject value;
+        try
+        {
+            value =
+                System.Text.Json.Nodes.JsonNode.Parse(resourceJson)
+                    as System.Text.Json.Nodes.JsonObject
+                ?? throw new ArgumentException(
+                    "Health claim value must be a FHIR JSON object; provide a resource object.",
+                    nameof(resourceJson)
+                );
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new ArgumentException(
+                $"Health claim value is not valid JSON ({ex.Message}); provide a FHIR JSON object.",
+                nameof(resourceJson),
+                ex
+            );
+        }
+        StripHealthSourceMetadata(value);
+        return CanonicalizeHealthJson(value)?.ToJsonString() ?? "{}";
     }
 
     private static void StripHealthSourceMetadata(System.Text.Json.Nodes.JsonNode? value)
@@ -247,6 +286,25 @@ public static class FactClaims
         )
             resource.Remove(property);
     }
+
+    private static System.Text.Json.Nodes.JsonNode? CanonicalizeHealthJson(
+        System.Text.Json.Nodes.JsonNode? value
+    ) =>
+        value switch
+        {
+            System.Text.Json.Nodes.JsonObject jsonObject => new System.Text.Json.Nodes.JsonObject(
+                jsonObject
+                    .OrderBy(property => property.Key, StringComparer.Ordinal)
+                    .Select(property => new KeyValuePair<string, System.Text.Json.Nodes.JsonNode?>(
+                        property.Key,
+                        CanonicalizeHealthJson(property.Value)
+                    ))
+            ),
+            System.Text.Json.Nodes.JsonArray jsonArray => new System.Text.Json.Nodes.JsonArray(
+                jsonArray.Select(CanonicalizeHealthJson).ToArray()
+            ),
+            _ => value?.DeepClone(),
+        };
 
     /// <summary>Stops one sourced claim by appending a lifecycle assertion and clearing its effective state.</summary>
     /// <param name="db">The core database context holding the claim.</param>

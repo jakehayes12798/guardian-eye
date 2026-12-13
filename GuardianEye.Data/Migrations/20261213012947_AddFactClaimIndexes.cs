@@ -14,13 +14,15 @@ public partial class AddFactClaimIndexes : Migration
             name: "IX_fact_conflict_ResolvedBy",
             schema: "core",
             table: "fact_conflict",
-            column: "ResolvedBy");
+            column: "ResolvedBy"
+        );
 
         migrationBuilder.CreateIndex(
             name: "IX_fact_claim_HouseholdId",
             schema: "core",
             table: "fact_claim",
-            column: "HouseholdId");
+            column: "HouseholdId"
+        );
     }
 
     /// <inheritdoc />
@@ -29,11 +31,13 @@ public partial class AddFactClaimIndexes : Migration
         migrationBuilder.DropIndex(
             name: "IX_fact_conflict_ResolvedBy",
             schema: "core",
-            table: "fact_conflict");
+            table: "fact_conflict"
+        );
 
         migrationBuilder.DropIndex(
             name: "IX_fact_claim_HouseholdId",
             schema: "core",
-            table: "fact_claim");
+            table: "fact_claim"
+        );
     }
 }

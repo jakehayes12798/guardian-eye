@@ -322,6 +322,52 @@ public class FinanceTests(DbFixture fx)
         Assert.Single(claims, c => c.ClaimStatus == "stopped");
     }
 
+    /// <summary>Removing a modified transaction stops its latest claim while retaining earlier versions.</summary>
+    [DbFact]
+    public async Task Removing_a_modified_transaction_stops_its_effective_claim()
+    {
+        var (_, item, acc) = await LinkedPerson();
+        var id = Uid("t");
+        await Ingest(item, Page(added: [Txn(id, acc, 10m, pending: true)]), Account(acc));
+        await Ingest(item, Page(modified: [Txn(id, acc, 15m, pending: false)]), Account(acc));
+
+        Guid effectiveBeforeRemoval;
+        await using (var core = fx.Core())
+        {
+            effectiveBeforeRemoval = await core
+                .FactClaims.Where(c =>
+                    c.SubjectId == item.SubjectId
+                    && c.Lens == "finance"
+                    && c.FactKey == $"transaction|{id}"
+                    && c.IsEffective
+                )
+                .Select(c => c.Id)
+                .SingleAsync();
+        }
+
+        var removal = await Ingest(item, Page(removed: [id]), Account(acc));
+
+        Assert.Equal(1, removal.Removed);
+        await using var db = fx.Finance();
+        Assert.False(
+            (await db.Transactions.SingleAsync(t => t.PlaidTransactionId == id)).IsCurrent
+        );
+        await using var finalCore = fx.Core();
+        var claims = await finalCore
+            .FactClaims.Where(c =>
+                c.SubjectId == item.SubjectId
+                && c.Lens == "finance"
+                && c.FactKey == $"transaction|{id}"
+            )
+            .ToListAsync();
+        Assert.DoesNotContain(claims, c => c.IsEffective);
+        Assert.Contains(
+            claims,
+            c => c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
+        );
+        Assert.Equal(2, claims.Count(c => c.ClaimStatus == "active"));
+    }
+
     [DbFact]
     public async Task Sync_saves_the_cursor_only_after_every_page_and_resumes_from_it()
     {
