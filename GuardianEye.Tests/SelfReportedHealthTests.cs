@@ -146,6 +146,59 @@ public class SelfReportedHealthTests(DbFixture fixture)
         Assert.Single(await core.FactClaims.Where(c => c.SubjectId == person.Id).ToListAsync());
     }
 
+    /// <summary>A correction can return to a historical clinical value without colliding with its retained resource hash.</summary>
+    [DbFact]
+    public async Task ReturningToAHistoricalSelfReportValueCreatesOneCurrentVersion()
+    {
+        var person = fixture.NewPerson("SyntheticHistoricalCorrection");
+        var tools = fixture.Get<HealthTools>();
+        var valueA =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic value A\"}}";
+        var valueB =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic value B\"}}";
+
+        Guid recordA;
+        using (DbFixture.As(person.Login))
+        {
+            recordA = JsonDocument
+                .Parse(await tools.AddSelfReportedHealthFact(valueA))
+                .RootElement.GetProperty("recordId")
+                .GetGuid();
+            await tools.CorrectSelfReportedHealthFact(recordA.ToString(), valueB);
+            var currentB = await FindResourceIdAsync(
+                fixture,
+                person.Id,
+                r => r.Resource.Contains("Synthetic value B")
+            );
+            await tools.CorrectSelfReportedHealthFact(currentB.ToString(), valueA);
+        }
+
+        await using var health = fixture.Health();
+        var resources = await health.Resources
+            .Where(r => r.SubjectId == person.Id)
+            .ToListAsync();
+        Assert.Equal(3, resources.Count);
+        Assert.Single(resources, r => r.IsCurrent);
+        Assert.Contains(
+            resources,
+            r => r.IsCurrent && r.Resource.Contains("Synthetic value A")
+        );
+    }
+
+    private static async Task<Guid> FindResourceIdAsync(
+        DbFixture fixture,
+        Guid subjectId,
+        Func<GuardianEye.Lens.Health.Models.HealthResource, bool> predicate
+    )
+    {
+        await using var db = fixture.Health();
+        return (await db.Resources
+            .Where(r => r.SubjectId == subjectId)
+            .ToListAsync())
+            .Single(predicate)
+            .Id;
+    }
+
     /// <summary>A selected source claim removes the rejected self-report from the current list.</summary>
     [DbFact]
     public async Task ResolvingToAnotherSourceHidesTheRejectedSelfReport()

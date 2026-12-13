@@ -119,11 +119,11 @@ public static class FactClaims
         );
         if (competingReplay is not null)
         {
-            var conflict = await db.FactConflicts.FirstAsync(
+            var replayConflict = await db.FactConflicts.FirstAsync(
                 f => f.IncomingClaimId == competingReplay.Id && f.ResolvedAt == null,
                 cancellationToken
             );
-            return (competingReplay, conflict);
+            return (competingReplay, replayConflict);
         }
         var current = await db.FactClaims.FirstOrDefaultAsync(
             c =>

@@ -128,6 +128,32 @@ public partial class HealthTools(
             _ => node?.DeepClone(),
         };
 
+    private static string ClinicalDedupHash(string resourceJson)
+    {
+        var node = JsonNode.Parse(resourceJson)?.AsObject();
+        if (node is null)
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceJson))).ToLowerInvariant();
+        foreach (
+            var propertyToRemove in new[]
+            {
+                "id",
+                "meta",
+                "subject",
+                "patient",
+                "informationSource",
+                "asserter",
+                "dateAsserted",
+                "recordedDate",
+                "reportOrigin",
+            }
+        )
+            node.Remove(propertyToRemove);
+        var canonical = CanonicalizeJson(node)?.ToJsonString();
+        return Convert
+            .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical ?? "{}")))
+            .ToLowerInvariant();
+    }
+
     /// <summary>Adds a self-reported FHIR R4 health fact for the caller or their child.</summary>
     [McpServerTool(Name = "add_self_reported_health_fact")]
     [Description(
@@ -319,22 +345,18 @@ public partial class HealthTools(
         HealthResource? previous = null;
         if (action == "add")
         {
-            previous = await db.Resources.FirstOrDefaultAsync(r =>
-                r.SubjectId == subject.Id
-                && r.ResourceType == type
-                && r.SourceKind == "self_reported"
-                && r.ContentHash == dedupHash
+            var candidates = await db.Resources
+                .Where(r =>
+                    r.SubjectId == subject.Id
+                    && r.ResourceType == type
+                    && r.SourceKind == "self_reported"
+                    && r.IsCurrent
+                    && r.ClaimStatus == "current"
+                )
+                .ToListAsync();
+            previous = candidates.FirstOrDefault(r =>
+                ClinicalDedupHash(r.Resource) == dedupHash
             );
-            if (previous is not null)
-            {
-                NormalizeSelfReportedResource(node, type!, subject.Id, me, now, previous.FhirId);
-                raw = node.ToJsonString();
-                validation = FhirR4.Validate(FhirR4.Parse(raw));
-                if (!validation.Success)
-                    throw new ArgumentException(
-                        $"FHIR R4 validation rejected the {type} resource with {validation.Errors} errors after restoring its prior identifier; correct its required fields and retry."
-                    );
-            }
             if (previous is { ClaimStatus: "current", IsCurrent: true })
                 return Ser(
                     new
@@ -405,7 +427,13 @@ public partial class HealthTools(
             previous!.IsCurrent = false;
             previous.SupersededAt = now;
         }
-        var hash = dedupHash;
+        var hash = Convert
+            .ToHexString(
+                SHA256.HashData(
+                    Encoding.UTF8.GetBytes(CanonicalizeJson(JsonNode.Parse(raw))!.ToJsonString())
+                )
+            )
+            .ToLowerInvariant();
         string? system;
         string? code;
         string? display;
@@ -632,6 +660,7 @@ public partial class HealthTools(
                         r.SubjectId == selectedResource.SubjectId
                         && r.ResourceType == selectedResource.ResourceType
                         && r.FhirId == selectedResource.FhirId
+                        && r.ProviderId == selectedResource.ProviderId
                         && r.IsCurrent
                     )
                     .ToListAsync();
