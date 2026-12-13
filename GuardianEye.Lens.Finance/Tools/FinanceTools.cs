@@ -32,6 +32,37 @@ public class FinanceTools(
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
+    /// <summary>Lists the people whose Finance records the caller is authorized to access.</summary>
+    /// <returns>
+    /// A serialized JSON object with a <c>people</c> array containing each person's <c>personId</c>, <c>name</c>,
+    /// <c>relationship</c>, and whether <c>includesSensitiveAccounts</c> is true.
+    /// </returns>
+    [
+        McpServerTool(Name = "list_finance_shares", ReadOnly = true),
+        Description(
+            "Lists the people whose Finance records you can access, including yourself, children you are a guardian for, and people who shared Finance access with you. Returns each person's stable personId, relationship, and whether sensitive accounts are included. Use the personId with other Finance tools when names are duplicated or unclear. This does not reveal people or accounts you are not authorized to see."
+        )
+    ]
+    public async Task<string> ListFinanceShares()
+    {
+        var caller = await access.GetCallerAsync();
+        var subjects = await access.SubjectsAsync(caller);
+        foreach (var subject in subjects)
+            await access.LogReadAsync(caller, subject.Id, "list_finance_shares", 1);
+        return Ser(
+            new
+            {
+                people = subjects.Select(s => new
+                {
+                    personId = s.Id,
+                    name = s.Name,
+                    relationship = s.Relationship,
+                    includesSensitiveAccounts = s.Reach == Reach.All,
+                }),
+            }
+        );
+    }
+
     private static DateOnly? ParseDate(string? s) =>
         string.IsNullOrWhiteSpace(s) ? null
         : DateOnly.TryParseExact(
@@ -47,10 +78,15 @@ public class FinanceTools(
     [
         McpServerTool(Name = "list_plaid_connections", ReadOnly = true),
         Description(
-            "Use this to see which banks are linked for a person (person is a name or 'me'): each connection's institution, status, when it last synced and any error. A status of needs-reconnect means the bank needs a new sign-in: offer start_plaid_link with that connection's itemId. Only connections the signed-in person may see are listed. Never guess; say when nothing is linked."
+            "Use this to see which banks are linked for a person (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person): each connection's institution, status, when it last synced and any error. A status of needs-reconnect means the bank needs a new sign-in: offer start_plaid_link with that connection's itemId. Only connections the signed-in person may see are listed. Never guess; say when nothing is linked."
         )
     ]
-    public async Task<string> ListPlaidConnections(string? person = null)
+    public async Task<string> ListPlaidConnections(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "list_plaid_connections");
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -80,10 +116,15 @@ public class FinanceTools(
     [
         McpServerTool(Name = "list_finance_accounts", ReadOnly = true),
         Description(
-            "Use this to list a person's bank and card accounts (person is a name or 'me'), with each account's id, institution, type, last four digits and latest balance. Use account ids with get_transactions. Only accounts the signed-in person may see are returned."
+            "Use this to list a person's bank and card accounts (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person), with each account's id, institution, type, last four digits and latest balance. Use account ids with get_transactions. Only accounts the signed-in person may see are returned."
         )
     ]
-    public async Task<string> ListFinanceAccounts(string? person = null)
+    public async Task<string> ListFinanceAccounts(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "list_finance_accounts");
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -126,10 +167,15 @@ public class FinanceTools(
     [
         McpServerTool(Name = "get_account_balances", ReadOnly = true),
         Description(
-            "Use this for how much is in a person's accounts (person is a name or 'me'). Returns each account's current and available balance as Plaid last reported it, with retrievedAt, the time GuardianEye last asked Plaid. Plaid's balances are cached and typically refreshed about once a day, so they can be older than retrievedAt: say so and never call them live. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned."
+            "Use this for how much is in a person's accounts (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person). Returns each account's current and available balance as Plaid last reported it, with retrievedAt, the time GuardianEye last asked Plaid. Plaid's balances are cached and typically refreshed about once a day, so they can be older than retrievedAt: say so and never call them live. For a credit card, the balance is what is owed. Only accounts the signed-in person may see are returned."
         )
     ]
-    public async Task<string> GetAccountBalances(string? person = null)
+    public async Task<string> GetAccountBalances(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
     {
         var (subject, caller) = await access.ResolveAsync(person, "get_account_balances");
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -166,11 +212,14 @@ public class FinanceTools(
     [
         McpServerTool(Name = "get_transactions", ReadOnly = true),
         Description(
-            "Use this for any question about a person's spending or deposits (person is a name or 'me'). Filters: accountId (from list_finance_accounts), from and to (yyyy-MM-dd, on the transaction date), text (matches the merchant or description). Newest first, current transactions only (removed or corrected ones are not returned). Amounts: positive is money out, negative is money in. Returns up to limit rows (default 50, max 200); say so when the result may be truncated. Only transactions the signed-in person may see are returned."
+            "Use this for any question about a person's spending or deposits (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person). Filters: accountId (from list_finance_accounts), from and to (yyyy-MM-dd, on the transaction date), text (matches the merchant or description). Newest first, current transactions only (removed or corrected ones are not returned). Amounts: positive is money out, negative is money in. Returns up to limit rows (default 50, max 200); say so when the result may be truncated. Only transactions the signed-in person may see are returned."
         )
     ]
     public async Task<string> GetTransactions(
-        string? person = null,
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null,
         string? accountId = null,
         [Description("yyyy-MM-dd")] string? from = null,
         [Description("yyyy-MM-dd")] string? to = null,
@@ -191,7 +240,7 @@ public class FinanceTools(
                 );
 
         await using var db = await dbFactory.CreateDbContextAsync();
-        var q = db.Transactions.AsNoTracking().Where(t => t.SubjectId == subject.Id && t.IsCurrent);
+        var q = CurrentTransactions(db, subject.Id);
         if (account is { } a)
             q = q.Where(t => t.FinanceAccountId == a);
         if (fromDate is { } f)
@@ -240,13 +289,180 @@ public class FinanceTools(
         );
     }
 
+    /// <summary>Summarizes stored, posted spending by month, currency, category and merchant.</summary>
+    /// <param name="fromMonth">First calendar month in yyyy-MM format.</param>
+    /// <param name="toMonth">Optional last calendar month, inclusive. Defaults to the first month.</param>
+    /// <param name="person">An authorized person reference, or null for the caller.</param>
+    /// <returns>JSON containing monthly totals, category totals, and top merchants for each currency.</returns>
+    /// <exception cref="ArgumentException">The month format or the requested range is invalid.</exception>
+    [
+        McpServerTool(Name = "get_spending_summary", ReadOnly = true),
+        Description(
+            "Summarizes stored gross spending by calendar month, Plaid category, and top merchants. Use this for where-the-money-went questions and merchant trends. Returns each currency separately. Excludes pending charges, credits, transfers and credit card payments."
+        )
+    ]
+    public async Task<string> GetSpendingSummary(
+        [Description("First month, yyyy-MM.")] string fromMonth,
+        [Description(
+            "Last month, yyyy-MM, inclusive. Defaults to the first month; up to 12 months."
+        )]
+            string? toMonth = null,
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null
+    )
+    {
+        var first = ParseSpendingMonth(fromMonth, nameof(fromMonth));
+        var last = toMonth is null ? first : ParseSpendingMonth(toMonth, nameof(toMonth));
+        if (last < first || (last.Year - first.Year) * 12 + last.Month - first.Month >= 12)
+            throw new ArgumentException(
+                "The spending summary range is reversed or longer than 12 months. Choose an end month on or after the start month and keep the range within 12 calendar months."
+            );
+        var lastDay = new DateOnly(
+            last.Year,
+            last.Month,
+            DateTime.DaysInMonth(last.Year, last.Month)
+        );
+
+        const string tool = "get_spending_summary";
+        var (subject, caller) = await access.ResolveAsync(person, tool);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var snapshot = await db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead
+        );
+        var spending = CurrentTransactions(db, subject.Id)
+            .Where(t =>
+                t.Date >= first
+                && t.Date <= lastDay
+                && !t.Pending
+                && t.Amount > 0
+                && t.CategoryPrimary != "TRANSFER_OUT"
+                && t.CategoryPrimary != "TRANSFER_IN"
+                && t.CategoryDetailed != "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"
+            );
+        var priced = spending.Where(t => t.IsoCurrencyCode != null && t.IsoCurrencyCode != "");
+        var categories = await priced
+            .GroupBy(t => new
+            {
+                t.Date.Year,
+                t.Date.Month,
+                Currency = t.IsoCurrencyCode,
+                Category = t.CategoryPrimary,
+            })
+            .Select(g => new
+            {
+                g.Key,
+                amount = g.Sum(t => t.Amount),
+                count = g.Count(),
+            })
+            .ToListAsync();
+        var merchants = await priced
+            .Where(t => t.MerchantName != null && t.MerchantName.Trim() != "")
+            .GroupBy(t => new
+            {
+                t.Date.Year,
+                t.Date.Month,
+                Currency = t.IsoCurrencyCode,
+                Merchant = t.MerchantName!.Trim().ToUpper(),
+            })
+            .Select(g => new
+            {
+                g.Key,
+                merchant = g.Min(t => t.MerchantName!.Trim()),
+                amount = g.Sum(t => t.Amount),
+                count = g.Count(),
+            })
+            .ToListAsync();
+        var missingCurrencyCount = await spending.CountAsync(t =>
+            t.IsoCurrencyCode == null || t.IsoCurrencyCode == ""
+        );
+        await snapshot.CommitAsync();
+        await access.LogReadAsync(caller, subject.Id, tool, categories.Sum(c => c.count));
+        var merchantsByMonth = merchants.ToLookup(m => (m.Key.Year, m.Key.Month, m.Key.Currency));
+        return Ser(
+            new
+            {
+                person = subject.Name,
+                fromMonth = first.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                toMonth = last.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                note = "Gross spending from stored, posted transactions. Credits (including refunds), known transfers, credit card payments, and rows without currency are excluded. Months with no matching spending are omitted.",
+                missingCurrencyCount,
+                months = categories
+                    .GroupBy(c => (c.Key.Year, c.Key.Month, c.Key.Currency))
+                    .OrderBy(g => g.Key.Year)
+                    .ThenBy(g => g.Key.Month)
+                    .ThenBy(g => g.Key.Currency, StringComparer.Ordinal)
+                    .Select(g =>
+                    {
+                        var rankedMerchants = merchantsByMonth[g.Key]
+                            .OrderByDescending(m => m.amount)
+                            .ThenBy(m => m.merchant, StringComparer.Ordinal)
+                            .ToList();
+                        return new
+                        {
+                            month = new DateOnly(g.Key.Year, g.Key.Month, 1).ToString(
+                                "yyyy-MM",
+                                CultureInfo.InvariantCulture
+                            ),
+                            currency = g.Key.Currency,
+                            total = g.Sum(c => c.amount),
+                            transactionCount = g.Sum(c => c.count),
+                            categories = g.OrderByDescending(c => c.amount)
+                                .ThenBy(c => c.Key.Category, StringComparer.Ordinal)
+                                .Select(c => new
+                                {
+                                    category = c.Key.Category ?? "Uncategorized",
+                                    c.amount,
+                                    c.count,
+                                }),
+                            topMerchants = rankedMerchants
+                                .Take(20)
+                                .Select(m => new
+                                {
+                                    m.merchant,
+                                    m.amount,
+                                    m.count,
+                                }),
+                            merchantsTruncated = rankedMerchants.Count > 20,
+                        };
+                    }),
+            }
+        );
+    }
+
+    private static DateOnly ParseSpendingMonth(string? month, string parameter) =>
+        DateOnly.TryParseExact(
+            month?.Trim() + "-01",
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var date
+        )
+            ? date
+            : throw new ArgumentException(
+                $"The spending summary could not read {parameter}. Supply a calendar month as yyyy-MM, such as 2026-12.",
+                parameter
+            );
+
+    private static IQueryable<FinanceTransaction> CurrentTransactions(
+        FinanceDbContext db,
+        Guid subjectId
+    ) => db.Transactions.AsNoTracking().Where(t => t.SubjectId == subjectId && t.IsCurrent);
+
     [
         McpServerTool(Name = "sync_finance_item"),
         Description(
-            "Use this to pull the latest transactions and balances now for a person's linked banks (person is a name or 'me'; institution optionally limits it to one bank). Banks also refresh on their own when Plaid reports new activity, so use this when data looks stale or the person asks to refresh. Reports how many transactions were added, changed and removed. Fails for a bank that needs a new sign-in: offer start_plaid_link."
+            "Use this to pull the latest transactions and balances now for a person's linked banks (person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person; institution optionally limits it to one bank). Banks also refresh on their own when Plaid reports new activity, so use this when data looks stale or the person asks to refresh. Reports how many transactions were added, changed and removed. Fails for a bank that needs a new sign-in: offer start_plaid_link."
         )
     ]
-    public async Task<string> SyncFinanceItem(string? person = null, string? institution = null)
+    public async Task<string> SyncFinanceItem(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null,
+        string? institution = null
+    )
     {
         if (link is null)
             throw new InvalidOperationException("Syncing is not available on this server.");
@@ -269,10 +485,16 @@ public class FinanceTools(
     [
         McpServerTool(Name = "start_plaid_link"),
         Description(
-            "Use this to link a person's bank so their accounts and transactions refresh on their own, or to reconnect one that list_plaid_connections shows as needs-reconnect (pass that connection's itemId as reconnectItemId). person is a name or 'me'. Only the person themself, or a guardian of a child, can link. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their bank through Plaid, then sees a confirmation. The link works once and expires in about 10 minutes. You never see a bank password, token or secret. Afterwards list_plaid_connections shows the connection."
+            "Use this to link a person's bank so their accounts and transactions refresh on their own, or to reconnect one that list_plaid_connections shows as needs-reconnect (pass that connection's itemId as reconnectItemId). person is 'me', a personId from list_finance_shares, or the exact, unambiguous name of an accessible person. Only the person themself, or a guardian of a child, can link. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their bank through Plaid, then sees a confirmation. The link works once and expires in about 10 minutes. You never see a bank password, token or secret. Afterwards list_plaid_connections shows the connection."
         )
     ]
-    public async Task<string> StartPlaidLink(string? person = null, string? reconnectItemId = null)
+    public async Task<string> StartPlaidLink(
+        [Description(
+            "Optional: 'me', a personId from list_finance_shares, or an exact, unambiguous accessible person's name."
+        )]
+            string? person = null,
+        string? reconnectItemId = null
+    )
     {
         if (link is null)
             throw new InvalidOperationException(

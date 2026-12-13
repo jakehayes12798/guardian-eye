@@ -44,7 +44,7 @@ Playwright browser automation where appropriate.
 | Source | Status |
 |---|---|
 | `FirstEnergyBillSource` | Working; reads the amount-due widget from the account page. |
-| `FamilyMobileBillSource` | Not fixed by design; the login flow presents a bot-detection challenge. GuardianEye does not attempt to bypass it. |
+| FamilyMobile | [Check the bill manually](docs/operations.md#check-a-familymobile-bill). |
 | `ExampleBillSource` | Fake source for exercising the pipeline. |
 
 Sources run concurrently with bounded concurrency in
@@ -63,7 +63,9 @@ locally only, without authentication, until the access work in ADR-0012 is done.
 
 ### Finance Lens (`GuardianEye.Lens.Finance`)
 
-Links bank accounts through Plaid and keeps balances and transactions in the `finance` schema, hosted in-process by the Gateway (ADR-0016). `start_plaid_link` (remote, like Epic's `start_epic_connection`, ADR-0019) returns a one-use link to the Gateway's hosted Plaid Link page; the Gateway exchanges Plaid's public token server-side, stores the access token in Secrets Manager (the database keeps only its id) and runs the first sync. Plaid's `SYNC_UPDATES_AVAILABLE` webhook (signature-verified) and `sync_finance_item` run `/transactions/sync`; the merge is idempotent and keeps superseded and removed transactions as history (ADR-0009). Read tools: `list_plaid_connections`, `list_finance_accounts`, `get_account_balances`, `get_transactions`. Access reuses the ADR-0017 model with `Domain = "finance"`. `IFinanceSource` is the Source seam named in ADR-0004; `PlaidFinanceSource` is its one implementation. Setup is in [the operations guide](docs/operations.md). A person can also import a manually obtained Equifax, Experian or TransUnion credit report: `start_credit_report_import` returns a one-use upload link, the page shows redacted extracted text for review, and only the reviewed text is kept as a snapshot (the PDF is never retained). `list_credit_reports`, `get_credit_report_data`, `search_credit_report_data` and `delete_credit_report` read and remove snapshots, and the Finance read tools remind when the newest report is at least 90 days past its as-of date. The operations guide has the setup. Spending analysis (#42) and a separate Finance process (#65) are not built.
+Links bank accounts through Plaid and keeps balances and transactions in the `finance` schema, hosted in-process by the Gateway (ADR-0016). `start_plaid_link` (remote, like Epic's `start_epic_connection`, ADR-0019) returns a one-use link to the Gateway's hosted Plaid Link page; the Gateway exchanges Plaid's public token server-side, stores the access token in Secrets Manager (the database keeps only its id) and runs the first sync. Plaid's `SYNC_UPDATES_AVAILABLE` webhook (signature-verified) and `sync_finance_item` run `/transactions/sync`; the merge is idempotent and keeps superseded and removed transactions as history (ADR-0009). Read tools: `list_plaid_connections`, `list_finance_accounts`, `get_account_balances`, `get_transactions`, and `get_spending_summary` (monthly categories and top merchants by currency). Access reuses the ADR-0017 model with `Domain = "finance"`. `IFinanceSource` is the Source seam named in ADR-0004; `PlaidFinanceSource` is its one implementation. Setup is in [the operations guide](docs/operations.md). A separate Finance process (#65) is planned.
+
+A person can also import a manually obtained Equifax, Experian or TransUnion credit report: `start_credit_report_import` returns a one-use upload link, the page shows redacted extracted text for review, and only the reviewed text is kept as a snapshot (the PDF is never retained). `list_credit_reports`, `get_credit_report_data`, `search_credit_report_data` and `delete_credit_report` read and remove snapshots, and the Finance read tools remind when the newest report is at least 90 days past its as-of date.
 
 ### Media Lens (`GuardianEye.Lens.Media`)
 

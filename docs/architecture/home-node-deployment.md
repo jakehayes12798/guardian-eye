@@ -33,6 +33,8 @@ If the Gateway is hosted on the same PC as the household node initially, preserv
 
 ## Always-on configuration
 
+Follow the [Windows host availability runbook](../host-availability.md) to configure and verify startup, service recovery, AC power settings, and update active hours.
+
 - Disable system sleep while connected to power; display sleep is fine.
 - Enable automatic startup and restart for Docker/Windows services.
 - Configure Windows Update active hours/restart behavior to reduce surprise downtime.
@@ -41,6 +43,8 @@ If the Gateway is hosted on the same PC as the household node initially, preserv
 - Back up database and document storage to encrypted off-host storage (planned, not built), and periodically test restore.
 
 ## Mini-PC migration
+
+Use the [mini-PC migration runbook](../mini-pc-migration.md) to rehearse, move the endpoint, and verify the replacement host.
 
 Keep secrets, URLs, data paths, and service configuration externalized. Document container volumes, database migrations, backup/restore, and machine-token rotation. Migration should consist of provisioning the new host, restoring encrypted backups, installing the Bitwarden machine credential, validating services, and moving the remote endpoint — not rewriting domain code.
 

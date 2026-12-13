@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GuardianEye.Data;
+using GuardianEye.Gateway;
 using GuardianEye.Lens.Finance;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
@@ -197,11 +198,135 @@ public class FinanceTests(DbFixture fx)
         await fx.Get<FinanceIngestor>()
             .RunAsync(item.HouseholdId, item.SubjectId, item.Id, page, accounts, "test", default);
 
+    /// <summary>Checks spending filters, currency separation, merchant aggregation, and month boundaries.</summary>
+    [DbFact]
+    public async Task Spending_summary_uses_only_current_posted_outflows_in_the_requested_months()
+    {
+        var (person, item, acc) = await LinkedPerson();
+        var corrected = Uid("corrected");
+        var removed = Uid("removed");
+        await Ingest(
+            item,
+            Page(
+                added:
+                [
+                    Txn(corrected, acc, 99m, "Example Cafe"),
+                    Txn(Uid("same-merchant"), acc, 5m, " example cafe "),
+                    Txn(Uid("uncategorized"), acc, 2m) with
+                    {
+                        CategoryPrimary = null,
+                        MerchantName = null,
+                    },
+                    Txn(removed, acc, 80m),
+                    Txn(Uid("pending"), acc, 40m, pending: true),
+                    Txn(Uid("refund"), acc, -2m),
+                    Txn(Uid("transfer"), acc, 60m) with
+                    {
+                        CategoryPrimary = "TRANSFER_OUT",
+                    },
+                    Txn(Uid("card"), acc, 70m) with
+                    {
+                        CategoryDetailed = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+                    },
+                    Txn(Uid("eur"), acc, 8m) with
+                    {
+                        IsoCurrencyCode = "EUR",
+                    },
+                    Txn(Uid("unknown"), acc, 90m) with
+                    {
+                        IsoCurrencyCode = null,
+                    },
+                    Txn(Uid("previous"), acc, 3m, "Example Cafe") with
+                    {
+                        Date = new DateOnly(2026, 11, 30),
+                    },
+                    Txn(Uid("after"), acc, 200m) with
+                    {
+                        Date = new DateOnly(2027, 1, 1),
+                    },
+                ]
+            ),
+            Account(acc)
+        );
+        await Ingest(
+            item,
+            Page(modified: [Txn(corrected, acc, 10m, "Example Cafe")], removed: [removed]),
+            Account(acc)
+        );
+        var tools = fx.Get<FinanceTools>();
+
+        using var who = DbFixture.As(person.Login);
+        using var response = JsonDocument.Parse(
+            await tools.GetSpendingSummary("2026-11", "2026-12")
+        );
+        var result = response.RootElement;
+        var months = result.GetProperty("months");
+        Assert.Equal(3, months.GetArrayLength());
+        Assert.Equal(1, result.GetProperty("missingCurrencyCount").GetInt32());
+
+        Assert.Equal("2026-11", months[0].GetProperty("month").GetString());
+        Assert.Equal(3m, months[0].GetProperty("total").GetDecimal());
+        Assert.Equal("EUR", months[1].GetProperty("currency").GetString());
+        Assert.Equal(8m, months[1].GetProperty("total").GetDecimal());
+
+        var december = months[2];
+        Assert.Equal("2026-12", december.GetProperty("month").GetString());
+        Assert.Equal("USD", december.GetProperty("currency").GetString());
+        Assert.Equal(17m, december.GetProperty("total").GetDecimal());
+        Assert.Equal(3, december.GetProperty("transactionCount").GetInt32());
+        var merchant = Assert.Single(december.GetProperty("topMerchants").EnumerateArray());
+        Assert.Equal(15m, merchant.GetProperty("amount").GetDecimal());
+        Assert.Equal(2, merchant.GetProperty("count").GetInt32());
+        var categories = december.GetProperty("categories");
+        Assert.Equal("FOOD_AND_DRINK", categories[0].GetProperty("category").GetString());
+        Assert.Equal("Uncategorized", categories[1].GetProperty("category").GetString());
+
+        using var empty = JsonDocument.Parse(await tools.GetSpendingSummary("2026-10"));
+        Assert.Empty(empty.RootElement.GetProperty("months").EnumerateArray());
+    }
+
+    /// <summary>Checks the public tool rejects invalid month formats and unsafe ranges before querying.</summary>
+    [Theory]
+    [InlineData("2026-00", null, "yyyy-MM")]
+    [InlineData("2026-1", null, "yyyy-MM")]
+    [InlineData("2026-01", "2026-01-02", "yyyy-MM")]
+    [InlineData("2026-12", "2026-11", "12 months")]
+    [InlineData("2026-01", "2027-01", "12 months")]
+    public async Task Spending_summary_validates_range(
+        string start,
+        string? end,
+        string expectedMessage
+    )
+    {
+        var tools = new FinanceTools(null!, null!);
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            tools.GetSpendingSummary(start, end)
+        );
+        Assert.Contains(expectedMessage, error.Message);
+    }
+
+    /// <summary>Checks Gateway read-only approval and denies another person's summary without a grant.</summary>
+    [DbFact]
+    public async Task Spending_summary_respects_finance_access_and_gateway_policy()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "get_spending_summary"));
+        Assert.False(GatewayPolicy.Allows(null, "get_spending_summary"));
+        var owner = fx.NewPerson();
+        var stranger = fx.NewPerson();
+        var tools = fx.Get<FinanceTools>();
+        using var who = DbFixture.As(stranger.Login);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            tools.GetSpendingSummary("2026-12", person: owner.Id.ToString())
+        );
+    }
+
     [DbFact]
     public async Task Replaying_the_same_page_adds_nothing()
     {
         var (_, item, acc) = await LinkedPerson();
-        var page = Page(added: [Txn(Uid("t1"), acc), Txn(Uid("t2"), acc)]);
+        var firstId = Uid("t1");
+        var secondId = Uid("t2");
+        var page = Page(added: [Txn(firstId, acc), Txn(secondId, acc)]);
 
         var first = await Ingest(item, page, Account(acc));
         var second = await Ingest(item, page, Account(acc));
@@ -210,6 +335,15 @@ public class FinanceTests(DbFixture fx)
         Assert.Equal(0, second.Added);
         await using var db = fx.Finance();
         Assert.Equal(2, await db.Transactions.CountAsync(t => t.SubjectId == item.SubjectId));
+        await using var core = fx.Core();
+        Assert.Contains(
+            core.FactClaims,
+            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
+        );
+        Assert.Contains(
+            core.FactClaims,
+            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
+        );
     }
 
     [DbFact]
@@ -238,6 +372,51 @@ public class FinanceTests(DbFixture fx)
         Assert.False(rows[1].Pending);
     }
 
+    /// <summary>A reasserted historical account value becomes effective after a same-source change.</summary>
+    [DbFact]
+    public async Task A_same_source_value_that_returns_after_change_becomes_effective_again()
+    {
+        var person = fx.NewPerson("SyntheticFinanceClaimSubject");
+        await using var core = fx.Core();
+        const string key = "account|synthetic-account";
+        var first = await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-account",
+            assertedAt: DateTimeOffset.UtcNow.AddMinutes(-2)
+        );
+        await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":80}",
+            "portal",
+            "portal:synthetic-account",
+            assertedAt: DateTimeOffset.UtcNow.AddMinutes(-1)
+        );
+        var returned = await FactClaims.AssertAsync(
+            core,
+            fx.HouseholdId,
+            person.Id,
+            "finance",
+            key,
+            "{\"balance\":100}",
+            "portal",
+            "portal:synthetic-account"
+        );
+
+        Assert.NotEqual(first.Claim.Id, returned.Claim.Id);
+        Assert.True(returned.Claim.IsEffective);
+        Assert.Null(returned.Conflict);
+    }
+
     [DbFact]
     public async Task A_removed_transaction_is_no_longer_current_but_is_kept()
     {
@@ -255,6 +434,62 @@ public class FinanceTests(DbFixture fx)
         var row = await db.Transactions.SingleAsync(t => t.PlaidTransactionId == id);
         Assert.False(row.IsCurrent);
         Assert.NotNull(row.SupersededAt);
+        await using var core = fx.Core();
+        var claims = await core
+            .FactClaims.Where(c =>
+                c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{id}"
+            )
+            .ToListAsync();
+        Assert.DoesNotContain(claims, c => c.IsEffective);
+        Assert.Single(claims, c => c.ClaimStatus == "stopped");
+    }
+
+    /// <summary>Removing a modified transaction stops its latest claim while retaining earlier versions.</summary>
+    [DbFact]
+    public async Task Removing_a_modified_transaction_stops_its_effective_claim()
+    {
+        var (_, item, acc) = await LinkedPerson();
+        var id = Uid("t");
+        await Ingest(item, Page(added: [Txn(id, acc, 10m, pending: true)]), Account(acc));
+        await Ingest(item, Page(modified: [Txn(id, acc, 15m, pending: false)]), Account(acc));
+
+        Guid effectiveBeforeRemoval;
+        await using (var core = fx.Core())
+        {
+            effectiveBeforeRemoval = await core
+                .FactClaims.Where(c =>
+                    c.SubjectId == item.SubjectId
+                    && c.Lens == "finance"
+                    && c.FactKey == $"transaction|{id}"
+                    && c.IsEffective
+                )
+                .Select(c => c.Id)
+                .SingleAsync();
+        }
+
+        var removal = await Ingest(item, Page(removed: [id]), Account(acc));
+
+        Assert.Equal(1, removal.Removed);
+        await using var db = fx.Finance();
+        var transactionVersions = await db
+            .Transactions.Where(t => t.PlaidTransactionId == id)
+            .ToListAsync();
+        Assert.NotEmpty(transactionVersions);
+        Assert.DoesNotContain(transactionVersions, t => t.IsCurrent);
+        await using var finalCore = fx.Core();
+        var claims = await finalCore
+            .FactClaims.Where(c =>
+                c.SubjectId == item.SubjectId
+                && c.Lens == "finance"
+                && c.FactKey == $"transaction|{id}"
+            )
+            .ToListAsync();
+        Assert.DoesNotContain(claims, c => c.IsEffective);
+        Assert.Contains(
+            claims,
+            c => c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
+        );
+        Assert.Equal(2, claims.Count(c => c.ClaimStatus == "active"));
     }
 
     [DbFact]
@@ -602,6 +837,14 @@ public class FinanceTests(DbFixture fx)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.GetTransactions(owner.Name)
             );
+            var deniedId = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.GetTransactions(owner.Id.ToString())
+            );
+            Assert.Equal(
+                "The supplied person is not available for this Finance request. Check list_finance_shares and use one of its personId values.",
+                deniedId.Message
+            );
+            Assert.DoesNotContain(owner.Id.ToString(), deniedId.Message);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.ListPlaidConnections(owner.Name)
             );
@@ -618,8 +861,63 @@ public class FinanceTests(DbFixture fx)
         Assert.True(
             await core.AccessLog.CountAsync(l =>
                 l.CallerPersonId == stranger.Id && l.Domain == "finance" && l.Outcome == "denied"
-            ) >= 6
+            ) >= 7
         );
+        Assert.True(
+            await core.AccessLog.AnyAsync(l =>
+                l.CallerPersonId == stranger.Id
+                && l.SubjectId == owner.Id
+                && l.Tool == "get_transactions"
+                && l.Domain == "finance"
+                && l.Outcome == "denied"
+            )
+        );
+    }
+
+    /// <summary>Finance resolution accepts stable ids and rejects ambiguous accessible name prefixes.</summary>
+    [DbFact]
+    public async Task Finance_person_resolution_uses_ids_and_rejects_ambiguous_names()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "list_finance_shares"));
+        Assert.False(GatewayPolicy.Allows(null, "list_finance_shares"));
+        var owner = fx.NewPerson("Shared");
+        var grantee = fx.NewPerson("Shared");
+        await using (var core = fx.Core())
+        {
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = grantee.Id,
+                    Domain = "finance",
+                    CreatedBy = owner.Id,
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+
+        var access = fx.Get<GuardianEye.Lens.Finance.Services.AccessService>();
+        using (DbFixture.As(grantee.Login))
+        {
+            var ambiguous = await Assert.ThrowsAsync<ArgumentException>(async () =>
+                await access.ResolveAsync("Shared-", "get_transactions")
+            );
+            Assert.Contains("list_finance_shares", ambiguous.Message);
+
+            var (resolved, _) = await access.ResolveAsync(owner.Id.ToString(), "get_transactions");
+            Assert.Equal(owner.Id, resolved.Id);
+
+            var tools = fx.Get<FinanceTools>();
+            using var shares = JsonDocument.Parse(await tools.ListFinanceShares());
+            var personIds = shares
+                .RootElement.GetProperty("people")
+                .EnumerateArray()
+                .Select(person => person.GetProperty("personId").GetGuid())
+                .ToList();
+            Assert.Contains(owner.Id, personIds);
+            Assert.Contains(grantee.Id, personIds);
+        }
     }
 
     [DbFact]
@@ -682,6 +980,130 @@ public class FinanceTests(DbFixture fx)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
                 tools.StartPlaidLink(owner.Name)
             );
+    }
+
+    /// <summary>
+    /// Verifies that Finance share discovery exposes only active authorized subjects and reports
+    /// standard, sensitive, and guardianship access correctly.
+    /// </summary>
+    [DbFact]
+    public async Task Finance_share_discovery_includes_only_active_access_and_reports_sensitivity()
+    {
+        var target = fx.NewPerson();
+        var standard = fx.NewPerson();
+        var sensitive = fx.NewPerson();
+        var healthOnly = fx.NewPerson();
+        var revoked = fx.NewPerson();
+        var expired = fx.NewPerson();
+        var guardian = fx.NewPerson();
+        var unrelated = fx.NewPerson();
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var core = fx.Core())
+        {
+            core.AccessGrants.AddRange(
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = standard.Id,
+                    Domain = "finance",
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = sensitive.Id,
+                    Domain = "finance",
+                    IncludesSensitive = true,
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = healthOnly.Id,
+                    Domain = "health",
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = revoked.Id,
+                    Domain = "finance",
+                    RevokedAt = now,
+                    RevokedBy = target.Id,
+                    CreatedBy = target.Id,
+                },
+                new AccessGrant
+                {
+                    HouseholdId = fx.HouseholdId,
+                    SubjectId = target.Id,
+                    GranteeId = expired.Id,
+                    Domain = "finance",
+                    ExpiresAt = now.AddSeconds(-1),
+                    CreatedBy = target.Id,
+                }
+            );
+            core.Guardianships.Add(
+                new Guardianship
+                {
+                    HouseholdId = fx.HouseholdId,
+                    GuardianId = guardian.Id,
+                    ChildId = target.Id,
+                    StartsOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1),
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+
+        var tools = fx.Get<FinanceTools>();
+
+        async Task<Dictionary<Guid, bool>> Shares((Guid Id, string Login, string Name) caller)
+        {
+            using (DbFixture.As(caller.Login))
+            using (var response = JsonDocument.Parse(await tools.ListFinanceShares()))
+            {
+                return response
+                    .RootElement.GetProperty("people")
+                    .EnumerateArray()
+                    .ToDictionary(
+                        person => person.GetProperty("personId").GetGuid(),
+                        person => person.GetProperty("includesSensitiveAccounts").GetBoolean()
+                    );
+            }
+        }
+
+        void AssertShares(Dictionary<Guid, bool> expected, Dictionary<Guid, bool> actual) =>
+            Assert.Equal(expected.OrderBy(pair => pair.Key), actual.OrderBy(pair => pair.Key));
+
+        var standardShares = await Shares(standard);
+        AssertShares(
+            new Dictionary<Guid, bool> { [standard.Id] = true, [target.Id] = false },
+            standardShares
+        );
+
+        var sensitiveShares = await Shares(sensitive);
+        AssertShares(
+            new Dictionary<Guid, bool> { [sensitive.Id] = true, [target.Id] = true },
+            sensitiveShares
+        );
+
+        var guardianShares = await Shares(guardian);
+        AssertShares(
+            new Dictionary<Guid, bool> { [guardian.Id] = true, [target.Id] = true },
+            guardianShares
+        );
+
+        AssertShares(
+            new Dictionary<Guid, bool> { [healthOnly.Id] = true },
+            await Shares(healthOnly)
+        );
+        AssertShares(new Dictionary<Guid, bool> { [revoked.Id] = true }, await Shares(revoked));
+        AssertShares(new Dictionary<Guid, bool> { [expired.Id] = true }, await Shares(expired));
+        AssertShares(new Dictionary<Guid, bool> { [unrelated.Id] = true }, await Shares(unrelated));
     }
 
     [DbFact]

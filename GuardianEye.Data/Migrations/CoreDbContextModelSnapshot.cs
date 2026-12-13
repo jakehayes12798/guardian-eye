@@ -459,6 +459,76 @@ namespace GuardianEye.Data.Migrations
                         .HasForeignKey("SubjectId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
+            modelBuilder.Entity("GuardianEye.Data.FactClaim", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("AssertedAt").HasColumnType("timestamp with time zone");
+                    b.Property<Guid?>("ActorSubjectId").HasColumnType("uuid");
+                    b.Property<Guid?>("SourceDocumentId").HasColumnType("uuid");
+                    b.Property<string>("ClaimStatus").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<string>("ClaimType").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<string>("FactKey").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<Guid>("HouseholdId").HasColumnType("uuid");
+                    b.Property<bool>("IsEffective").HasColumnType("boolean");
+                    b.Property<string>("Lens").IsRequired().HasMaxLength(50).HasColumnType("character varying(50)");
+                    b.Property<string>("Source").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("SourceKind").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<Guid>("SubjectId").HasColumnType("uuid");
+                    b.Property<Guid?>("SupersedesId").HasColumnType("uuid");
+                    b.Property<string>("Value").IsRequired().HasColumnType("jsonb");
+                    b.HasKey("Id");
+                    b.HasIndex("SubjectId", "Lens", "FactKey", "AssertedAt");
+                    b.HasIndex("SourceDocumentId");
+                    b.HasIndex("ActorSubjectId");
+                    b.HasIndex("HouseholdId");
+                    b.HasIndex("SupersedesId");
+                    b.HasIndex("SubjectId", "Lens", "FactKey").IsUnique().HasFilter("\"IsEffective\"");
+                    b.ToTable("fact_claim", "core");
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.FactConflict", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("FactKey").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<Guid>("HouseholdId").HasColumnType("uuid");
+                    b.Property<Guid>("IncomingClaimId").HasColumnType("uuid");
+                    b.Property<string>("Lens").IsRequired().HasMaxLength(50).HasColumnType("character varying(50)");
+                    b.Property<DateTimeOffset>("OpenedAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("Resolution").HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<Guid?>("ResolvedBy").HasColumnType("uuid");
+                    b.Property<Guid?>("ResolvedClaimId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("ResolvedAt").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("SubjectId").HasColumnType("uuid");
+                    b.Property<Guid>("ExistingClaimId").HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasIndex("SubjectId", "Lens", "FactKey", "ResolvedAt");
+                    b.HasIndex("HouseholdId");
+                    b.HasIndex("ExistingClaimId");
+                    b.HasIndex("IncomingClaimId");
+                    b.HasIndex("ResolvedBy");
+                    b.HasIndex("ResolvedClaimId");
+                    b.ToTable("fact_conflict", "core");
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.FactClaim", b =>
+                {
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("ActorSubjectId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("GuardianEye.Data.Household", null).WithMany().HasForeignKey("HouseholdId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("SubjectId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.SourceDocument", null).WithMany().HasForeignKey("SourceDocumentId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("GuardianEye.Data.FactClaim", null).WithMany().HasForeignKey("SupersedesId").OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.FactConflict", b =>
+                {
+                    b.HasOne("GuardianEye.Data.FactClaim", null).WithMany().HasForeignKey("ExistingClaimId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.Household", null).WithMany().HasForeignKey("HouseholdId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.FactClaim", null).WithMany().HasForeignKey("IncomingClaimId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.FactClaim", null).WithMany().HasForeignKey("ResolvedClaimId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("SubjectId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("ResolvedBy").OnDelete(DeleteBehavior.Restrict);
+                });
+
 #pragma warning restore 612, 618
         }
     }
