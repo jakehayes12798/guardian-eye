@@ -42,6 +42,8 @@ If the Gateway is hosted on the same PC as the household node initially, preserv
 
 ## Mini-PC migration
 
+Use the [mini-PC migration runbook](../mini-pc-migration.md) to rehearse, move the endpoint, and verify the replacement host.
+
 Keep secrets, URLs, data paths, and service configuration externalized. Document container volumes, database migrations, backup/restore, and machine-token rotation. Migration should consist of provisioning the new host, restoring encrypted backups, installing the Bitwarden machine credential, validating services, and moving the remote endpoint — not rewriting domain code.
 
 ## Known limitation
