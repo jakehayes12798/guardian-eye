@@ -44,7 +44,7 @@ Playwright browser automation where appropriate.
 | Source | Status |
 |---|---|
 | `FirstEnergyBillSource` | Working; reads the amount-due widget from the account page. |
-| `FamilyMobileBillSource` | Not fixed by design; the login flow presents a bot-detection challenge. GuardianEye does not attempt to bypass it. |
+| FamilyMobile | [Check the bill manually](docs/operations.md#check-a-familymobile-bill). |
 | `ExampleBillSource` | Fake source for exercising the pipeline. |
 
 Sources run concurrently with bounded concurrency in
