@@ -640,7 +640,7 @@ public class FinanceTests(DbFixture fx)
         );
     }
 
-    /// <summary>Finance resolution accepts stable ids and rejects duplicate accessible names.</summary>
+    /// <summary>Finance resolution accepts stable ids and rejects ambiguous accessible name prefixes.</summary>
     [DbFact]
     public async Task Finance_person_resolution_uses_ids_and_rejects_ambiguous_names()
     {
@@ -650,9 +650,6 @@ public class FinanceTests(DbFixture fx)
         var grantee = fx.NewPerson("Shared");
         await using (var core = fx.Core())
         {
-            var ownerSubject = await core.DataSubjects.SingleAsync(s => s.Id == owner.Id);
-            var granteeSubject = await core.DataSubjects.SingleAsync(s => s.Id == grantee.Id);
-            granteeSubject.DisplayName = ownerSubject.DisplayName;
             core.AccessGrants.Add(
                 new AccessGrant
                 {
@@ -670,7 +667,7 @@ public class FinanceTests(DbFixture fx)
         using (DbFixture.As(grantee.Login))
         {
             var ambiguous = await Assert.ThrowsAsync<ArgumentException>(async () =>
-                await access.ResolveAsync(owner.Name, "get_transactions")
+                await access.ResolveAsync("Shared-", "get_transactions")
             );
             Assert.Contains("list_finance_shares", ambiguous.Message);
 

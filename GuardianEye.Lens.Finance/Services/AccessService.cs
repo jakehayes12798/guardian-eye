@@ -107,7 +107,12 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
         return result;
     }
 
-    /// <summary>Resolves "me", a stable person id, or an unambiguous accessible person's name. Denials are logged.</summary>
+    /// <summary>Resolves the caller or an accessible subject by stable id or unambiguous name and logs denied lookups.</summary>
+    /// <param name="person">Null, <c>me</c>, a stable person id, or an exact name or unambiguous name prefix.</param>
+    /// <param name="tool">The Finance tool name recorded in the access log.</param>
+    /// <returns>The authorized subject and caller.</returns>
+    /// <exception cref="ArgumentException">When a name prefix matches multiple accessible people; use a stable person id.</exception>
+    /// <exception cref="UnauthorizedAccessException">When the login is not linked to a person or the requested subject is inaccessible.</exception>
     public async Task<(AccessibleSubject Subject, Caller Caller)> ResolveAsync(
         string? person,
         string tool
@@ -134,14 +139,20 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             var exact = visible
                 .Where(s => s.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            if (exact.Count > 1)
+            var candidates =
+                exact.Count > 0
+                    ? exact
+                    : visible
+                        .Where(s => s.Name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+            if (candidates.Count > 1)
             {
                 await LogAsync(caller, null, tool, "denied", 0);
                 throw new ArgumentException(
                     "The supplied person name matches more than one person you can access. Use the intended person's personId from list_finance_shares."
                 );
             }
-            match = exact.SingleOrDefault();
+            match = candidates.SingleOrDefault();
         }
         if (match is null)
         {
