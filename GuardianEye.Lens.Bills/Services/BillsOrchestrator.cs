@@ -3,20 +3,18 @@ using GuardianEye.Lens.Bills.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
+using Npgsql;
 
 namespace GuardianEye.Lens.Bills.Services;
 
-/// <summary>
-/// Coordinates every bill source, manages their browser resources, and aggregates their results.
-/// </summary>
+/// <summary>Runs the configured sources and makes their stored observations available during a failed refresh.</summary>
 public class BillsOrchestrator(
     IEnumerable<IBillSource> sources,
     ILogger<BillsOrchestrator> logger,
-    IConfiguration configuration
+    IConfiguration configuration,
+    BillHistory history
 )
 {
-    private readonly IEnumerable<IBillSource> _sources = sources;
-    private readonly ILogger<BillsOrchestrator> _logger = logger;
     private readonly bool _headless = configuration.GetValue(
         "GuardianEye:Lens:Bills:Headless",
         true
@@ -27,50 +25,99 @@ public class BillsOrchestrator(
         8
     );
 
-    /// <summary>
-    /// Runs every configured bill source concurrently and returns their results.
-    /// </summary>
+    /// <summary>Refreshes all configured providers and returns stored values for unavailable ones.</summary>
     public async Task<List<BillReport>> RunAllAsync()
     {
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(
-            new() { Headless = _headless }
-        );
+        var configured = sources.ToList();
         using var semaphore = new SemaphoreSlim(_maxConcurrency);
-
-        var tasks = _sources.Select(async source =>
+        try
         {
-            await semaphore.WaitAsync();
-
-            try
-            {
-                // Disposing the context also closes its page and releases per-source browser state.
-                await using var context = await browser.NewContextAsync();
-                var page = await context.NewPageAsync();
-
-                _logger.LogInformation("Running {SourceName}...", source.GetType().Name);
-                await source.LoginAsync(page);
-                var record = await source.FetchBillDataAsync(page);
-                return record;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error in {SourceName}", source.GetType().Name);
-                return new BillReport
+            using var playwright = await Playwright.CreateAsync();
+            await using var browser = await playwright.Chromium.LaunchAsync(
+                new() { Headless = _headless }
+            );
+            var results = await Task.WhenAll(
+                configured.Select(async source =>
                 {
-                    Name = source.GetType().Name,
-                    Success = false,
-                    Message = ex.Message,
-                };
-            }
-            finally
-            {
-                _logger.LogInformation("Source {SourceName} run completed.", source.GetType().Name);
-                semaphore.Release();
-            }
-        });
-
-        var results = await Task.WhenAll(tasks);
-        return results.ToList();
+                    await semaphore.WaitAsync();
+                    try
+                    {
+                        return await ApplyHistoryAsync(source, await FetchAsync(browser, source));
+                    }
+                    finally
+                    {
+                        semaphore.Release();
+                    }
+                })
+            );
+            return results.ToList();
+        }
+        catch (PlaywrightException ex)
+        {
+            logger.LogWarning("Could not start the bill browser ({ErrorType}).", ex.GetType().Name);
+            var results = await Task.WhenAll(
+                configured.Select(source =>
+                    ApplyHistoryAsync(
+                        source,
+                        Unavailable(
+                            source,
+                            "The billing browser could not start. Check the Playwright Chromium installation and retry."
+                        )
+                    )
+                )
+            );
+            return results.ToList();
+        }
     }
+
+    private async Task<BillReport> FetchAsync(IBrowser browser, IBillSource source)
+    {
+        try
+        {
+            await using var context = await browser.NewContextAsync();
+            var page = await context.NewPageAsync();
+            await source.LoginAsync(page);
+            return await source.FetchBillDataAsync(page);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A provider exception may include page content, account data or login arguments.
+            logger.LogWarning(
+                "Bill refresh failed for {Source} ({ErrorType}).",
+                source.GetType().Name,
+                ex.GetType().Name
+            );
+            return Unavailable(
+                source,
+                "Could not refresh the bill from the provider. Check its portal and the local Bills Lens log before retrying."
+            );
+        }
+    }
+
+    private async Task<BillReport> ApplyHistoryAsync(IBillSource source, BillReport result)
+    {
+        try
+        {
+            return await history.ApplyAsync(source.GetType().Name, result);
+        }
+        catch (NpgsqlException ex)
+        {
+            logger.LogWarning(
+                "Bill history unavailable for {Source} ({ErrorCode}).",
+                source.GetType().Name,
+                ex.SqlState ?? ex.GetType().Name
+            );
+            result.Message +=
+                " PostgreSQL bill history is unavailable. Check the Bills database connection and run the Bills Lens with --migrate if the schema is missing.";
+            return result;
+        }
+    }
+
+    private static BillReport Unavailable(IBillSource source, string message) =>
+        new()
+        {
+            Name = source.GetType().Name,
+            Success = false,
+            Message = message,
+        };
 }

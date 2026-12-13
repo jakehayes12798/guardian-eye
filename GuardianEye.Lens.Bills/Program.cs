@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Serilog;
 
 namespace GuardianEye.Lens.Bills;
@@ -17,7 +18,13 @@ internal static class Program
 {
     public static async Task Main(string[] args)
     {
-        if (args.Contains("--console"))
+        if (args.Contains("--migrate"))
+        {
+            using var services = BuildServiceProvider();
+            await services.GetRequiredService<BillHistory>().MigrateAsync();
+            Console.WriteLine("Bills database is up to date.");
+        }
+        else if (args.Contains("--console"))
         {
             await RunConsoleAsync();
         }
@@ -34,7 +41,7 @@ internal static class Program
         Console.WriteLine("Starting Bills Lens...");
 
         SerilogSetup.Configure(includeConsoleSink: true, path: LogPath);
-        var serviceProvider = BuildServiceProvider();
+        using var serviceProvider = BuildServiceProvider();
 
         var orchestrator = serviceProvider.GetRequiredService<BillsOrchestrator>();
         try
@@ -73,6 +80,15 @@ internal static class Program
                 builder.AddSerilog();
             })
             // --== ORCHESTRATOR ==-- //
+            .AddSingleton(sp =>
+                NpgsqlDataSource.Create(
+                    DatabaseConnection.Resolve(
+                        sp.GetRequiredService<IConfiguration>(),
+                        "GuardianEye.Lens.Bills"
+                    )
+                )
+            )
+            .AddSingleton<BillHistory>()
             .AddSingleton<BillsOrchestrator>()
             // --== SOURCES ==-- //
             .AddSingleton<IBillSource, FirstEnergyBillSource>()
@@ -102,6 +118,15 @@ internal static class Program
         builder
             .Services
             // --== ORCHESTRATOR ==-- //
+            .AddSingleton(sp =>
+                NpgsqlDataSource.Create(
+                    DatabaseConnection.Resolve(
+                        sp.GetRequiredService<IConfiguration>(),
+                        "GuardianEye.Lens.Bills"
+                    )
+                )
+            )
+            .AddSingleton<BillHistory>()
             .AddSingleton<BillsOrchestrator>()
             // --== SOURCES ==-- //
             .AddSingleton<IBillSource, FirstEnergyBillSource>()
@@ -144,6 +169,7 @@ internal static class Program
     private static IConfiguration BuildConfiguration() =>
         new ConfigurationBuilder()
             .AddUserSecrets(Assembly.GetExecutingAssembly())
+            .AddEnvironmentVariables()
             .AddSecretsManager(LoadSecretMappings())
             .Build();
 }
