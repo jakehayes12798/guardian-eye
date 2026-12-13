@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-12
-- Related: [Nelnet integration #220](https://github.com/jakehayes12798/guardian-eye/issues/220), [Sallie Mae integration #221](https://github.com/jakehayes12798/guardian-eye/issues/221)
+- Related: [Nelnet integration #220](https://github.com/jakehayes12798/guardian-eye/issues/220); the Sallie Mae research was first tracked in [#221](https://github.com/jakehayes12798/guardian-eye/issues/221), which on 2026-12-13 was retitled "Import and review manually obtained credit reports" and no longer tracks a live Sallie Mae integration
 - Research: [Student-loan provider feasibility](../architecture/student-loan-provider-research.md)
 
 ## Context
@@ -27,4 +27,4 @@ Provider feasibility is unresolved. Plaid's current changelog says federal stude
 - The student-loan model remains independent of the aggregator selected for each servicer.
 - A shared provider adapter may eventually support both servicers, but only if actual product coverage and payloads confirm it.
 - Provider onboarding cost and terms become explicit product dependencies rather than hidden implementation assumptions.
-- Feature issues #220 and #221 remain open until live account linking and loan-level sync are verified.
+- Feature issue #220 remains open until live account linking and loan-level sync are verified. Live Sallie Mae sync has no tracking issue since #221 was repurposed for credit-report import; file one through Issue intake if it is still wanted.

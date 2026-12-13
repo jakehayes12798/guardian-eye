@@ -1,7 +1,7 @@
 # Student-loan provider feasibility: Nelnet and Sallie Mae
 
 - Research date: 2026-12-12
-- Related issues: [#220](https://github.com/jakehayes12798/guardian-eye/issues/220), [#221](https://github.com/jakehayes12798/guardian-eye/issues/221)
+- Related issues: [#220](https://github.com/jakehayes12798/guardian-eye/issues/220) (Nelnet); [#221](https://github.com/jakehayes12798/guardian-eye/issues/221) (the Sallie Mae research was first tracked there; on 2026-12-13 it was retitled "Import and review manually obtained credit reports")
 - Status: provider selection blocked on production-access and institution-level proof of concept
 
 ## Executive decision
@@ -13,7 +13,7 @@ Plaid is not a universal shortcut:
 - Plaid's current changelog says it discontinued Liabilities support for federal student-loan providers including Nelnet. Older launch announcements and institution directories should not override this current product notice.
 - Plaid's Liabilities API documentation contains Sallie Mae-specific balance semantics, but that schema behavior does not prove that Sallie Mae is currently selectable or connectable in Plaid Link. A third-party connector monitor currently reports the Sallie Mae Plaid connection as unavailable. Treat Plaid as a conditional candidate only after a live Link proof of concept.
 
-Until provider access and exact institution coverage are confirmed, keep both feature issues open and do not ship credential-based portal scraping.
+Until provider access and exact institution coverage are confirmed, keep the Nelnet feature issue (#220) open, track Sallie Mae live sync in its own issue (none exists since #221 was repurposed), and do not ship credential-based portal scraping.
 
 ## Existing GuardianEye architecture
 
@@ -94,7 +94,7 @@ A provider is not accepted based only on a bank-directory listing or a successfu
 3. Define the provider-neutral student-loan model and source contract after the real payloads are known.
 4. Implement the provider adapter(s), consent/link flow, secure token storage, sync history, idempotent loan upserts and read-only MCP tools.
 5. Add secure statement/document import and manual balance reconciliation as a fallback if a servicer cannot be connected.
-6. Keep both feature issues open until the exact account links and normalized loan records pass end-to-end verification.
+6. Keep the Nelnet feature issue (#220), and a Sallie Mae issue once one is filed, open until the exact account links and normalized loan records pass end-to-end verification.
 
 ## Explicit non-goals
 
