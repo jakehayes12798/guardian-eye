@@ -14,6 +14,9 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
     public DbSet<PlaidItem> PlaidItems => Set<PlaidItem>();
     public DbSet<FinanceAccount> Accounts => Set<FinanceAccount>();
     public DbSet<FinanceTransaction> Transactions => Set<FinanceTransaction>();
+
+    /// <summary>Reviewed, user-supplied credit-report snapshots.</summary>
+    public DbSet<CreditReport> CreditReports => Set<CreditReport>();
     public DbSet<IngestRun> IngestRuns => Set<IngestRun>();
     public DbSet<FinanceChangeLogEntry> ChangeLog => Set<FinanceChangeLogEntry>();
 
@@ -104,6 +107,26 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
                 x.IsCurrent,
                 x.Date,
             });
+        });
+
+        b.Entity<CreditReport>(e =>
+        {
+            e.ToTable("credit_report", Schema);
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Bureau).IsRequired().HasMaxLength(20);
+            e.Property(x => x.ContentHash).IsRequired().HasMaxLength(64);
+            e.Property(x => x.ExtractedPages).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.StructuredSections).IsRequired().HasColumnType("jsonb");
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SubjectId, x.ContentHash }).IsUnique();
+            e.HasIndex(x => new { x.SubjectId, x.ReportDate });
         });
 
         b.Entity<IngestRun>(e =>

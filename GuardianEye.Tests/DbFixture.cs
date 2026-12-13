@@ -55,6 +55,7 @@ public sealed class DbFixture : IDisposable
                     ["GuardianEye:Plaid:ClientSecretSecretId"] = "test-secret",
                     ["GuardianEye:Plaid:TokenProjectId"] = "test-project",
                     ["GuardianEye:Plaid:PublicUrl"] = "https://gateway.test.example",
+                    ["Gateway:PublicUrl"] = "https://gateway.test.example",
                 }
             )
             .Build();
