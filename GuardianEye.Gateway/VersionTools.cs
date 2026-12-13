@@ -14,7 +14,7 @@ public sealed class VersionTools(IReadOnlyList<ComponentVersion> components)
     [
         McpServerTool(Name = "get_guardianeye_version", ReadOnly = true),
         Description(
-            "Reports which build of GuardianEye is running: the gateway and each Lens (pets, health, media), as release versions like v2026.12.08, with a suffix when it is newer than that release. Use this when something looks broken or the user asks what version this is, and include the answer in any bug report."
+            "Reports which build of GuardianEye is running: the gateway and each enabled Lens (pets, health, finance, and media when enabled), as release versions like v2026.12.08, with a suffix when it is newer than that release. Use this when something looks broken or the user asks what version this is, and include the answer in any bug report."
         )
     ]
     public string GetVersion() =>

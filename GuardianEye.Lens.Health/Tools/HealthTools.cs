@@ -189,7 +189,7 @@ public partial class HealthTools(
     [
         McpServerTool(Name = "list_health_documents", ReadOnly = true),
         Description(
-            "Lists imported health documents (PDFs, exports) for a person the signed-in person may see. person is a name or 'me'."
+            "Lists imported health document records (FHIR DocumentReference entries, such as clinical PDFs and health-system exports) for a person the signed-in person may see. This is the Health Lens view of person-linked clinical documents; use list_documents for source documents attached to pet records. person is the person's name or 'me'. The caller must have access to that person's health records, and ordinary sharing hides sensitive entries."
         )
     ]
     public async Task<string> ListHealthDocuments(string? person = null)

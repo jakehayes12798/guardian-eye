@@ -152,7 +152,7 @@ public partial class PetsTools(
     [
         McpServerTool(Name = "get_measurement_history", ReadOnly = true),
         Description(
-            "Returns every recorded value of one measurement kind (e.g. 'weight', 'creatinine') for a pet, oldest first, for trend questions."
+            "Pets-only: returns every recorded value of one measurement kind (for example, weight or creatinine) for the named pet, oldest first, for trend questions. The pet argument must identify a pet in this household; this tool does not read a person's Health Lens records."
         )
     ]
     public async Task<string> GetMeasurementHistory(
@@ -173,7 +173,7 @@ public partial class PetsTools(
     [
         McpServerTool(Name = "get_upcoming_due", ReadOnly = true),
         Description(
-            "Lists scheduled vaccine and medication items that are overdue or due within the next N days (default 60) across living pets. Use returned reminder ids to opt in, complete or dismiss; those actions do not change medical records. Items without an explicit due date are excluded."
+            "Pets-only: lists scheduled vaccine and medication reminders that are overdue or due within the next N days (default 60) across this household's living pets. Use returned reminder ids to opt in, complete or dismiss; those actions do not change medical records. Items without an explicit due date are excluded. This does not include people or Health Lens records."
         )
     ]
     /// <summary>Lists scheduled vaccine and medication reminders for living pets.</summary>
@@ -263,7 +263,7 @@ public partial class PetsTools(
     [
         McpServerTool(Name = "list_documents", ReadOnly = true),
         Description(
-            "Lists imported source documents (e.g. vet PDFs) with the pet they belong to. Documents of deceased or missing pets are hidden unless includeInactive is true or a pet name is given."
+            "Pets-only: lists source documents attached to pet records (for example, vet PDFs) and the pet each belongs to. This lists pet-source attachments, not person-linked clinical DocumentReference records; use list_health_documents for those. Documents of deceased or missing pets are hidden unless includeInactive is true or a pet name is given. Pet names are resolved within the household; no person identifier is accepted."
         )
     ]
     public async Task<string> ListDocuments(string? pet = null, bool includeInactive = false)
@@ -606,7 +606,7 @@ public partial class PetsTools(
     [
         McpServerTool(Name = "record_condition"),
         Description(
-            "Records a diagnosis or ongoing condition. Status is Active, Chronic, or Resolved."
+            "Pets-only: records a diagnosis or ongoing condition for the named pet. Status is Active, Chronic, or Resolved. The pet argument must identify a pet in this household; this does not create a person's Health Lens condition."
         )
     ]
     public async Task<string> RecordCondition(
@@ -640,7 +640,7 @@ public partial class PetsTools(
     [
         McpServerTool(Name = "record_measurement"),
         Description(
-            "Records one measured value: weight, a lab result, temperature, etc. Use UCUM units (kg, mg/dL, ...) and keep the reference range text from the lab if given."
+            "Pets-only: records one measured value for the named pet, such as weight, a lab result, or temperature. Use UCUM units (kg, mg/dL, ...) and keep the reference range text from the lab if given. The pet argument must identify a pet in this household; this does not create a person's Health Lens measurement."
         )
     ]
     public async Task<string> RecordMeasurement(
