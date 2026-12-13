@@ -113,6 +113,27 @@ public class PetsSpeciesTests(DbFixture fx)
         Assert.Equal("65694005", profile.GetProperty("BreedCode").GetString());
     }
 
+    /// <summary>Checks that an explicit breed code survives a casing edit but clears when the breed changes.</summary>
+    [DbFact]
+    public async Task Update_pet_preserves_explicit_breed_code_until_the_breed_changes()
+    {
+        var tools = fx.Get<PetsTools>();
+        var name = "Explicit-Breed-" + Tag();
+        using var _ = DbFixture.As("https://test.example/|test|pets-" + Tag());
+
+        await tools.AddPet(name, "Dog", breed: "Unlisted breed", breedCode: "EXPLICIT-TEST-CODE");
+        await tools.UpdatePet(name, breed: "unlisted BREED");
+        using var unchanged = JsonDocument.Parse(await tools.GetPetRecord(name));
+        var unchangedProfile = unchanged.RootElement.GetProperty("profile");
+        Assert.Equal("unlisted BREED", unchangedProfile.GetProperty("Breed").GetString());
+        Assert.Equal("EXPLICIT-TEST-CODE", unchangedProfile.GetProperty("BreedCode").GetString());
+
+        await tools.UpdatePet(name, breed: "Different unlisted breed");
+        using var changed = JsonDocument.Parse(await tools.GetPetRecord(name));
+        var changedProfile = changed.RootElement.GetProperty("profile");
+        Assert.Equal(JsonValueKind.Null, changedProfile.GetProperty("BreedCode").ValueKind);
+    }
+
     [DbFact]
     public async Task The_database_schema_needs_no_change_for_a_new_species()
     {

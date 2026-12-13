@@ -441,8 +441,20 @@ public partial class PetsTools(
         }
         if (breed != null)
         {
+            var currentBreedCode = VeterinarySnomedMapper.GetBreedCode(p.Breed);
+            var updatedBreedCode = VeterinarySnomedMapper.GetBreedCode(breed);
+            var sameDisplay = string.Equals(
+                p.Breed?.Trim(),
+                breed.Trim(),
+                StringComparison.OrdinalIgnoreCase
+            );
+            var sameMappedConcept =
+                currentBreedCode is not null && currentBreedCode == updatedBreedCode;
             p.Breed = breed;
-            p.BreedCode = VeterinarySnomedMapper.GetBreedCode(breed);
+            if (!sameDisplay && !sameMappedConcept)
+                p.BreedCode = updatedBreedCode;
+            else if (updatedBreedCode is not null)
+                p.BreedCode = updatedBreedCode;
         }
         if (sex != null)
             p.Sex = sex;
