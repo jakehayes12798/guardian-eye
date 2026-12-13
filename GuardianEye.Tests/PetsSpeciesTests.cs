@@ -95,6 +95,24 @@ public class PetsSpeciesTests(DbFixture fx)
         );
     }
 
+    /// <summary>Checks that add_pet saves verified codes and keeps the original species and breed text.</summary>
+    [DbFact]
+    public async Task Add_pet_maps_verified_terms_and_preserves_the_entered_displays()
+    {
+        var tools = fx.Get<PetsTools>();
+        var name = "Mapped-Cat-" + Tag();
+        using var _ = DbFixture.As("https://test.example/|test|pets-" + Tag());
+
+        await tools.AddPet(name, "Cat", breed: "Siamese cat");
+        using var record = JsonDocument.Parse(await tools.GetPetRecord(name));
+        var profile = record.RootElement.GetProperty("profile");
+
+        Assert.Equal("Cat", profile.GetProperty("Species").GetString());
+        Assert.Equal("448169003", profile.GetProperty("SpeciesCode").GetString());
+        Assert.Equal("Siamese cat", profile.GetProperty("Breed").GetString());
+        Assert.Equal("65694005", profile.GetProperty("BreedCode").GetString());
+    }
+
     [DbFact]
     public async Task The_database_schema_needs_no_change_for_a_new_species()
     {
