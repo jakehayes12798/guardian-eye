@@ -86,6 +86,102 @@ public class SelfReportedHealthTests(DbFixture fixture)
             Assert.Equal("current", db.Resources.Single(r => r.Id == recordId).ClaimStatus);
     }
 
+    /// <summary>Retries with normalized server defaults deduplicate across every supported self-reported resource type.</summary>
+    [DbFact]
+    public async Task ServerDefaultsAreAppliedBeforeClinicalDeduplication()
+    {
+        var person = fixture.NewPerson("SyntheticDefaultedHealth");
+        var tools = fixture.Get<HealthTools>();
+        var resources = new[]
+        {
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic medicine\"}}",
+            "{\"resourceType\":\"Condition\",\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/condition-clinical\",\"code\":\"active\"}]},\"code\":{\"text\":\"Synthetic condition\"}}",
+            "{\"resourceType\":\"AllergyIntolerance\",\"clinicalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical\",\"code\":\"active\"}]},\"code\":{\"text\":\"Synthetic allergen\"}}",
+            "{\"resourceType\":\"Immunization\",\"status\":\"completed\",\"vaccineCode\":{\"text\":\"Synthetic vaccine\"},\"occurrenceDateTime\":\"2026-01-01\"}",
+        };
+
+        using (DbFixture.As(person.Login))
+        {
+            foreach (var resource in resources)
+            {
+                var first = JsonDocument.Parse(await tools.AddSelfReportedHealthFact(resource));
+                var second = JsonDocument.Parse(await tools.AddSelfReportedHealthFact(resource));
+                Assert.False(first.RootElement.TryGetProperty("duplicate", out _));
+                Assert.True(second.RootElement.GetProperty("duplicate").GetBoolean());
+                Assert.Equal(
+                    first.RootElement.GetProperty("recordId").GetGuid(),
+                    second.RootElement.GetProperty("recordId").GetGuid()
+                );
+            }
+        }
+
+        await using var db = fixture.Health();
+        Assert.Equal(4, await db.Resources.CountAsync(r => r.SubjectId == person.Id));
+    }
+
+    /// <summary>Correcting a resource cannot lower inherited sensitivity or expose it through standard health sharing.</summary>
+    [DbFact]
+    public async Task CorrectingSelfReportPreservesItsExistingSensitivityTier()
+    {
+        var owner = fixture.NewPerson("SyntheticSensitiveCorrectionOwner");
+        var grantee = fixture.NewPerson("SyntheticSensitiveCorrectionGrantee");
+        await using (var core = fixture.Core())
+        {
+            core.AccessGrants.Add(
+                new AccessGrant
+                {
+                    HouseholdId = fixture.HouseholdId,
+                    SubjectId = owner.Id,
+                    GranteeId = grantee.Id,
+                    Domain = "health",
+                    IncludesSensitive = false,
+                    CreatedBy = owner.Id,
+                }
+            );
+            await core.SaveChangesAsync();
+        }
+
+        var tools = fixture.Get<HealthTools>();
+        var original =
+            "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic inherited-sensitive item\"}}";
+        Guid recordId;
+        using (DbFixture.As(owner.Login))
+        {
+            recordId = JsonDocument
+                .Parse(await tools.AddSelfReportedHealthFact(original))
+                .RootElement.GetProperty("recordId")
+                .GetGuid();
+            await using (var health = fixture.Health())
+            {
+                var stored = await health.Resources.SingleAsync(r => r.Id == recordId);
+                stored.Sensitivity = GuardianEye.Lens.Health.Models.Sensitivity.Sensitive;
+                await health.SaveChangesAsync();
+            }
+
+            await tools.CorrectSelfReportedHealthFact(
+                recordId.ToString(),
+                "{\"resourceType\":\"MedicationStatement\",\"status\":\"active\",\"medicationCodeableConcept\":{\"text\":\"Synthetic corrected item\"}}"
+            );
+        }
+
+        await using (var health = fixture.Health())
+        {
+            var corrected = await health.Resources.SingleAsync(r =>
+                r.SubjectId == owner.Id && r.IsCurrent
+            );
+            Assert.Equal(
+                GuardianEye.Lens.Health.Models.Sensitivity.Sensitive,
+                corrected.Sensitivity
+            );
+        }
+
+        using (DbFixture.As(grantee.Login))
+        {
+            var visible = await tools.GetCurrentHealthList("medications", owner.Name);
+            Assert.DoesNotContain("Synthetic corrected item", visible, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>Rejects malformed JSON, unsupported resource types and incomplete FHIR resources before storing them.</summary>
     [DbFact]
     public async Task InvalidSelfReportedResourcesAreRejectedWithoutWrites()
@@ -174,15 +270,10 @@ public class SelfReportedHealthTests(DbFixture fixture)
         }
 
         await using var health = fixture.Health();
-        var resources = await health.Resources
-            .Where(r => r.SubjectId == person.Id)
-            .ToListAsync();
+        var resources = await health.Resources.Where(r => r.SubjectId == person.Id).ToListAsync();
         Assert.Equal(3, resources.Count);
         Assert.Single(resources, r => r.IsCurrent);
-        Assert.Contains(
-            resources,
-            r => r.IsCurrent && r.Resource.Contains("Synthetic value A")
-        );
+        Assert.Contains(resources, r => r.IsCurrent && r.Resource.Contains("Synthetic value A"));
     }
 
     private static async Task<Guid> FindResourceIdAsync(
@@ -192,9 +283,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
     )
     {
         await using var db = fixture.Health();
-        return (await db.Resources
-            .Where(r => r.SubjectId == subjectId)
-            .ToListAsync())
+        return (await db.Resources.Where(r => r.SubjectId == subjectId).ToListAsync())
             .Single(predicate)
             .Id;
     }

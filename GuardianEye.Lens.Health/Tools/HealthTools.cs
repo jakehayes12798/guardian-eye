@@ -132,7 +132,9 @@ public partial class HealthTools(
     {
         var node = JsonNode.Parse(resourceJson)?.AsObject();
         if (node is null)
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceJson))).ToLowerInvariant();
+            return Convert
+                .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceJson)))
+                .ToLowerInvariant();
         foreach (
             var propertyToRemove in new[]
             {
@@ -320,33 +322,14 @@ public partial class HealthTools(
             throw new ArgumentException(
                 "resourceJson resourceType must be MedicationStatement, Condition, AllergyIntolerance, or Immunization."
             );
-        var dedupNode = (JsonObject)node.DeepClone();
-        foreach (
-            var propertyToRemove in new[]
-            {
-                "id",
-                "meta",
-                "subject",
-                "patient",
-                "informationSource",
-                "asserter",
-                "dateAsserted",
-                "recordedDate",
-                "reportOrigin",
-            }
-        )
-            dedupNode.Remove(propertyToRemove);
-        var dedupHash = Convert
-            .ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes(CanonicalizeJson(dedupNode)!.ToJsonString()))
-            )
-            .ToLowerInvariant();
+        NormalizeSelfReportedResource(node, type!, subject.Id, me, now, "dedup");
+        var dedupHash = ClinicalDedupHash(node.ToJsonString());
         await using var db = await dbFactory.CreateDbContextAsync();
         HealthResource? previous = null;
         if (action == "add")
         {
-            var candidates = await db.Resources
-                .Where(r =>
+            var candidates = await db
+                .Resources.Where(r =>
                     r.SubjectId == subject.Id
                     && r.ResourceType == type
                     && r.SourceKind == "self_reported"
@@ -354,9 +337,7 @@ public partial class HealthTools(
                     && r.ClaimStatus == "current"
                 )
                 .ToListAsync();
-            previous = candidates.FirstOrDefault(r =>
-                ClinicalDedupHash(r.Resource) == dedupHash
-            );
+            previous = candidates.FirstOrDefault(r => ClinicalDedupHash(r.Resource) == dedupHash);
             if (previous is { ClaimStatus: "current", IsCurrent: true })
                 return Ser(
                     new
@@ -441,7 +422,13 @@ public partial class HealthTools(
         using (var parsed = JsonDocument.Parse(raw))
         {
             (system, code, display) = FhirFields.Coding(parsed.RootElement, type!);
-            sensitivity = FhirFields.ClassifySensitivity(type!, system, code, display);
+            sensitivity = FhirFields.ClassifySensitivity(
+                type!,
+                system,
+                code,
+                display,
+                previous?.Sensitivity ?? Sensitivity.Standard
+            );
         }
         DateTimeOffset? effectiveAt;
         using (var parsedResource = JsonDocument.Parse(raw))
