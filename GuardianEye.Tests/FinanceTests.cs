@@ -349,9 +349,11 @@ public class FinanceTests(DbFixture fx)
 
         Assert.Equal(1, removal.Removed);
         await using var db = fx.Finance();
-        Assert.False(
-            (await db.Transactions.SingleAsync(t => t.PlaidTransactionId == id)).IsCurrent
-        );
+        var transactionVersions = await db
+            .Transactions.Where(t => t.PlaidTransactionId == id)
+            .ToListAsync();
+        Assert.NotEmpty(transactionVersions);
+        Assert.DoesNotContain(transactionVersions, t => t.IsCurrent);
         await using var finalCore = fx.Core();
         var claims = await finalCore
             .FactClaims.Where(c =>

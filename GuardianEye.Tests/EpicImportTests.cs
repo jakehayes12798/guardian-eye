@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
+using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
 using Bundle = Hl7.Fhir.Model.Bundle;
 using Resource = Hl7.Fhir.Model.Resource;
@@ -166,6 +167,13 @@ public class EpicImportTests(DbFixture fx)
             [
                 Condition(repeatedId, "patient-a", "provider-a", "2026-01-01"),
                 Condition(repeatedId, "patient-b", "provider-b", "2026-02-01"),
+                J(
+                    "{\"resourceType\":\"List\",\"id\":\"problem-list-"
+                        + Guid.NewGuid().ToString("N")
+                        + "\",\"status\":\"current\",\"mode\":\"snapshot\",\"title\":\"Synthetic problem list\",\"code\":{\"coding\":[{\"system\":\"http://loinc.org\",\"code\":\"11450-4\"}]},\"date\":\"2026-01-01\",\"entry\":[{\"item\":{\"reference\":\"Condition/"
+                        + repeatedId
+                        + "\"}}]}"
+                ),
             ]
         );
         await ImportBundle(
@@ -203,9 +211,26 @@ public class EpicImportTests(DbFixture fx)
                 Assert.DoesNotContain("subject", claim.Value, StringComparison.Ordinal);
                 Assert.DoesNotContain("asserter", claim.Value, StringComparison.Ordinal);
                 Assert.DoesNotContain("recordedDate", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("condition-", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain(repeatedId, claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("patient-a", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("patient-b", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("patient-c", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("provider-a", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("provider-b", claim.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("provider-c", claim.Value, StringComparison.Ordinal);
             }
         );
+        using (DbFixture.As(owner.Login))
+        using (
+            var currentList = JsonDocument.Parse(
+                await fx.Get<HealthTools>().GetCurrentHealthList("problems")
+            )
+        )
+            Assert.Contains(
+                "Synthetic condition",
+                currentList.RootElement.GetRawText(),
+                StringComparison.Ordinal
+            );
     }
 
     [DbFact]

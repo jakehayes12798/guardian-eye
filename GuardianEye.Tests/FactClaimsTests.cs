@@ -155,6 +155,7 @@ public class FactClaimsTests(DbFixture fixture)
             "portal:synthetic-b",
             assertedAt: assertedAt.AddSeconds(2)
         );
+        Assert.True(matching.Claim.IsEffective);
         var changedAgain = await FactClaims.AssertAsync(
             db,
             fixture.HouseholdId,
@@ -168,7 +169,6 @@ public class FactClaimsTests(DbFixture fixture)
         );
 
         Assert.NotNull(competing.Conflict);
-        Assert.True(matching.Claim.IsEffective);
         Assert.NotEqual(competing.Claim.Id, changedAgain.Claim.Id);
         Assert.True(changedAgain.Claim.IsEffective);
         Assert.Equal(

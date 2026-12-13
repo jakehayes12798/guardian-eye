@@ -80,10 +80,19 @@ public class SelfReportedHealthTests(DbFixture fixture)
             await tools.StopSelfReportedHealthFact(recordId.ToString());
         using (var db = fixture.Health())
             Assert.Equal("stopped", db.Resources.Single(r => r.Id == recordId).ClaimStatus);
+        Guid readdedRecordId;
         using (DbFixture.As(guardian.Login))
-            await tools.AddSelfReportedHealthFact(resource, child.Name);
+            readdedRecordId = JsonDocument
+                .Parse(await tools.AddSelfReportedHealthFact(resource, child.Name))
+                .RootElement.GetProperty("recordId")
+                .GetGuid();
+        Assert.NotEqual(recordId, readdedRecordId);
         using (var db = fixture.Health())
-            Assert.Equal("current", db.Resources.Single(r => r.Id == recordId).ClaimStatus);
+        {
+            Assert.Equal("stopped", db.Resources.Single(r => r.Id == recordId).ClaimStatus);
+            Assert.True(db.Resources.Single(r => r.Id == readdedRecordId).IsCurrent);
+            Assert.Equal("current", db.Resources.Single(r => r.Id == readdedRecordId).ClaimStatus);
+        }
     }
 
     /// <summary>Retries with normalized server defaults deduplicate across every supported self-reported resource type.</summary>

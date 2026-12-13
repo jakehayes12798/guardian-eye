@@ -126,21 +126,6 @@ public partial class HealthTools(
         }
     }
 
-    private static JsonNode? CanonicalizeJson(JsonNode? node) =>
-        node switch
-        {
-            JsonObject jsonObject => new JsonObject(
-                jsonObject
-                    .OrderBy(property => property.Key, StringComparer.Ordinal)
-                    .Select(property => new KeyValuePair<string, JsonNode?>(
-                        property.Key,
-                        CanonicalizeJson(property.Value)
-                    ))
-            ),
-            JsonArray jsonArray => new JsonArray(jsonArray.Select(CanonicalizeJson).ToArray()),
-            _ => node?.DeepClone(),
-        };
-
     private static string ClinicalDedupHash(string resourceJson)
     {
         return Convert
@@ -408,7 +393,7 @@ public partial class HealthTools(
         var hash = Convert
             .ToHexString(
                 SHA256.HashData(
-                    Encoding.UTF8.GetBytes(CanonicalizeJson(JsonNode.Parse(raw))!.ToJsonString())
+                    Encoding.UTF8.GetBytes(FactClaims.CanonicalizeHealthResourceJson(raw))
                 )
             )
             .ToLowerInvariant();
@@ -1036,10 +1021,26 @@ public partial class HealthTools(
             .ToListAsync();
         var providers = await db.Providers.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Name);
         await using var core = await coreFactory.CreateDbContextAsync();
-        var effectiveClaimIds = await core
+        var effectiveClaims = await core
             .FactClaims.AsNoTracking()
-            .Where(c => c.SubjectId == subject.Id && c.Lens == "health" && c.IsEffective)
-            .Select(c => c.Id)
+            .Where(c =>
+                c.SubjectId == subject.Id
+                && c.Lens == "health"
+                && c.IsEffective
+                && c.ClaimStatus == "active"
+            )
+            .ToListAsync();
+        var effectiveClaimIds = effectiveClaims.Select(c => c.Id).ToList();
+        var effectiveResources = await db
+            .Resources.AsNoTracking()
+            .Where(r =>
+                r.SubjectId == subject.Id
+                && r.IsCurrent
+                && r.ClaimStatus == "current"
+                && r.FactClaimId != null
+                && effectiveClaimIds.Contains(r.FactClaimId.Value)
+                && types.Contains(r.ResourceType)
+            )
             .ToListAsync();
         var results = new List<object>();
         foreach (var byProvider in lists.GroupBy(l => l.ProviderId))
@@ -1066,14 +1067,45 @@ public partial class HealthTools(
                     r.SubjectId == subject.Id
                     && r.ProviderId == byProvider.Key
                     && r.IsCurrent
+                    && r.ClaimStatus == "current"
                     && r.FactClaimId != null
-                    && effectiveClaimIds.Contains(r.FactClaimId.Value)
                     && types.Contains(r.ResourceType)
                     && ids.Contains(r.FhirId)
                 )
                 .ToListAsync();
-            var visible = rows.Where(r => Allowed(subject.Reach, r.Sensitivity))
-                .OrderBy(r => r.Display)
+            var resourceClaimIds = rows.Select(r => r.FactClaimId!.Value).Distinct().ToList();
+            var resourceClaims = await core
+                .FactClaims.AsNoTracking()
+                .Where(c => resourceClaimIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id);
+            var supportedRows = new List<(HealthResource Resource, string Sensitivity)>();
+            foreach (var row in rows)
+            {
+                if (!resourceClaims.TryGetValue(row.FactClaimId!.Value, out var resourceClaim))
+                    continue;
+                var agreeingClaimIds = effectiveClaims
+                    .Where(c =>
+                        c.FactKey == resourceClaim.FactKey
+                        && FactClaims.ValuesEquivalent("health", c.Value, resourceClaim.Value)
+                    )
+                    .Select(c => c.Id)
+                    .ToHashSet();
+                var agreeingResources = effectiveResources.Where(r =>
+                    r.FactClaimId is { } claimId && agreeingClaimIds.Contains(claimId)
+                );
+                var sensitivity = row.Sensitivity;
+                var foundEffectiveResource = false;
+                foreach (var agreeingResource in agreeingResources)
+                {
+                    foundEffectiveResource = true;
+                    sensitivity = Sensitivity.Max(sensitivity, agreeingResource.Sensitivity);
+                }
+                if (foundEffectiveResource)
+                    supportedRows.Add((row, sensitivity));
+            }
+            var visible = supportedRows
+                .Where(r => Allowed(subject.Reach, r.Sensitivity))
+                .OrderBy(r => r.Resource.Display)
                 .ToList();
             results.Add(
                 new
@@ -1081,14 +1113,17 @@ public partial class HealthTools(
                     provider = byProvider.Key is { } p ? providers.GetValueOrDefault(p) : null,
                     asOf = asOf?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     count = visible.Count,
-                    withheldAsSensitive = rows.Count - visible.Count,
-                    items = visible.Select(r => new
+                    withheldAsSensitive = supportedRows.Count - visible.Count,
+                    items = visible.Select(x => new
                     {
-                        id = r.Id,
-                        display = r.Display,
-                        code = r.Code,
-                        since = r.EffectiveAt?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                        sensitivity = r.Sensitivity,
+                        id = x.Resource.Id,
+                        display = x.Resource.Display,
+                        code = x.Resource.Code,
+                        since = x.Resource.EffectiveAt?.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture
+                        ),
+                        sensitivity = x.Sensitivity,
                     }),
                 }
             );

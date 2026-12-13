@@ -236,11 +236,25 @@ public static class FactClaims
         return System.Text.Json.Nodes.JsonNode.DeepEquals(existingNode, incomingNode);
     }
 
+    /// <summary>Returns canonical JSON for a Health FHIR resource without removing its source metadata.</summary>
+    /// <param name="resourceJson">A Health FHIR resource encoded as a JSON object.</param>
+    /// <returns>Canonical JSON with object properties sorted recursively.</returns>
+    /// <exception cref="ArgumentException">The value is malformed JSON or is not a JSON object.</exception>
+    public static string CanonicalizeHealthResourceJson(string resourceJson) =>
+        CanonicalizeHealthJson(ParseHealthResourceObject(resourceJson))?.ToJsonString() ?? "{}";
+
     /// <summary>Returns canonical clinical JSON for a Health resource, excluding source-specific FHIR metadata.</summary>
     /// <param name="resourceJson">A Health FHIR resource encoded as a JSON object.</param>
     /// <returns>Canonical JSON containing only the clinical value.</returns>
     /// <exception cref="ArgumentException">The value is malformed JSON or is not a JSON object.</exception>
     public static string NormalizeHealthValue(string resourceJson)
+    {
+        var value = ParseHealthResourceObject(resourceJson);
+        StripHealthSourceMetadata(value);
+        return CanonicalizeHealthJson(value)?.ToJsonString() ?? "{}";
+    }
+
+    private static System.Text.Json.Nodes.JsonObject ParseHealthResourceObject(string resourceJson)
     {
         System.Text.Json.Nodes.JsonObject value;
         try
@@ -261,8 +275,7 @@ public static class FactClaims
                 ex
             );
         }
-        StripHealthSourceMetadata(value);
-        return CanonicalizeHealthJson(value)?.ToJsonString() ?? "{}";
+        return value;
     }
 
     private static void StripHealthSourceMetadata(System.Text.Json.Nodes.JsonNode? value)

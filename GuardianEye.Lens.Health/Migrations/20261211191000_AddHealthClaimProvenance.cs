@@ -45,7 +45,8 @@ public partial class AddHealthClaimProvenance : Migration
             FROM ge_health_claims current JOIN ge_health_claims competing
               ON competing.subject_id = current.subject_id AND competing.fact_key = current.fact_key
              AND competing.claim_id <> current.claim_id AND competing.source <> current.source
-             AND competing.fact_value <> current.fact_value
+             AND (competing.fact_value - 'id' - 'meta' - 'subject' - 'patient' - 'informationSource' - 'asserter' - 'dateAsserted' - 'recordedDate' - 'reportOrigin' - 'primarySource')
+                 <> (current.fact_value - 'id' - 'meta' - 'subject' - 'patient' - 'informationSource' - 'asserter' - 'dateAsserted' - 'recordedDate' - 'reportOrigin' - 'primarySource')
             WHERE current.is_current AND current.is_effective
               AND competing.is_current AND NOT competing.is_effective;
             UPDATE health.resource r SET "FactClaimId" = c.claim_id FROM ge_health_claims c WHERE c.resource_id = r."Id";
