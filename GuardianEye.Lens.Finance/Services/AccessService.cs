@@ -150,14 +150,25 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             if (wanted is not null)
             {
                 await using var core = await coreFactory.CreateDbContextAsync();
-                var people = await core
-                    .DataSubjects.AsNoTracking()
-                    .Where(s => s.Kind == DataSubjectKind.Person)
-                    .ToListAsync();
-                var exact = people
-                    .Where(s => s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-                target = exact.Count == 1 ? exact[0].Id : null;
+                if (Guid.TryParse(wanted, out var subjectId))
+                {
+                    target = await core
+                        .DataSubjects.AsNoTracking()
+                        .Where(s => s.Id == subjectId && s.Kind == DataSubjectKind.Person)
+                        .Select(s => (Guid?)s.Id)
+                        .SingleOrDefaultAsync();
+                }
+                else
+                {
+                    var people = await core
+                        .DataSubjects.AsNoTracking()
+                        .Where(s => s.Kind == DataSubjectKind.Person)
+                        .ToListAsync();
+                    var exact = people
+                        .Where(s => s.DisplayName.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    target = exact.Count == 1 ? exact[0].Id : null;
+                }
             }
             await LogAsync(caller, target, tool, "denied", 0);
             throw new UnauthorizedAccessException(

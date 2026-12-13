@@ -30,6 +30,11 @@ public class FinanceTools(
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
+    /// <summary>Lists the people whose Finance records the caller is authorized to access.</summary>
+    /// <returns>
+    /// A serialized JSON object with a <c>people</c> array containing each person's <c>personId</c>, <c>name</c>,
+    /// <c>relationship</c>, and whether <c>includesSensitiveAccounts</c> is true.
+    /// </returns>
     [
         McpServerTool(Name = "list_finance_shares", ReadOnly = true),
         Description(
