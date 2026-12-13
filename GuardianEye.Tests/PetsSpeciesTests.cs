@@ -86,9 +86,9 @@ public class PetsSpeciesTests(DbFixture fx)
     [DbFact]
     public async Task Any_species_is_accepted_as_free_text_including_one_with_no_code()
     {
-        var name = "Rabbit-" + Tag();
-        var record = await RecordFor("Rabbit", name, null);
-        Assert.Equal("Rabbit", record.GetProperty("profile").GetProperty("Species").GetString());
+        var name = "Ferret-" + Tag();
+        var record = await RecordFor("Ferret", name, null);
+        Assert.Equal("Ferret", record.GetProperty("profile").GetProperty("Species").GetString());
         Assert.Equal(
             JsonValueKind.Null,
             record.GetProperty("profile").GetProperty("SpeciesCode").ValueKind
