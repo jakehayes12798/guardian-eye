@@ -33,6 +33,8 @@ If the Gateway is hosted on the same PC as the household node initially, preserv
 
 ## Always-on configuration
 
+Follow the [Windows host availability runbook](../host-availability.md) to configure and verify startup, service recovery, AC power settings, and update active hours.
+
 - Disable system sleep while connected to power; display sleep is fine.
 - Enable automatic startup and restart for Docker/Windows services.
 - Configure Windows Update active hours/restart behavior to reduce surprise downtime.
