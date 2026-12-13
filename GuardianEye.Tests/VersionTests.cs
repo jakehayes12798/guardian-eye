@@ -63,7 +63,10 @@ public class VersionTests
     [Fact]
     public void Pet_measurement_and_condition_tool_descriptions_are_explicitly_pet_scoped()
     {
-        var measurement = ToolDescription(typeof(PetsTools), nameof(PetsTools.GetMeasurementHistory));
+        var measurement = ToolDescription(
+            typeof(PetsTools),
+            nameof(PetsTools.GetMeasurementHistory)
+        );
         var condition = ToolDescription(typeof(PetsTools), nameof(PetsTools.RecordCondition));
         var upcoming = ToolDescription(typeof(PetsTools), nameof(PetsTools.GetUpcomingDue));
 
@@ -80,7 +83,10 @@ public class VersionTests
     public void Document_tool_descriptions_name_their_distinct_subject_scope()
     {
         var petDocuments = ToolDescription(typeof(PetsTools), nameof(PetsTools.ListDocuments));
-        var healthDocuments = ToolDescription(typeof(HealthTools), nameof(HealthTools.ListHealthDocuments));
+        var healthDocuments = ToolDescription(
+            typeof(HealthTools),
+            nameof(HealthTools.ListHealthDocuments)
+        );
 
         Assert.Contains("Pets-only", petDocuments);
         Assert.Contains("list_health_documents", petDocuments);
@@ -88,12 +94,13 @@ public class VersionTests
         Assert.Contains("list_documents", healthDocuments);
     }
 
-    private static string ToolDescription(Type toolType, string methodName) => toolType
-        .GetMethod(methodName)!
-        .GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
-        .Cast<System.ComponentModel.DescriptionAttribute>()
-        .Single()
-        .Description;
+    private static string ToolDescription(Type toolType, string methodName) =>
+        toolType
+            .GetMethod(methodName)!
+            .GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+            .Cast<System.ComponentModel.DescriptionAttribute>()
+            .Single()
+            .Description;
 
     [Fact]
     public void The_version_tool_is_available_to_read_and_write_accounts_but_not_to_unknown_ones()
