@@ -1,5 +1,6 @@
 using GuardianEye.Lens.Bills.Interfaces;
 using GuardianEye.Lens.Bills.Models;
+using GuardianEye.Lens.Bills.Sources;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
@@ -72,25 +73,27 @@ public class BillsOrchestrator(
 
     private async Task<BillReport> FetchAsync(IBrowser browser, IBillSource source)
     {
+        var phase = "login";
         try
         {
             await using var context = await browser.NewContextAsync();
             var page = await context.NewPageAsync();
             await source.LoginAsync(page);
+            phase = "bill data retrieval";
             return await source.FetchBillDataAsync(page);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // A provider exception may include page content, account data or login arguments.
+            // Only provider exceptions with explicitly authored static details are safe to surface.
+            var cause = ex is BillRefreshException known
+                ? known.Message
+                : $"The provider failed during {phase} ({ex.GetType().Name}). Verify portal access or review the provider integration, then retry.";
             logger.LogWarning(
-                "Bill refresh failed for {Source} ({ErrorType}).",
+                "Bill refresh failed for {Source}: {Cause}",
                 source.GetType().Name,
-                ex.GetType().Name
+                cause
             );
-            return Unavailable(
-                source,
-                "Could not refresh the bill from the provider. Check its portal and the local Bills Lens log before retrying."
-            );
+            return Unavailable(source, cause);
         }
     }
 

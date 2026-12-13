@@ -19,16 +19,8 @@ internal class FamilyMobileBillSource(
 ) : BillSourceBase("FamilyMobile")
 {
     private readonly string loginUrl = @"https://www.myfamilymobile.com/accountrecovery";
-    private readonly string phoneNumber =
-        configuration["FamilyMobile:PhoneNumber"]
-        ?? throw new InvalidOperationException(
-            "FamilyMobile:PhoneNumber is not configured. Run: dotnet user-secrets set \"FamilyMobile:PhoneNumber\" \"<value>\""
-        );
-    private readonly string password =
-        configuration["FamilyMobile:Password"]
-        ?? throw new InvalidOperationException(
-            "FamilyMobile:Password is not configured. Run: dotnet user-secrets set \"FamilyMobile:Password\" \"<value>\""
-        );
+    private string phoneNumber => RequireSetting(configuration, "FamilyMobile:PhoneNumber");
+    private string password => RequireSetting(configuration, "FamilyMobile:Password");
     private readonly string billPayUrl = @"https://www.myfamilymobile.com/checkout";
 
     /// <inheritdoc/>
@@ -59,8 +51,8 @@ internal class FamilyMobileBillSource(
             )
         )
         {
-            throw new InvalidOperationException(
-                "Family Mobile returned an amount that could not be parsed."
+            throw new BillRefreshException(
+                "Family Mobile returned an amount that could not be parsed. Check the provider portal for a format change and retry."
             );
         }
 
@@ -75,8 +67,8 @@ internal class FamilyMobileBillSource(
             )
         )
         {
-            throw new InvalidOperationException(
-                "Family Mobile returned a due date that could not be parsed."
+            throw new BillRefreshException(
+                "Family Mobile returned a due date that could not be parsed. Check the provider portal for a format change and retry."
             );
         }
 

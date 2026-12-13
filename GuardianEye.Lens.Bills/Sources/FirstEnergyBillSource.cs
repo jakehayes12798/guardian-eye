@@ -14,16 +14,8 @@ internal class FirstEnergyBillSource(
     IConfiguration configuration
 ) : BillSourceBase("FirstEnergy")
 {
-    private readonly string _username =
-        configuration["FirstEnergy:Username"]
-        ?? throw new InvalidOperationException(
-            "FirstEnergy:Username is not configured. Run: dotnet user-secrets set \"FirstEnergy:Username\" \"<value>\""
-        );
-    private readonly string _password =
-        configuration["FirstEnergy:Password"]
-        ?? throw new InvalidOperationException(
-            "FirstEnergy:Password is not configured. Run: dotnet user-secrets set \"FirstEnergy:Password\" \"<value>\""
-        );
+    private string _username => RequireSetting(configuration, "FirstEnergy:Username");
+    private string _password => RequireSetting(configuration, "FirstEnergy:Password");
     private readonly string _loginUrl =
         @"https://www.firstenergycorp.com/login/customer/oauth2/authorization/logIn";
 
@@ -60,8 +52,8 @@ internal class FirstEnergyBillSource(
             )
         )
         {
-            throw new InvalidOperationException(
-                "FirstEnergy returned an amount that could not be parsed."
+            throw new BillRefreshException(
+                "FirstEnergy returned an amount that could not be parsed. Check the provider portal for a format change and retry."
             );
         }
 
@@ -74,8 +66,8 @@ internal class FirstEnergyBillSource(
             )
         )
         {
-            throw new InvalidOperationException(
-                "FirstEnergy returned a due date that could not be parsed."
+            throw new BillRefreshException(
+                "FirstEnergy returned a due date that could not be parsed. Check the provider portal for a format change and retry."
             );
         }
 

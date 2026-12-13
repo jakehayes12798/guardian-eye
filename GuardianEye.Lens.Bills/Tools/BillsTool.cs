@@ -9,7 +9,7 @@ namespace GuardianEye.Lens.Bills.Tools;
 /// Exposes the Bills Lens's <c>get_all_bills</c> MCP tool.
 /// </summary>
 [McpServerToolType]
-public class BillsTool(BillsOrchestrator orchestrator, BillHistory history)
+public class BillsTool(BillsOrchestrator orchestrator)
 {
     /// <summary>
     /// Runs every configured bill source and returns a consolidated, JSON-encoded list of bills: name, amount
@@ -30,12 +30,4 @@ public class BillsTool(BillsOrchestrator orchestrator, BillHistory history)
             new JsonSerializerOptions { WriteIndented = true }
         );
     }
-
-    /// <summary>Returns stored bill history without a live provider refresh.</summary>
-    [McpServerTool(Name = "list_bill_history", ReadOnly = true)]
-    [Description(
-        "Lists up to 250 recent stored bill observations without contacting bill providers."
-    )]
-    public async Task<string> ListBillHistoryAsync(int limit = 50) =>
-        JsonSerializer.Serialize(await history.ReadAsync(limit));
 }
