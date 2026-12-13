@@ -125,6 +125,16 @@ public sealed class CreditReportPdfParserTests
     }
 
     [Fact]
+    public void Orders_words_horizontally_within_a_line_when_baselines_differ()
+    {
+        var parsed = new CreditReportPdfParser().Parse(
+            new MemoryStream(SyntheticPdfWithMisalignedWords())
+        );
+
+        Assert.Contains("Balance: $123", string.Join('\n', parsed.Pages));
+    }
+
+    [Fact]
     public void Rejects_scanned_or_unrecognized_and_malformed_pdfs_with_actionable_errors()
     {
         var parser = new CreditReportPdfParser();
@@ -149,7 +159,7 @@ public sealed class CreditReportPdfParserTests
         var malformed = Assert.Throws<CreditReportImportException>(() =>
             parser.Parse(new MemoryStream(Encoding.ASCII.GetBytes("not a PDF")))
         );
-        Assert.Contains("malformed, encrypted, or password-protected", malformed.Message);
+        Assert.Contains("diagnostic reference", malformed.Message);
     }
 
     internal static byte[] SyntheticPdf(params string[] lines)
@@ -158,6 +168,14 @@ public sealed class CreditReportPdfParserTests
             "BT /F1 12 Tf 14 TL 72 720 Td "
             + string.Join(" T* ", lines.Select(line => $"({EscapePdfString(line)}) Tj"))
             + " ET";
+        return BuildPdf(content);
+    }
+
+    internal static byte[] SyntheticPdfWithMisalignedWords() =>
+        BuildPdf("BT /F1 12 Tf 130 720 Td ($123) Tj 1 0 0 1 72 719.5 Tm (Balance:) Tj ET");
+
+    private static byte[] BuildPdf(string content)
+    {
         var contentLength = Encoding.ASCII.GetByteCount(content);
         var objects = new[]
         {

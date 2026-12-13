@@ -12,6 +12,11 @@ internal static class CreditReportUploadReader
     private const int MaximumFieldLength = 256;
     private const int MultipartOverheadLimit = 256 * 1024;
 
+    /// <summary>Reads one bounded PDF upload and its single-use state token.</summary>
+    /// <param name="request">The multipart HTTP request containing the upload fields.</param>
+    /// <param name="cancellationToken">The token that cancels request processing.</param>
+    /// <returns>The state token and PDF bytes, with the PDF limited to the configured maximum size.</returns>
+    /// <exception cref="CreditReportImportException">When the form is malformed, oversized, or does not contain exactly one PDF.</exception>
     public static async Task<(string? State, byte[] Pdf)> ReadAsync(
         HttpRequest request,
         CancellationToken cancellationToken

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using GuardianEye.Lens.Finance.Models;
+using Microsoft.Extensions.Logging;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
@@ -39,6 +40,12 @@ public sealed record CreditReportField(string Label, string Value);
 /// <summary>Extracts selectable text from supported user-provided credit-report PDFs.</summary>
 public sealed partial class CreditReportPdfParser
 {
+    private readonly ILogger<CreditReportPdfParser>? _logger;
+
+    /// <summary>Creates a credit-report PDF parser.</summary>
+    /// <param name="logger">Optional logger for privacy-safe parser diagnostics.</param>
+    public CreditReportPdfParser(ILogger<CreditReportPdfParser>? logger = null) => _logger = logger;
+
     /// <summary>Maximum accepted page count for a single report.</summary>
     public const int MaximumPages = 100;
 
@@ -90,10 +97,17 @@ public sealed partial class CreditReportPdfParser
                 DetectReportDate(combined)
             );
         }
-        catch (PdfDocumentFormatException)
+        catch (PdfDocumentFormatException exception)
         {
+            var diagnosticReference = Guid.NewGuid().ToString("N");
+            _logger?.LogWarning(
+                "Credit report PDF parsing failed. Diagnostic reference {DiagnosticReference}; exception type {ExceptionType}; HRESULT {HResult}.",
+                diagnosticReference,
+                exception.GetType().Name,
+                exception.HResult
+            );
             throw new CreditReportImportException(
-                "The PDF is malformed, encrypted, or password-protected. Download an unlocked text-based report from AnnualCreditReport.com and try again."
+                $"The PDF reader could not parse this file as an unlocked, text-based report (diagnostic reference {diagnosticReference}). Download a fresh unlocked text-based report from AnnualCreditReport.com and try again. If the problem continues, give this reference to the operator."
             );
         }
     }
@@ -282,22 +296,27 @@ public sealed partial class CreditReportPdfParser
 
     private static string ExtractPageText(Page page)
     {
-        var words = page.GetWords()
-            .OrderByDescending(word => word.BoundingBox.Bottom)
-            .ThenBy(word => word.BoundingBox.Left)
-            .ToArray();
+        var words = page.GetWords().OrderByDescending(word => word.BoundingBox.Bottom).ToArray();
         if (words.Length == 0)
             return page.Text;
 
-        var lines = new List<(double Y, List<string> Words)>();
+        var lines = new List<(double Y, List<Word> Words)>();
         foreach (var word in words)
         {
             var y = word.BoundingBox.Bottom;
             if (lines.Count == 0 || Math.Abs(lines[^1].Y - y) > 2)
                 lines.Add((y, []));
-            lines[^1].Words.Add(word.Text);
+            lines[^1].Words.Add(word);
         }
-        return string.Join('\n', lines.Select(line => string.Join(' ', line.Words)));
+        return string.Join(
+            '\n',
+            lines.Select(line =>
+                string.Join(
+                    ' ',
+                    line.Words.OrderBy(word => word.BoundingBox.Left).Select(word => word.Text)
+                )
+            )
+        );
     }
 
     private static string? DetectBureau(string text)

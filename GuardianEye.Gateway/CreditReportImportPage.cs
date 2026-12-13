@@ -7,6 +7,9 @@ namespace GuardianEye.Gateway;
 /// <summary>Renders the self-contained credit-report upload and review pages.</summary>
 internal static class CreditReportImportPage
 {
+    /// <summary>Renders the upload page with a content-security-policy nonce.</summary>
+    /// <param name="nonce">The nonce allowed to run the page's inline script.</param>
+    /// <returns>The self-contained HTML upload page.</returns>
     public static string Upload(string nonce) =>
         $$"""
             <!doctype html>
@@ -36,6 +39,9 @@ internal static class CreditReportImportPage
             </script></body></html>
             """;
 
+    /// <summary>Renders a review page for an extracted credit report.</summary>
+    /// <param name="preview">The temporary report draft and sanitized page text.</param>
+    /// <returns>The self-contained HTML report review page.</returns>
     public static string Preview(CreditReportPreview preview)
     {
         var bureauOptions = string.Join(
@@ -114,6 +120,10 @@ internal static class CreditReportImportPage
             """;
     }
 
+    /// <summary>Renders an escaped status message for the upload flow.</summary>
+    /// <param name="title">The page title and heading.</param>
+    /// <param name="message">The status message shown to the user.</param>
+    /// <returns>The self-contained HTML status page.</returns>
     public static string Message(string title, string message) =>
         $$"""
             <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{WebUtility.HtmlEncode(
