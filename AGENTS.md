@@ -18,7 +18,7 @@ When work on an Issue hits a roadblock, test or CI failure, external dependency,
 
 ## Pull requests
 
-When opening a pull request, assign it to the repository owner (`jakehayes12798`), the human who answers for the change, and never to an agent or bot account. Apply the labels that fit the work: the matching `area:*` labels (for example `area:health` for a Health Lens change) and one type label such as `bug`, `enhancement` or `documentation` when it applies. When the PR relates to an Issue, start from that Issue's labels. Check the live choices with `gh label list` instead of relying on a remembered list, and do not create a new label from a PR; propose it through the Issue intake process. Set both when you create the PR (`gh pr create --assignee jakehayes12798 --label area:health --label bug`), or add them afterward with `gh pr edit`.
+When opening a pull request, assign it to the repository owner (`jakehayes12798`), the human who answers for the change, and never to an agent or bot account. Apply the labels that fit the work: the matching `area:*` labels (for example `area:health` for a Health Lens change) and one type label such as `bug`, `enhancement` or `documentation` when it applies. When the PR relates to an Issue, start from that Issue's labels. Check the live choices with `gh label list` instead of relying on a remembered list, and do not create a new label from a PR; propose it through the Issue intake process. Set both when you create the PR (`gh pr create --assignee jakehayes12798 --label area:health --label bug`), or add them afterward with `gh pr edit`. Whenever resolving a PR review finding, regardless of source (human or machine/AI), always reply to the PR review finding and comment what was done to address it.
 
 ## Code quality
 
