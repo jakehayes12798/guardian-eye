@@ -364,7 +364,7 @@ public class FinanceTools(
         )
     ]
     /// <summary>Returns one page of reviewed text from a saved credit report.</summary>
-    /// <param name="reportId">An id from <see cref="ListCreditReports"/>.</param>
+    /// <param name="reportId">An id from <see cref="ListCreditReports">ListCreditReports</see>.</param>
     /// <param name="person">The person's name or <c>me</c>.</param>
     /// <param name="page">The 1-based report page to return.</param>
     /// <returns>Report provenance and the selected page of text.</returns>
@@ -417,7 +417,7 @@ public class FinanceTools(
         )
     ]
     /// <summary>Searches a saved report for matching extracted text lines.</summary>
-    /// <param name="reportId">An id from <see cref="ListCreditReports"/>.</param>
+    /// <param name="reportId">An id from <see cref="ListCreditReports">ListCreditReports</see>.</param>
     /// <param name="query">A phrase of 1 to 100 characters.</param>
     /// <param name="person">The person's name or <c>me</c>.</param>
     /// <param name="limit">The maximum number of matching lines, from 1 to 50.</param>
@@ -498,7 +498,7 @@ public class FinanceTools(
         )
     ]
     /// <summary>Deletes an imported report and all of its extracted text.</summary>
-    /// <param name="reportId">An id from <see cref="ListCreditReports"/>.</param>
+    /// <param name="reportId">An id from <see cref="ListCreditReports">ListCreditReports</see>.</param>
     /// <param name="person">The person's name or <c>me</c>.</param>
     /// <returns>A deletion confirmation.</returns>
     public async Task<string> DeleteCreditReport(string reportId, string? person = null)

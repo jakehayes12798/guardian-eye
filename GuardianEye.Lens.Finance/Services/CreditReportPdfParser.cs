@@ -102,7 +102,7 @@ public sealed partial class CreditReportPdfParser
     {
         var sanitized = page.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         sanitized = SocialSecurityNumber().Replace(sanitized, "$1[REDACTED]");
-        sanitized = DateOfBirthLine().Replace(sanitized, "$1[REDACTED]");
+        sanitized = DateOfBirth().Replace(sanitized, "$1[REDACTED]");
         sanitized = AccountNumber()
             .Replace(
                 sanitized,
@@ -334,8 +334,10 @@ public sealed partial class CreditReportPdfParser
     )]
     private static partial Regex SocialSecurityNumber();
 
-    [GeneratedRegex(@"(?im)^(\s*(?:date of birth|DOB)\s*[:#]?\s*).*$")]
-    private static partial Regex DateOfBirthLine();
+    [GeneratedRegex(
+        @"(?i)(\b(?:date\s+of\s+birth|birth\s+date|DOB|D\.O\.B\.)\s*[:#]?\s*)(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|[A-Z]+\s+\d{1,2},?\s+\d{4})"
+    )]
+    private static partial Regex DateOfBirth();
 
     [GeneratedRegex(
         @"(?im)(\b(?:account|acct)(?:\s*(?:number|no\.?|#)\s*[:#]?\s*|\s*[:#]\s*))([0-9X*][0-9X* -]{2,33}[0-9X*])\b"

@@ -6,6 +6,7 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Npgsql;
 
 namespace GuardianEye.Lens.Finance.Services;
 
@@ -291,7 +292,30 @@ public sealed class CreditReportImportFlow
                         RequestId = activeDraft.Audit.RequestId,
                     }
                 );
-                await db.SaveChangesAsync();
+                try
+                {
+                    await db.SaveChangesAsync();
+                }
+                catch (DbUpdateException exception)
+                    when (exception.InnerException
+                            is PostgresException
+                            {
+                                SqlState: PostgresErrorCodes.UniqueViolation,
+                                ConstraintName: "IX_credit_report_SubjectId_ContentHash",
+                            }
+                    )
+                {
+                    await using var duplicateDb = await _financeFactory.CreateDbContextAsync();
+                    report = await duplicateDb
+                        .CreditReports.AsNoTracking()
+                        .FirstOrDefaultAsync(item =>
+                            item.SubjectId == activeDraft.SubjectId
+                            && item.ContentHash == contentHash
+                        );
+                    if (report is null)
+                        throw;
+                    duplicate = true;
+                }
             }
 
             await _access.LogAsync(

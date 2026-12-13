@@ -40,6 +40,8 @@ public sealed class CreditReportPdfParserTests
                     "Report Date: 01/15/2025",
                     "SSN: 123-45-6789",
                     "Date of Birth: 01/02/1980",
+                    "Birth Date: February 3, 1981",
+                    "Name: Example Person; D.O.B.: 04/05/1982; Account Status: Open",
                     "Account Number: 1234 5678 9012",
                     "Acct No: AB1234567890",
                     "Account: 12345678",
@@ -60,6 +62,9 @@ public sealed class CreditReportPdfParserTests
         Assert.Contains("[ACCOUNT ENDING 5678]", text);
         Assert.DoesNotContain("123-45-6789", text);
         Assert.DoesNotContain("01/02/1980", text);
+        Assert.DoesNotContain("February 3, 1981", text);
+        Assert.DoesNotContain("04/05/1982", text);
+        Assert.Contains("Name: Example Person; D.O.B.: [REDACTED]; Account Status: Open", text);
         Assert.DoesNotContain("123456789012", text);
         Assert.DoesNotContain("1234 5678 9012", text);
         Assert.DoesNotContain("AB1234567890", text);
@@ -193,6 +198,44 @@ public sealed class CreditReportPdfParserTests
 [Collection("db")]
 public sealed class CreditReportImportFlowTests(DbFixture fx)
 {
+    [DbFact]
+    public async Task Concurrent_confirmations_from_independent_drafts_save_one_duplicate_report()
+    {
+        var person = fx.NewPerson();
+        var flow = fx.Get<CreditReportImportFlow>();
+        var reportDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-3);
+        var pdf = CreditReportPdfParserTests.SyntheticPdf(
+            "Experian Credit Report",
+            $"Report Date: {reportDate:MM/dd/yyyy}",
+            "Creditor: Example Student Loan",
+            "Account Status: Open"
+        );
+
+        async Task<CreditReportPreview> CreateDraftAsync()
+        {
+            string url;
+            using (DbFixture.As(person.Login))
+                (url, _, _) = await flow.StartAsync("me");
+            var token = url[(url.IndexOf("#state=", StringComparison.Ordinal) + 7)..];
+            return await flow.PreviewAsync(token, pdf.ToArray());
+        }
+
+        var firstDraft = await CreateDraftAsync();
+        var secondDraft = await CreateDraftAsync();
+        var confirmations = await Task.WhenAll(
+            flow.ConfirmAsync(firstDraft.DraftToken, "Experian", reportDate, firstDraft.Pages),
+            flow.ConfirmAsync(secondDraft.DraftToken, "Experian", reportDate, secondDraft.Pages)
+        );
+
+        Assert.Equal(confirmations[0].ReportId, confirmations[1].ReportId);
+        Assert.Single(confirmations, result => !result.WasDuplicate);
+        Assert.Single(confirmations, result => result.WasDuplicate);
+        await using var db = fx.Finance();
+        Assert.Single(
+            await db.CreditReports.Where(report => report.SubjectId == person.Id).ToListAsync()
+        );
+    }
+
     [DbFact]
     public async Task Upload_requires_review_is_idempotent_and_limits_report_access()
     {
