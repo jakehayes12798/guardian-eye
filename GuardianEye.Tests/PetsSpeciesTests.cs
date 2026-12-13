@@ -86,13 +86,52 @@ public class PetsSpeciesTests(DbFixture fx)
     [DbFact]
     public async Task Any_species_is_accepted_as_free_text_including_one_with_no_code()
     {
-        var name = "Rabbit-" + Tag();
-        var record = await RecordFor("Rabbit", name, null);
-        Assert.Equal("Rabbit", record.GetProperty("profile").GetProperty("Species").GetString());
+        var name = "Ferret-" + Tag();
+        var record = await RecordFor("Ferret", name, null);
+        Assert.Equal("Ferret", record.GetProperty("profile").GetProperty("Species").GetString());
         Assert.Equal(
             JsonValueKind.Null,
             record.GetProperty("profile").GetProperty("SpeciesCode").ValueKind
         );
+    }
+
+    /// <summary>Checks that add_pet saves verified codes and keeps the original species and breed text.</summary>
+    [DbFact]
+    public async Task Add_pet_maps_verified_terms_and_preserves_the_entered_displays()
+    {
+        var tools = fx.Get<PetsTools>();
+        var name = "Mapped-Cat-" + Tag();
+        using var _ = DbFixture.As("https://test.example/|test|pets-" + Tag());
+
+        await tools.AddPet(name, "Cat", breed: "Siamese cat");
+        using var record = JsonDocument.Parse(await tools.GetPetRecord(name));
+        var profile = record.RootElement.GetProperty("profile");
+
+        Assert.Equal("Cat", profile.GetProperty("Species").GetString());
+        Assert.Equal("448169003", profile.GetProperty("SpeciesCode").GetString());
+        Assert.Equal("Siamese cat", profile.GetProperty("Breed").GetString());
+        Assert.Equal("65694005", profile.GetProperty("BreedCode").GetString());
+    }
+
+    /// <summary>Checks that an explicit breed code survives a casing edit but clears when the breed changes.</summary>
+    [DbFact]
+    public async Task Update_pet_preserves_explicit_breed_code_until_the_breed_changes()
+    {
+        var tools = fx.Get<PetsTools>();
+        var name = "Explicit-Breed-" + Tag();
+        using var _ = DbFixture.As("https://test.example/|test|pets-" + Tag());
+
+        await tools.AddPet(name, "Dog", breed: "Unlisted breed", breedCode: "EXPLICIT-TEST-CODE");
+        await tools.UpdatePet(name, breed: "unlisted BREED");
+        using var unchanged = JsonDocument.Parse(await tools.GetPetRecord(name));
+        var unchangedProfile = unchanged.RootElement.GetProperty("profile");
+        Assert.Equal("unlisted BREED", unchangedProfile.GetProperty("Breed").GetString());
+        Assert.Equal("EXPLICIT-TEST-CODE", unchangedProfile.GetProperty("BreedCode").GetString());
+
+        await tools.UpdatePet(name, breed: "Different unlisted breed");
+        using var changed = JsonDocument.Parse(await tools.GetPetRecord(name));
+        var changedProfile = changed.RootElement.GetProperty("profile");
+        Assert.Equal(JsonValueKind.Null, changedProfile.GetProperty("BreedCode").ValueKind);
     }
 
     [DbFact]

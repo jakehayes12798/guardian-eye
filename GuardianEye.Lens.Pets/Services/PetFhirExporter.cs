@@ -53,14 +53,24 @@ public static class PetFhirExporter
         animal.Extension.Add(
             new Extension(
                 "species",
-                Concept(pet.Species, pet.SpeciesCode, pet.SpeciesCode is null ? null : Snomed)
+                Concept(
+                    pet.Species,
+                    pet.SpeciesCode,
+                    pet.SpeciesCode is null ? null : Snomed,
+                    VeterinarySnomedMapper.GetSpeciesDisplay(pet.SpeciesCode)
+                )
             )
         );
         if (!string.IsNullOrWhiteSpace(pet.Breed))
             animal.Extension.Add(
                 new Extension(
                     "breed",
-                    Concept(pet.Breed, pet.BreedCode, pet.BreedCode is null ? null : Snomed)
+                    Concept(
+                        pet.Breed,
+                        pet.BreedCode,
+                        pet.BreedCode is null ? null : Snomed,
+                        VeterinarySnomedMapper.GetBreedDisplay(pet.BreedCode)
+                    )
                 )
             );
         if (!string.IsNullOrWhiteSpace(pet.ReproductiveStatus))
@@ -206,11 +216,16 @@ public static class PetFhirExporter
     private static List<CodeableConcept> ConceptList(string? text) =>
         string.IsNullOrWhiteSpace(text) ? [] : [Concept(text)];
 
-    private static CodeableConcept Concept(string? text, string? code = null, string? system = null)
+    private static CodeableConcept Concept(
+        string? text,
+        string? code = null,
+        string? system = null,
+        string? codingDisplay = null
+    )
     {
         var concept = new CodeableConcept { Text = text };
         if (!string.IsNullOrWhiteSpace(code))
-            concept.Coding.Add(new Coding(system, code, text));
+            concept.Coding.Add(new Coding(system, code, codingDisplay ?? text));
         return concept;
     }
 }

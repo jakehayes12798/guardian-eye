@@ -359,9 +359,9 @@ public partial class PetsTools(
                     .ToList(),
                 SubjectId = subject.Id,
                 Species = species,
-                SpeciesCode = speciesCode,
+                SpeciesCode = speciesCode ?? VeterinarySnomedMapper.GetSpeciesCode(species),
                 Breed = breed,
-                BreedCode = breedCode,
+                BreedCode = breedCode ?? VeterinarySnomedMapper.GetBreedCode(breed),
                 Sex = sex,
                 ReproductiveStatus = reproductiveStatus,
                 Color = color,
@@ -440,7 +440,22 @@ public partial class PetsTools(
             p.Aliases.AddRange(fresh.Select(a => new PetAlias { PetId = p.SubjectId, Alias = a }));
         }
         if (breed != null)
+        {
+            var currentBreedCode = VeterinarySnomedMapper.GetBreedCode(p.Breed);
+            var updatedBreedCode = VeterinarySnomedMapper.GetBreedCode(breed);
+            var sameDisplay = string.Equals(
+                p.Breed?.Trim(),
+                breed.Trim(),
+                StringComparison.OrdinalIgnoreCase
+            );
+            var sameMappedConcept =
+                currentBreedCode is not null && currentBreedCode == updatedBreedCode;
             p.Breed = breed;
+            if (!sameDisplay && !sameMappedConcept)
+                p.BreedCode = updatedBreedCode;
+            else if (updatedBreedCode is not null)
+                p.BreedCode = updatedBreedCode;
+        }
         if (sex != null)
             p.Sex = sex;
         if (reproductiveStatus != null)
