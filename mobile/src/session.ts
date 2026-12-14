@@ -4,7 +4,7 @@ import type { CredentialsManager, WebAuthProvider } from "react-native-auth0";
 export type SessionDiagnostic = { stage: "authorize" | "secure_store"; code: string };
 type DiagnosticSink = (diagnostic: SessionDiagnostic) => void;
 
-function safeErrorCode(error: unknown): string {
+export function safeErrorCode(error: unknown): string {
   if (!error || typeof error !== "object" || !("code" in error)) return "unclassified";
   const code = error.code;
   return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : "unclassified";

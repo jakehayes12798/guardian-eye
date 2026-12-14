@@ -1,6 +1,28 @@
+import { safeErrorCode } from "./session.ts";
+
+export async function inspectCapabilities(
+  adapter: { inspect: () => Promise<CapabilityState> } | null,
+  report: (stage: string, code: string) => void,
+) {
+  if (!adapter)
+    return [
+      "The Android capability module is missing. Install the native GuardianEye build and reopen Household.",
+    ];
+  try {
+    return describe(await adapter.inspect());
+  } catch (error) {
+    const code = safeErrorCode(error);
+    report("capability-inspection", code);
+    return [
+      "Android could not inspect permission status (" +
+        code +
+        "). Reopen Household. If it repeats, check the device log for capability-inspection.",
+    ];
+  }
+}
+
 export type CapabilityState = {
   health: "available" | "update" | "unavailable";
-  usage: boolean;
   notifications: boolean;
 };
 export function describe(state: CapabilityState) {
@@ -10,9 +32,7 @@ export function describe(state: CapabilityState) {
       : state.health === "update"
         ? "Install or update Health Connect to make it available."
         : "Health Connect unavailable on this device.",
-    state.usage
-      ? "Usage Access allowed. No app activity is collected."
-      : "Usage Access off. Review it in Special app access in Android Settings.",
+    "Usage Access is not configured in this build. No app activity is collected.",
     state.notifications
       ? "Android allows notifications. Push is not registered."
       : "Notifications off. Review app notifications in Android Settings.",
