@@ -1,7 +1,11 @@
 import { GatewayError, object, rows } from "./gateway.ts";
 import { field, parts, timestamp } from "./lensViews.ts";
 
-export function connections(data: unknown, bank: boolean) {
+export function connections(
+  data: unknown,
+  bank: boolean,
+  canOpenPortal = false,
+) {
   return rows(object(data).connections).map((row) => {
     const needsAuth =
       row.status === "needs-reconnect" || row.needsSignIn === true;
@@ -21,7 +25,9 @@ export function connections(data: unknown, bank: boolean) {
         needsAuth
           ? bank
             ? "Sign in again with Reconnect."
-            : "Sign in again through the Health portal connection on the home server."
+            : canOpenPortal
+              ? "Sign in again under My patient portal sign-in."
+              : "Sign in again through the Health portal connection on the home server."
           : partial
             ? "Partial sync. Available records were imported. Review Health sync details on the home server for missing records."
             : row.lastError
@@ -38,30 +44,86 @@ export function connections(data: unknown, bank: boolean) {
   });
 }
 
+export type HealthPortal = { title: string; fhirBase: string };
+
+export function healthPortals(data: unknown): HealthPortal[] {
+  return rows(data).flatMap((row) => {
+    const title = field(row.name).trim();
+    const fhirBase = field(row.fhirBase).trim().replace(/\/+$/, "");
+    try {
+      const address = new URL(fhirBase);
+      if (
+        title &&
+        address.protocol === "https:" &&
+        !address.username &&
+        !address.password &&
+        !address.hash &&
+        !address.search
+      )
+        return [{ title, fhirBase }];
+    } catch {}
+    return [];
+  });
+}
+
+function portalLink(
+  url: URL,
+  origin: string,
+  portal: HealthPortal | undefined,
+) {
+  if (!portal || url.hash) return false;
+  const parameters = url.searchParams;
+  const single = (name: string) =>
+    parameters.getAll(name).length === 1 ? parameters.get(name) : null;
+  const state = single("state");
+  const challenge = single("code_challenge");
+  return (
+    single("aud") === portal.fhirBase &&
+    single("redirect_uri") === origin + "/epic/callback" &&
+    single("response_type") === "code" &&
+    single("code_challenge_method") === "S256" &&
+    typeof state === "string" &&
+    /^[A-Za-z0-9_-]{16,128}$/.test(state) &&
+    typeof challenge === "string" &&
+    /^[A-Za-z0-9_-]{43}$/.test(challenge)
+  );
+}
+
 export function handoff(
   data: unknown,
   origin: string,
-  kind: "bank" | "report",
+  kind: "bank" | "report" | "portal",
+  portal?: HealthPortal,
 ) {
   const result = object(data);
   const bank = kind === "bank";
-  const raw = field(bank ? result.linkUrl : result.uploadUrl);
-  const expires = Date.parse(field(result.expiresAt));
+  const raw = field(
+    bank
+      ? result.linkUrl
+      : kind === "portal"
+        ? result.signInLink
+        : result.uploadUrl,
+  );
+  const expires = Date.parse(
+    field(kind === "portal" ? result.expires : result.expiresAt),
+  );
   try {
     const url = new URL(raw);
     if (
       url.protocol === "https:" &&
-      url.origin === origin &&
       !url.username &&
       !url.password &&
       expires > Date.now() &&
-      (bank
-        ? url.pathname === "/plaid/link" &&
-          /^\?state=[a-zA-Z0-9_-]+$/.test(url.search) &&
-          !url.hash
-        : url.pathname === "/finance/credit-report/import" &&
-          /^#state=[a-zA-Z0-9_-]+$/.test(url.hash) &&
-          !url.search)
+      (kind === "portal"
+        ? portalLink(url, origin, portal)
+        : url.origin === origin &&
+          (bank
+            ? url.pathname === "/plaid/link" &&
+              /^\?state=[a-zA-Z0-9_-]+$/.test(url.search) &&
+              !url.hash
+            : url.pathname === "/finance/credit-report/import" &&
+              /^#state=[a-zA-Z0-9_-]+$/.test(url.hash) &&
+              !url.search))
     )
       return url.href;
   } catch {}

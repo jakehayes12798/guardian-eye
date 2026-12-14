@@ -1,6 +1,6 @@
 import React from "react";
 import type { Gateway } from "./gateway";
-import { connections } from "./handoffs";
+import { connections, healthPortals } from "./handoffs";
 import { Handoff } from "./Handoff";
 import { Results } from "./Results";
 import { Label } from "./ui";
@@ -34,8 +34,41 @@ export function Integrations({ gateway }: { gateway: Gateway }) {
         gateway={gateway}
         title="Authorized Health connections"
         tool="list_health_providers"
-        project={(data) => connections(data, false)}
+        project={(data) =>
+          connections(
+            data,
+            false,
+            gateway.has("start_epic_connection") &&
+              gateway.has("list_connectable_health_systems"),
+          )
+        }
       />
+      {gateway.has("start_epic_connection") && (
+        <Results
+          gateway={gateway}
+          tool="list_connectable_health_systems"
+          title="My patient portal sign-in"
+          project={(data) =>
+            healthPortals(data).map((portal) => ({
+              ...portal,
+              detail: "Review the requested access with your health system.",
+              action: (
+                <Handoff
+                  gateway={gateway}
+                  kind="portal"
+                  portal={portal}
+                  title={"Sign in to " + portal.title}
+                />
+              ),
+            }))
+          }
+        >
+          <Label>
+            After signing in, refresh your Health connections above. Ask the
+            home server operator to add a missing system.
+          </Label>
+        </Results>
+      )}
     </>
   );
 }
