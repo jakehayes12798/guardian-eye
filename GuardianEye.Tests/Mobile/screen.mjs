@@ -42,7 +42,9 @@ export async function mount(Component, props) {
     find: (type) => tree.root.findAllByType(type).map((node) => node.props),
     press: async (title) =>
       act(async () => {
-        await tree.root.findByProps({ title }).props.onPress();
+        await tree.root
+          .find((node) => node.type === "Action" && node.props.title === title)
+          .props.onPress();
       }),
     close: () => act(() => tree.unmount()),
   };
