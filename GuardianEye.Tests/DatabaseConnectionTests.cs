@@ -20,10 +20,8 @@ public class DatabaseConnectionTests
             (DatabaseConnection.SecretIdKey, "an-id")
         );
 
-        var result = DatabaseConnection.Resolve(
-            config,
-            "Proj",
-            _ => throw new InvalidOperationException("vault must not be read")
+        var result = DatabaseConnection.Resolve(config, "Proj", _ =>
+            throw new InvalidOperationException("vault must not be read")
         );
 
         Assert.Equal("Host=svc;Database=d", result);
@@ -35,15 +33,11 @@ public class DatabaseConnectionTests
         string? asked = null;
         var config = Config((DatabaseConnection.SecretIdKey, "secret-123"));
 
-        var result = DatabaseConnection.Resolve(
-            config,
-            "Proj",
-            id =>
-            {
-                asked = id;
-                return "Host=vault;Database=d";
-            }
-        );
+        var result = DatabaseConnection.Resolve(config, "Proj", id =>
+        {
+            asked = id;
+            return "Host=vault;Database=d";
+        });
 
         Assert.Equal("secret-123", asked);
         Assert.Equal("Host=vault;Database=d", result);

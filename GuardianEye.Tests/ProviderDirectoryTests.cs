@@ -156,14 +156,12 @@ public class ProviderDirectoryTests(DbFixture fx)
         await Connect(owner.Id, sensitive);
 
         using (DbFixture.As(owner.Login))
-            Assert.Contains(
-                (await Directory().ListAsync()).Providers,
-                p => p.Name == sensitive.Name
+            Assert.Contains((await Directory().ListAsync()).Providers, p =>
+                p.Name == sensitive.Name
             );
         using (DbFixture.As(stranger.Login))
-            Assert.DoesNotContain(
-                (await Directory().ListAsync()).Providers,
-                p => p.Name == sensitive.Name
+            Assert.DoesNotContain((await Directory().ListAsync()).Providers, p =>
+                p.Name == sensitive.Name
             );
     }
 

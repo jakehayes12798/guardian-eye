@@ -55,8 +55,8 @@ public sealed class BwsPlaidTokenStore(string projectId) : IPlaidTokenStore
         };
         foreach (var a in args)
             info.ArgumentList.Add(a);
-        using var process =
-            Process.Start(info) ?? throw new InvalidOperationException("Could not start bws.");
+        using var process = Process.Start(info)
+            ?? throw new InvalidOperationException("Could not start bws.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token);

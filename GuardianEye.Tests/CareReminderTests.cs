@@ -63,9 +63,8 @@ public sealed class CareReminderTests(DbFixture fx)
             firstRows.Select(x => x.GetProperty("id").GetGuid()).Order(),
             secondRows.Select(x => x.GetProperty("id").GetGuid()).Order()
         );
-        Assert.DoesNotContain(
-            firstRows,
-            x => x.GetProperty("item").GetString() == "Unscheduled synthetic medication"
+        Assert.DoesNotContain(firstRows, x =>
+            x.GetProperty("item").GetString() == "Unscheduled synthetic medication"
         );
         Assert.Contains(firstRows, x => x.GetProperty("status").GetString() == "overdue");
         Assert.Contains(firstRows, x => x.GetProperty("status").GetString() == "upcoming");

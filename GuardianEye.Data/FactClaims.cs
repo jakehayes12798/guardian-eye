@@ -335,16 +335,15 @@ public static class FactClaims
         CancellationToken cancellationToken = default
     )
     {
-        var current =
-            await db.FactClaims.FirstOrDefaultAsync(
-                c =>
-                    c.Id == claimId
-                    && c.ClaimStatus == "active"
-                    && !db.FactClaims.Any(stopped =>
-                        stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
-                    ),
-                cancellationToken
-            )
+        var current = await db.FactClaims.FirstOrDefaultAsync(
+            c =>
+                c.Id == claimId
+                && c.ClaimStatus == "active"
+                && !db.FactClaims.Any(stopped =>
+                    stopped.SupersedesId == c.Id && stopped.ClaimStatus == "stopped"
+                ),
+            cancellationToken
+        )
             ?? throw new InvalidOperationException(
                 $"Active fact claim '{claimId}' was not found; refresh the claim and retry."
             );
@@ -400,24 +399,22 @@ public static class FactClaims
         CancellationToken cancellationToken = default
     )
     {
-        var conflict =
-            await db.FactConflicts.FirstOrDefaultAsync(
-                x => x.Id == conflictId && x.ResolvedAt == null,
-                cancellationToken
-            )
+        var conflict = await db.FactConflicts.FirstOrDefaultAsync(
+            x => x.Id == conflictId && x.ResolvedAt == null,
+            cancellationToken
+        )
             ?? throw new InvalidOperationException(
                 $"Open conflict '{conflictId}' was not found; list open conflicts and retry."
             );
-        var selected =
-            await db.FactClaims.FirstOrDefaultAsync(
-                c =>
-                    c.Id == selectedClaimId
-                    && c.SubjectId == conflict.SubjectId
-                    && c.Lens == conflict.Lens
-                    && c.FactKey == conflict.FactKey
-                    && (c.Id == conflict.ExistingClaimId || c.Id == conflict.IncomingClaimId),
-                cancellationToken
-            )
+        var selected = await db.FactClaims.FirstOrDefaultAsync(
+            c =>
+                c.Id == selectedClaimId
+                && c.SubjectId == conflict.SubjectId
+                && c.Lens == conflict.Lens
+                && c.FactKey == conflict.FactKey
+                && (c.Id == conflict.ExistingClaimId || c.Id == conflict.IncomingClaimId),
+            cancellationToken
+        )
             ?? throw new ArgumentException(
                 "selectedClaimId must identify one of the two claims in this conflict.",
                 nameof(selectedClaimId)
@@ -464,11 +461,10 @@ public static class FactClaims
         CancellationToken cancellationToken = default
     )
     {
-        var conflict =
-            await db.FactConflicts.FirstOrDefaultAsync(
-                x => x.Id == conflictId && x.ResolvedAt == null,
-                cancellationToken
-            )
+        var conflict = await db.FactConflicts.FirstOrDefaultAsync(
+            x => x.Id == conflictId && x.ResolvedAt == null,
+            cancellationToken
+        )
             ?? throw new InvalidOperationException(
                 $"Open conflict '{conflictId}' was not found; list open conflicts and retry."
             );
@@ -506,15 +502,14 @@ public static class FactClaims
         CancellationToken cancellationToken = default
     )
     {
-        var current =
-            await db.FactClaims.FirstOrDefaultAsync(
-                c =>
-                    c.Id == claimId
-                    && c.SourceKind == "user"
-                    && (c.ClaimType == "self_reported" || c.ClaimType == "correction")
-                    && c.ClaimStatus == "active",
-                cancellationToken
-            )
+        var current = await db.FactClaims.FirstOrDefaultAsync(
+            c =>
+                c.Id == claimId
+                && c.SourceKind == "user"
+                && (c.ClaimType == "self_reported" || c.ClaimType == "correction")
+                && c.ClaimStatus == "active",
+            cancellationToken
+        )
             ?? throw new InvalidOperationException(
                 $"Current self-reported claim '{claimId}' was not found; search current claims and retry."
             );

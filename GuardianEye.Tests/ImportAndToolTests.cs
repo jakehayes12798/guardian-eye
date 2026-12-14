@@ -184,9 +184,8 @@ public class ImportAndToolTests(DbFixture fx)
                 r.ProviderId == standard.Id && r.ResourceType == "Observation"
             ).Sensitivity
         );
-        Assert.All(
-            rows.Where(r => r.ProviderId == psych.Id),
-            r => Assert.Equal(Sensitivity.Sensitive, r.Sensitivity)
+        Assert.All(rows.Where(r => r.ProviderId == psych.Id), r =>
+            Assert.Equal(Sensitivity.Sensitive, r.Sensitivity)
         );
     }
 
@@ -300,13 +299,11 @@ public class ImportAndToolTests(DbFixture fx)
         using (DbFixture.As(owner.Login))
         {
             var log = JsonDocument.Parse(await Tools.GetHealthAccessLog());
-            Assert.Contains(
-                log.RootElement.EnumerateArray(),
-                e => e.GetProperty("outcome").GetString() == "allowed"
+            Assert.Contains(log.RootElement.EnumerateArray(), e =>
+                e.GetProperty("outcome").GetString() == "allowed"
             );
-            Assert.Contains(
-                log.RootElement.EnumerateArray(),
-                e => e.GetProperty("outcome").GetString() == "denied"
+            Assert.Contains(log.RootElement.EnumerateArray(), e =>
+                e.GetProperty("outcome").GetString() == "denied"
             );
         }
     }

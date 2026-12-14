@@ -69,12 +69,10 @@ public class SelfReportedHealthTests(DbFixture fixture)
                 tools.AddSelfReportedHealthFact(resource, child.Name)
             );
         using (var core = fixture.Core())
-            Assert.Contains(
-                core.AccessLog,
-                x =>
-                    x.SubjectId == child.Id
-                    && x.Tool == "add_self_reported_health_fact"
-                    && x.Outcome == "denied"
+            Assert.Contains(core.AccessLog, x =>
+                x.SubjectId == child.Id
+                && x.Tool == "add_self_reported_health_fact"
+                && x.Outcome == "denied"
             );
         using (DbFixture.As(guardian.Login))
             await tools.StopSelfReportedHealthFact(recordId.ToString());
@@ -300,10 +298,8 @@ public class SelfReportedHealthTests(DbFixture fixture)
                 .RootElement.GetProperty("recordId")
                 .GetGuid();
             await tools.CorrectSelfReportedHealthFact(recordA.ToString(), valueB);
-            var currentB = await FindResourceIdAsync(
-                fixture,
-                person.Id,
-                r => r.Resource.Contains("Synthetic value B")
+            var currentB = await FindResourceIdAsync(fixture, person.Id, r =>
+                r.Resource.Contains("Synthetic value B")
             );
             await tools.CorrectSelfReportedHealthFact(currentB.ToString(), valueA);
         }
@@ -331,10 +327,8 @@ public class SelfReportedHealthTests(DbFixture fixture)
             var first = await tools.AddSelfReportedHealthFact(valueA);
             var recordA = JsonDocument.Parse(first).RootElement.GetProperty("recordId").GetGuid();
             await tools.CorrectSelfReportedHealthFact(recordA.ToString(), valueB);
-            var currentB = await FindResourceIdAsync(
-                fixture,
-                person.Id,
-                r => r.Resource.Contains("Synthetic vaccine B")
+            var currentB = await FindResourceIdAsync(fixture, person.Id, r =>
+                r.Resource.Contains("Synthetic vaccine B")
             );
             await tools.CorrectSelfReportedHealthFact(currentB.ToString(), valueA);
         }
@@ -635,9 +629,8 @@ public class SelfReportedHealthTests(DbFixture fixture)
                 JsonDocument.Parse(readded).RootElement.GetProperty("duplicate").GetBoolean()
             );
             using var core = fixture.Core();
-            Assert.Contains(
-                core.FactClaims,
-                c => c.SubjectId == child.Id && c.ClaimType == "correction" && c.IsEffective
+            Assert.Contains(core.FactClaims, c =>
+                c.SubjectId == child.Id && c.ClaimType == "correction" && c.IsEffective
             );
             await tools.StopSelfReportedHealthFact(correctedRecordId.ToString());
         }

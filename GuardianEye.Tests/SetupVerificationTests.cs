@@ -59,14 +59,11 @@ public class SetupVerificationTests(DbFixture fixture)
         Assert.Contains(checks, c => c.Check == "gateway build" && c.Passed);
         var migrations = checks.Where(c => c.Check.EndsWith("migrations")).ToArray();
         Assert.Equal(4, migrations.Length);
-        Assert.All(
-            migrations,
-            c =>
-            {
-                Assert.False(c.Passed);
-                Assert.Contains("unsupported setting or malformed value", c.Message);
-            }
-        );
+        Assert.All(migrations, c =>
+        {
+            Assert.False(c.Passed);
+            Assert.Contains("unsupported setting or malformed value", c.Message);
+        });
         Assert.DoesNotContain("synthetic-sensitive-value", SetupVerification.FormatReport(checks));
     }
 
@@ -134,9 +131,8 @@ public class SetupVerificationTests(DbFixture fixture)
             fixture.Services!
         ).VerifyAsync();
         using var json = System.Text.Json.JsonDocument.Parse(report);
-        var links = Assert.Single(
-            json.RootElement.EnumerateArray(),
-            check => check.GetProperty("check").GetString() == "Person login links"
+        var links = Assert.Single(json.RootElement.EnumerateArray(), check =>
+            check.GetProperty("check").GetString() == "Person login links"
         );
         Assert.True(links.GetProperty("passed").GetBoolean());
         Assert.DoesNotContain(guardian.Login, report);
