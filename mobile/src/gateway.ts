@@ -1,8 +1,12 @@
 export class GatewayError extends Error {}
 export class SessionError extends GatewayError {
-  constructor() {
+  constructor(reference?: string | null) {
     super(
-      "Your session expired or was rejected. Sign in again with your household account.",
+      reference && /^[a-f0-9]{32}$/.test(reference)
+        ? "Native session rejected. Sign in again. If this repeats, ask the operator to check the signed session claim and linked login using reference " +
+            reference +
+            "."
+        : "Your session expired or was rejected. Sign in again with your household account.",
     );
   }
 }
@@ -84,7 +88,7 @@ export class Gateway {
   readonly origin: string;
   private readonly token: () => Promise<string>;
   private readonly send: Send;
-  private readonly invalidate: () => void;
+  private readonly invalidate: (reason: string) => void;
   private readonly pending = new Set<AbortController>();
   private sequence = 0;
   private closed = false;
@@ -94,7 +98,7 @@ export class Gateway {
     origin: string,
     token: () => Promise<string>,
     send: Send,
-    invalidate: () => void,
+    invalidate: (reason: string) => void,
   ) {
     this.origin = origin;
     this.token = token;
@@ -137,7 +141,11 @@ export class Gateway {
         },
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
       });
-      if (this.closed || response.status === 401) throw new SessionError();
+      if (this.closed) throw new SessionError();
+      if (response.status === 401)
+        throw new SessionError(
+          response.headers.get("GuardianEye-Session-Reference"),
+        );
       if (response.status === 403)
         throw new GatewayError(
           "Gateway access denied. Check the account allow-list and API permissions with your administrator.",
@@ -163,7 +171,7 @@ export class Gateway {
     } catch (error) {
       if (error instanceof SessionError && !this.closed) {
         this.close();
-        this.invalidate();
+        this.invalidate(error.message);
       }
       if (error instanceof GatewayError) throw error;
       throw new GatewayError(
@@ -218,12 +226,37 @@ export class Gateway {
     const result = object(
       await this.post("tools/call", { name, arguments: args }),
     );
-    if (result.isError)
-      throw new GatewayError(
-        "The gateway could not complete " +
-          name.replaceAll("_", " ") +
-          ". Refresh access and check the Lens configuration.",
+    if (result.isError) {
+      const messages = Array.isArray(result.content)
+        ? result.content.map((block) =>
+            typeof block?.text === "string" ? block.text : "",
+          )
+        : [];
+      const reference = messages.find((text) =>
+        /^GuardianEye reference [a-f0-9]{32}$/.test(text),
       );
+      const reason = messages.some(
+        (text) =>
+          text === "invalid-date" ||
+          text.endsWith("is not a valid yyyy-MM-dd date."),
+      )
+        ? "Invalid date. Enter a calendar date in yyyy-MM-dd format."
+        : messages.some(
+              (text) => text === "access" || text.startsWith("Not permitted:"),
+            )
+          ? "Access denied. Check your account permissions and reconnect."
+          : messages.includes("input")
+            ? "The gateway rejected an argument. Check required fields and formats."
+            : "The tool failed. Check the outcome before retrying.";
+      throw new GatewayError(
+        name.replaceAll("_", " ") +
+          ". " +
+          reason +
+          (reference
+            ? " Give the operator this " + reference + "."
+            : " Ask the operator to inspect the gateway tool audit for this request time."),
+      );
+    }
     const block = rows(result.content).find((row) => row.type === "text");
     if (typeof block?.text !== "string") throw malformed();
     return json(block.text);

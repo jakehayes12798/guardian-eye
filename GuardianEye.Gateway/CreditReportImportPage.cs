@@ -10,34 +10,33 @@ internal static class CreditReportImportPage
     /// <summary>Renders the upload page with a content-security-policy nonce.</summary>
     /// <param name="nonce">The nonce allowed to run the page's inline script.</param>
     /// <returns>The self-contained HTML upload page.</returns>
-    public static string Upload(string nonce) =>
-        $$"""
-            <!doctype html>
-            <html lang="en">
-            <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Import a credit report - GuardianEye</title>
-            <style>body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#17212b}h1{font-size:1.6rem}main{border:1px solid #ccd3da;border-radius:12px;padding:1.5rem}label{display:block;margin:1rem 0}button{font:inherit;padding:.6rem 1rem}#status{color:#9b1c1c}</style></head>
-            <body><main>
-            <h1>Import and review a credit report</h1>
-            <p>Get your report from <a href="https://www.annualcreditreport.com/" target="_blank" rel="noopener noreferrer">AnnualCreditReport.com</a>, the official site. The <a href="https://www.consumerfinance.gov/ask-cfpb/how-do-i-get-a-free-copy-of-my-credit-reports-en-5/" target="_blank" rel="noopener noreferrer">CFPB says free reports are available weekly</a>. Choose one bureau and download its text-based PDF.</p>
-            <p>Checking your own credit report is a soft inquiry and <a href="https://www.consumerfinance.gov/ask-cfpb/what-is-a-credit-inquiry-en-1317/" target="_blank" rel="noopener noreferrer">does not affect your credit score</a>. GuardianEye does not ask for bureau credentials.</p>
-            <p>Upload one Equifax, Experian, or TransUnion PDF at a time. Scanned/image-only PDFs are not supported. The source PDF is processed for this review and is not saved. Full SSNs and dates of birth are removed; account numbers are masked.</p>
-            <form method="post" action="/finance/credit-report/preview" enctype="multipart/form-data">
-              <input type="hidden" name="state" id="state">
-              <label>Credit report PDF <input type="file" name="report" accept="application/pdf,.pdf" required></label>
-              <button type="submit" id="submit" disabled>Extract text for review</button>
-            </form>
-            <p id="status" role="alert">This upload link is missing or expired. Ask your assistant for a new one.</p>
-            </main>
-            <script nonce="{{nonce}}">
-            const state = new URLSearchParams(location.hash.slice(1)).get("state");
-            history.replaceState(null, "", location.pathname);
-            if (state && /^[A-Za-z0-9_-]{20,100}$/.test(state)) {
-              document.getElementById("state").value = state;
-              document.getElementById("submit").disabled = false;
-              document.getElementById("status").hidden = true;
-            }
-            </script></body></html>
-            """;
+    public static string Upload(string nonce) => $$"""
+        <!doctype html>
+        <html lang="en">
+        <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Import a credit report - GuardianEye</title>
+        <style>body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#17212b}h1{font-size:1.6rem}main{border:1px solid #ccd3da;border-radius:12px;padding:1.5rem}label{display:block;margin:1rem 0}button{font:inherit;padding:.6rem 1rem}#status{color:#9b1c1c}</style></head>
+        <body><main>
+        <h1>Import and review a credit report</h1>
+        <p>Get your report from <a href="https://www.annualcreditreport.com/" target="_blank" rel="noopener noreferrer">AnnualCreditReport.com</a>, the official site. The <a href="https://www.consumerfinance.gov/ask-cfpb/how-do-i-get-a-free-copy-of-my-credit-reports-en-5/" target="_blank" rel="noopener noreferrer">CFPB says free reports are available weekly</a>. Choose one bureau and download its text-based PDF.</p>
+        <p>Checking your own credit report is a soft inquiry and <a href="https://www.consumerfinance.gov/ask-cfpb/what-is-a-credit-inquiry-en-1317/" target="_blank" rel="noopener noreferrer">does not affect your credit score</a>. GuardianEye does not ask for bureau credentials.</p>
+        <p>Upload one Equifax, Experian, or TransUnion PDF at a time. Scanned/image-only PDFs are not supported. The source PDF is processed for this review and is not saved. Full SSNs and dates of birth are removed; account numbers are masked.</p>
+        <form method="post" action="/finance/credit-report/preview" enctype="multipart/form-data">
+          <input type="hidden" name="state" id="state">
+          <label>Credit report PDF <input type="file" name="report" accept="application/pdf,.pdf" required></label>
+          <button type="submit" id="submit" disabled>Extract text for review</button>
+        </form>
+        <p id="status" role="alert">This upload link is missing or expired. Ask your assistant for a new one.</p>
+        </main>
+        <script nonce="{{nonce}}">
+        const state = new URLSearchParams(location.hash.slice(1)).get("state");
+        history.replaceState(null, "", location.pathname);
+        if (state && /^[A-Za-z0-9_-]{20,100}$/.test(state)) {
+          document.getElementById("state").value = state;
+          document.getElementById("submit").disabled = false;
+          document.getElementById("status").hidden = true;
+        }
+        </script></body></html>
+        """;
 
     /// <summary>Renders a review page for an extracted credit report.</summary>
     /// <param name="preview">The temporary report draft and sanitized page text.</param>

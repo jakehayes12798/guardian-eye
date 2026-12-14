@@ -31,6 +31,7 @@ function fixture(status = 200) {
         await new Promise((resolve) => {
           resolveCall = resolve;
         });
+      else if (typeof status==="object")return Response.json({jsonrpc:"2.0",id,result:status});
       else if (status !== 200)
         return new Response("private details", { status });
       result = { content: [{ type: "text", text: '{"example":true}' }] };
@@ -50,6 +51,13 @@ function fixture(status = 200) {
     finish: () => resolveCall(),
   };
 }
+test("tool failures distinguish validation and access and never echo private details",async()=>{
+ for(const [text,pattern] of [["'private' is not a valid yyyy-MM-dd date.",/yyyy-MM-dd/],["Not permitted: private",/permissions/],["private",/operator.*0123456789abcdef0123456789abcdef/]]){
+ const {gateway}=fixture({isError:true,content:[{type:"text",text},{type:"text",text:"GuardianEye reference 0123456789abcdef0123456789abcdef"}]});
+ await gateway.connect();
+ await assert.rejects(gateway.call("one"),e=>pattern.test(e.message)&&!e.message.includes("private"));
+ }
+});
 test("authenticated discovery pages, unavailable tools and structured results", async () => {
   const { gateway, calls } = fixture();
   await gateway.connect();
@@ -96,6 +104,11 @@ for (const [status, error] of [
     assert.equal(calls.filter((c) => c === "tools/call").length, 1);
   });
 }
+test("only opaque native session references reach the sign-in screen",()=>{
+ const ref="0123456789abcdef0123456789abcdef";
+ assert.match(new SessionError(ref).message,/operator.*linked login.*01234567/);
+ assert.doesNotMatch(new SessionError("private").message,/private/);
+});
 test("late responses cannot escape a closed session", async () => {
   const { gateway, finish } = fixture("delayed");
   await gateway.connect();

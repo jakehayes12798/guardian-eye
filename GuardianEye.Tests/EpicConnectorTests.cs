@@ -560,12 +560,8 @@ public class EpicConnectorTests(DbFixture fx)
         );
 
         var results = await Connector(store)
-            .SyncAllAsync(
-                new HttpClient(epic),
-                "c",
-                null,
-                default,
-                (id, _) => Task.FromResult<string?>(id is null ? "default-secret" : "own-" + id)
+            .SyncAllAsync(new HttpClient(epic), "c", null, default, (id, _) =>
+                Task.FromResult<string?>(id is null ? "default-secret" : "own-" + id)
             );
 
         Assert.All(results, r => Assert.True(r.Succeeded, r.Message));
@@ -589,15 +585,10 @@ public class EpicConnectorTests(DbFixture fx)
         var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
 
         var results = await Connector(store)
-            .SyncAllAsync(
-                new HttpClient(epic),
-                "c",
-                null,
-                default,
-                (id, _) =>
-                    id is null
-                        ? Task.FromResult<string?>("default")
-                        : throw new InvalidOperationException("vault unavailable")
+            .SyncAllAsync(new HttpClient(epic), "c", null, default, (id, _) =>
+                id is null
+                    ? Task.FromResult<string?>("default")
+                    : throw new InvalidOperationException("vault unavailable")
             );
 
         Assert.Single(results, r => r.Succeeded);
@@ -671,15 +662,10 @@ public class EpicConnectorTests(DbFixture fx)
         var epic = new Epic(_ => Granted("a-" + Guid.NewGuid().ToString("N"), "next"));
 
         var results = await Connector(store)
-            .SyncAllAsync(
-                new HttpClient(epic),
-                "c",
-                null,
-                default,
-                (id, _) =>
-                    id is null
-                        ? throw new InvalidOperationException("default secret missing")
-                        : Task.FromResult<string?>("own")
+            .SyncAllAsync(new HttpClient(epic), "c", null, default, (id, _) =>
+                id is null
+                    ? throw new InvalidOperationException("default secret missing")
+                    : Task.FromResult<string?>("own")
             );
 
         Assert.Single(results, r => r.Succeeded);

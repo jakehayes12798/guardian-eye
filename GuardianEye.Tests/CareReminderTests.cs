@@ -63,9 +63,8 @@ public sealed class CareReminderTests(DbFixture fx)
             firstRows.Select(x => x.GetProperty("id").GetGuid()).Order(),
             secondRows.Select(x => x.GetProperty("id").GetGuid()).Order()
         );
-        Assert.DoesNotContain(
-            firstRows,
-            x => x.GetProperty("item").GetString() == "Unscheduled synthetic medication"
+        Assert.DoesNotContain(firstRows, x =>
+            x.GetProperty("item").GetString() == "Unscheduled synthetic medication"
         );
         Assert.Contains(firstRows, x => x.GetProperty("status").GetString() == "overdue");
         Assert.Contains(firstRows, x => x.GetProperty("status").GetString() == "upcoming");
@@ -173,10 +172,8 @@ public sealed class CareReminderTests(DbFixture fx)
         using (DbFixture.As(owner.Login))
         {
             using var beforeScheduling = JsonDocument.Parse(await tools.GetHealthReminders("me"));
-            var unscheduled = Assert.Single(
-                beforeScheduling
-                    .RootElement.EnumerateArray()
-                    .Where(r => r.GetProperty("item").GetString() == "Synthetic medication")
+            var unscheduled = Assert.Single(beforeScheduling.RootElement.EnumerateArray(), r =>
+                r.GetProperty("item").GetString() == "Synthetic medication"
             );
             Assert.Equal("Synthetic medication", unscheduled.GetProperty("item").GetString());
             Assert.Equal("overdue", unscheduled.GetProperty("status").GetString());
@@ -369,12 +366,8 @@ public sealed class CareReminderTests(DbFixture fx)
             Assert.Contains("Set an explicit due date", noDueDate.Message);
 
             using var listed = JsonDocument.Parse(await tools.GetHealthReminders("me"));
-            var scheduled = Assert.Single(
-                listed
-                    .RootElement.EnumerateArray()
-                    .Where(r =>
-                        r.GetProperty("item").GetString() == "Synthetic scheduled medication"
-                    )
+            var scheduled = Assert.Single(listed.RootElement.EnumerateArray(), r =>
+                r.GetProperty("item").GetString() == "Synthetic scheduled medication"
             );
             var scheduledReminderId = scheduled.GetProperty("id").GetGuid();
             await tools.CompleteHealthReminder(scheduledReminderId.ToString(), "me");
@@ -389,10 +382,10 @@ public sealed class CareReminderTests(DbFixture fx)
         var reminders = await verify
             .CareReminders.Where(r => r.SubjectId == owner.Id && r.Domain == "health")
             .ToListAsync();
-        var unscheduledAfter = Assert.Single(reminders.Where(r => r.DueOn is null));
+        var unscheduledAfter = Assert.Single(reminders, r => r.DueOn is null);
         Assert.False(unscheduledAfter.OptedIn);
         Assert.Equal(CareReminder.Active, unscheduledAfter.Status);
-        var scheduledAfter = Assert.Single(reminders.Where(r => r.DueOn is not null));
+        var scheduledAfter = Assert.Single(reminders, r => r.DueOn is not null);
         Assert.False(scheduledAfter.OptedIn);
         Assert.Equal(CareReminder.Completed, scheduledAfter.Status);
     }
@@ -468,10 +461,10 @@ public sealed class CareReminderTests(DbFixture fx)
         var stored = await db
             .CareReminders.Where(r => r.Id == unscheduled.Id || r.Id == completed.Id)
             .ToListAsync();
-        var unscheduledAfter = Assert.Single(stored.Where(r => r.Id == unscheduled.Id));
+        var unscheduledAfter = Assert.Single(stored, r => r.Id == unscheduled.Id);
         Assert.False(unscheduledAfter.OptedIn);
         Assert.Equal(CareReminder.Active, unscheduledAfter.Status);
-        var completedAfter = Assert.Single(stored.Where(r => r.Id == completed.Id));
+        var completedAfter = Assert.Single(stored, r => r.Id == completed.Id);
         Assert.False(completedAfter.OptedIn);
         Assert.Equal(CareReminder.Completed, completedAfter.Status);
     }
@@ -513,19 +506,15 @@ public sealed class CareReminderTests(DbFixture fx)
             using var list = JsonDocument.Parse(await tools.GetHealthReminders(owner.Name));
             var reminders = list.RootElement.EnumerateArray().ToArray();
             var medicationId = Assert
-                .Single(
-                    reminders.Where(r =>
-                        r.GetProperty("item").GetString() == "Synthetic guardian medication"
-                    )
+                .Single(reminders, r =>
+                    r.GetProperty("item").GetString() == "Synthetic guardian medication"
                 )
                 .GetProperty("id")
                 .GetGuid()
                 .ToString();
             var vaccineId = Assert
-                .Single(
-                    reminders.Where(r =>
-                        r.GetProperty("item").GetString() == "Synthetic guardian vaccination"
-                    )
+                .Single(reminders, r =>
+                    r.GetProperty("item").GetString() == "Synthetic guardian vaccination"
                 )
                 .GetProperty("id")
                 .GetGuid()

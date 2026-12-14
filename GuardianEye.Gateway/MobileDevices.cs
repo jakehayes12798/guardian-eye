@@ -24,7 +24,8 @@ public sealed record MobileSession(Guid AccountId, Guid PersonId, Guid Id)
         ClaimsPrincipal principal,
         string claim,
         string? platform,
-        CancellationToken ct
+        CancellationToken ct,
+        Action<string>? reject = null
     )
     {
         var sid = principal.FindFirstValue(claim);
@@ -35,13 +36,24 @@ public sealed record MobileSession(Guid AccountId, Guid PersonId, Guid Id)
             || string.IsNullOrWhiteSpace(issuer)
             || string.IsNullOrWhiteSpace(subject)
         )
+        {
+            reject?.Invoke(
+                string.IsNullOrWhiteSpace(sid)
+                    ? "missing-session-claim"
+                    : "missing-issuer-or-subject"
+            );
             return null;
+        }
         var login = $"{issuer}|{subject}";
         var account = await db
             .PersonAccounts.AsNoTracking()
             .SingleOrDefaultAsync(a => a.Login == login, ct);
         if (account is null)
+        {
+            reject?.Invoke("unlinked-login");
             return null;
+        }
+        var loginHash = SHA256.HashData(Encoding.UTF8.GetBytes(login));
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sid)));
         var os = platform switch
         {
@@ -53,10 +65,10 @@ public sealed record MobileSession(Guid AccountId, Guid PersonId, Guid Id)
         // A concurrent first launch creates only one row. Revoked rows remain tombstones.
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO core.mobile_session ("Id","HouseholdId","PersonId","AccountId","SessionHash","Platform","Label","LastSeen")
-            VALUES ({id},{account.HouseholdId},{account.PersonId},{account.Id},{digest},{os},{os},now())
-            ON CONFLICT ("AccountId","SessionHash") DO UPDATE SET "LastSeen"=now()
-            WHERE mobile_session."RevokedAt" IS NULL AND mobile_session."PersonId"=EXCLUDED."PersonId"
+            INSERT INTO core.mobile_session ("Id","HouseholdId","PersonId","AccountId","LoginHash","SessionHash","Platform","Label","LastSeen")
+            VALUES ({id},{account.HouseholdId},{account.PersonId},{account.Id},{loginHash},{digest},{os},{os},now())
+            ON CONFLICT ("LoginHash","SessionHash") DO UPDATE SET "LastSeen"=now()
+            WHERE mobile_session."AccountId"=EXCLUDED."AccountId" AND mobile_session."RevokedAt" IS NULL AND mobile_session."PersonId"=EXCLUDED."PersonId"
               AND mobile_session."LastSeen" < now() - interval '1 minute'
             """,
             ct
@@ -69,6 +81,8 @@ public sealed record MobileSession(Guid AccountId, Guid PersonId, Guid Id)
                 """
             )
             .SingleOrDefaultAsync(ct);
+        if (current == Guid.Empty)
+            reject?.Invoke("revoked-or-relinked-session");
         return current == Guid.Empty
             ? null
             : new MobileSession(account.Id, account.PersonId, current);

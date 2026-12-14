@@ -132,13 +132,12 @@ public sealed class PlaidWebLink(
         if (reconnectItemId is { Length: > 0 })
         {
             await using var db = await financeFactory.CreateDbContextAsync(ct);
-            var item =
-                await db
-                    .PlaidItems.AsNoTracking()
-                    .FirstOrDefaultAsync(
-                        i => i.SubjectId == subject.Id && i.ItemId == reconnectItemId,
-                        ct
-                    )
+            var item = await db
+                .PlaidItems.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    i => i.SubjectId == subject.Id && i.ItemId == reconnectItemId,
+                    ct
+                )
                 ?? throw new InvalidOperationException(
                     "No such connection for that person. List connections with list_plaid_connections."
                 );
@@ -218,15 +217,13 @@ public sealed class PlaidWebLink(
             if (reconnecting)
             {
                 await using var existing = await financeFactory.CreateDbContextAsync(ct);
-                var broken =
-                    await existing
-                        .PlaidItems.AsNoTracking()
-                        .FirstOrDefaultAsync(
-                            i =>
-                                i.SubjectId == pending.SubjectId
-                                && i.ItemId == pending.ReconnectItemId,
-                            ct
-                        )
+                var broken = await existing
+                    .PlaidItems.AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        i =>
+                            i.SubjectId == pending.SubjectId && i.ItemId == pending.ReconnectItemId,
+                        ct
+                    )
                     ?? throw new InvalidOperationException(
                         "The connection being repaired no longer exists."
                     );

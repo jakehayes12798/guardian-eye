@@ -25,12 +25,11 @@ public class PetPortalImportTests(DbFixture fx)
     private static string Snapshot(
         string clinic = "Synthetic Clinic",
         string date = "2026-02-03"
-    ) =>
-        $$"""
-            {"visits":[{"date":"{{date}}","clinic":"{{clinic}}","reason":"Exam","summary":"Healthy."}],
-             "weights":[{"date":"{{date}}","value":55,"unit":"lbs"}],
-             "vaccinations":[{"vaccine":"Rabies","date":"{{date}}","nextDueOn":"2027-02-03"}]}
-            """;
+    ) => $$"""
+        {"visits":[{"date":"{{date}}","clinic":"{{clinic}}","reason":"Exam","summary":"Healthy."}],
+         "weights":[{"date":"{{date}}","value":55,"unit":"lbs"}],
+         "vaccinations":[{"vaccine":"Rabies","date":"{{date}}","nextDueOn":"2027-02-03"}]}
+        """;
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

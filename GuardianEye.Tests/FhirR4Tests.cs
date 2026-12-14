@@ -39,9 +39,8 @@ public class FhirR4Tests
         var result = FhirR4.Validate(resource);
 
         Assert.False(result.Success);
-        Assert.Contains(
-            result.Issue,
-            issue => issue.Severity == OperationOutcome.IssueSeverity.Error
+        Assert.Contains(result.Issue, issue =>
+            issue.Severity == OperationOutcome.IssueSeverity.Error
         );
     }
 

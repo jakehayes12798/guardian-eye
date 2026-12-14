@@ -112,8 +112,7 @@ public static class PetPortalImporter
         PetPortalSnapshot snapshot;
         try
         {
-            snapshot =
-                JsonSerializer.Deserialize<PetPortalSnapshot>(recordsJson, JsonOptions)
+            snapshot = JsonSerializer.Deserialize<PetPortalSnapshot>(recordsJson, JsonOptions)
                 ?? throw new JsonException("The JSON value was null.");
         }
         catch (JsonException ex)
@@ -382,8 +381,7 @@ public static class PetPortalImporter
     ) ValidateVaccination(PetPortalVaccination value, int index)
     {
         var date = ParseDate(value.Date, $"vaccinations[{index}].date");
-        var vaccine =
-            Text(value.Vaccine, 200, $"vaccinations[{index}].vaccine")
+        var vaccine = Text(value.Vaccine, 200, $"vaccinations[{index}].vaccine")
             ?? throw new ArgumentException(
                 $"vaccinations[{index}].vaccine is required; enter the vaccine name shown in the portal."
             );
