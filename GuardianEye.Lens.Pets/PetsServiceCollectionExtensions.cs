@@ -1,3 +1,4 @@
+using GuardianEye.Core.Import;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Services;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +13,8 @@ public static class PetsServiceCollectionExtensions
     public static IServiceCollection AddPetsLens(
         this IServiceCollection services,
         string connectionString,
-        string documentRoot
+        string documentRoot,
+        DocumentFiles? documentFiles = null
     )
     {
         services.AddDbContextFactory<CoreDbContext>(o =>
@@ -24,7 +26,8 @@ public static class PetsServiceCollectionExtensions
         services.TryAddSingleton<CareReminderService>();
         services.AddSingleton(sp => new DocumentStore(
             sp.GetRequiredService<IDbContextFactory<PetsDbContext>>(),
-            documentRoot
+            documentRoot,
+            documentFiles
         ));
         return services;
     }

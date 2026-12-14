@@ -1,4 +1,5 @@
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Import;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets;
@@ -36,7 +37,11 @@ try
     );
     var documentRoot = builder.Configuration[DocumentRootKey] ?? "C:/Dev/guardianeye-documents";
 
-    builder.Services.AddPetsLens(connectionString, documentRoot);
+    builder.Services.AddPetsLens(
+        connectionString,
+        documentRoot,
+        DocumentFiles.FromConfiguration(builder.Configuration)
+    );
 
     if (checkHealth)
     {

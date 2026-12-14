@@ -1,4 +1,5 @@
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Import;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Services;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,8 @@ public static class HealthServiceCollectionExtensions
     public static IServiceCollection AddHealthLens(
         this IServiceCollection services,
         string connectionString,
-        string documentRoot
+        string documentRoot,
+        DocumentFiles? documentFiles = null
     )
     {
         if (!services.Any(d => d.ServiceType == typeof(IDbContextFactory<CoreDbContext>)))
@@ -30,7 +32,8 @@ public static class HealthServiceCollectionExtensions
         services.AddSingleton(sp => new HealthImporter(
             sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
             sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
-            documentRoot
+            documentRoot,
+            documentFiles
         ));
         return services;
     }
@@ -42,7 +45,8 @@ public static class HealthServiceCollectionExtensions
     public static IServiceCollection AddEpicWebSignIn(
         this IServiceCollection services,
         IConfiguration config,
-        string documentRoot
+        string documentRoot,
+        DocumentFiles? documentFiles = null
     )
     {
         // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.

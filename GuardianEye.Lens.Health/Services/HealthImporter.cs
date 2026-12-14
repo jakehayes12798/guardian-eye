@@ -30,9 +30,11 @@ public sealed record ImportResult(
 public class HealthImporter(
     IDbContextFactory<HealthDbContext> dbFactory,
     IDbContextFactory<CoreDbContext> coreFactory,
-    string root
+    string root,
+    DocumentFiles? documentFiles = null
 )
 {
+    private readonly DocumentFiles _files = documentFiles ?? new();
     public const string MapperVersion = "fhir-r4-firely-1+ccda-1";
 
     private static readonly Dictionary<string, string> AllowedTypes = new(
@@ -137,14 +139,14 @@ public class HealthImporter(
                 : null;
             if (provider is null)
                 continue;
-            var stored = Path.Combine(
-                root,
-                d.StoragePath.Replace('/', Path.DirectorySeparatorChar)
-            );
+            var stored = DocumentFiles.ResolveStoredPath(root, d.StoragePath);
             if (!File.Exists(stored))
                 continue;
             var name = "reimport-" + d.Id.ToString("N")[..12] + ".xml";
-            File.Copy(stored, Path.Combine(root, "Pending", name), overwrite: true);
+            await File.WriteAllBytesAsync(
+                Path.Combine(root, "Pending", name),
+                await _files.ReadAsync(stored, d.Sha256)
+            );
             var result = await ImportAsync(
                 d.HouseholdId,
                 d.SubjectId!.Value,
@@ -227,12 +229,14 @@ public class HealthImporter(
             throw new InvalidOperationException(
                 "This exact file was already imported for a different person. It was not imported again."
             );
+        if (doc is not null && _files.EncryptionEnabled)
+            await _files.VerifyOrRestoreAsync(root, doc.StoragePath, file.Bytes, file.Sha256);
         if (doc is null)
         {
             var relative = Path.Combine("health", file.Sha256[..2], file.Sha256 + file.Extension);
             var destination = Path.Combine(root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            await File.WriteAllBytesAsync(destination, file.Bytes);
+            await _files.WriteAsync(destination, file.Bytes, file.Sha256);
             doc = new SourceDocument
             {
                 HouseholdId = householdId,
@@ -657,7 +661,10 @@ public class HealthImporter(
             }
         );
         await db.SaveChangesAsync();
-        PendingFolder.MoveToProcessed(file);
+        if (_files.EncryptionEnabled)
+            File.Delete(file.SourcePath);
+        else
+            PendingFolder.MoveToProcessed(file);
         return new ImportResult(
             doc.Id,
             alreadyImported,

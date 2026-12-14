@@ -119,6 +119,8 @@ Restore test: run `.\scripts\restore-test.ps1`, enter the `postgres` password, a
 
 Google Drive is the current off-site backup destination. Check available capacity before including large media files; see the media proposal.
 
+For application-level protection of retained source files, see [document store encryption](document-encryption.md).
+
 ## 5. People and sign-in
 
 Two checks must both allow a person: Auth0 (the Action) and the gateway (its own list).
