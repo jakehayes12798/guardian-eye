@@ -38,6 +38,12 @@ public class GatewayOptions
     /// <summary>Auth0 native client IDs whose access also requires explicit GuardianEye scopes.</summary>
     public string[] MobileClientIds { get; set; } = [];
 
+    internal bool IsMobile(ClaimsPrincipal principal) =>
+        principal
+            .FindAll("azp")
+            .Concat(principal.FindAll("client_id"))
+            .Any(c => MobileClientIds.Contains(c.Value, StringComparer.Ordinal));
+
     public static GatewayOptions From(IConfiguration config)
     {
         var o = new GatewayOptions();
@@ -267,11 +273,7 @@ public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformati
             return Task.FromResult(clone);
 
         var access = user.Access;
-        var isMobileClient = clone
-            .FindAll("azp")
-            .Concat(clone.FindAll("client_id"))
-            .Any(c => options.MobileClientIds.Contains(c.Value, StringComparer.Ordinal));
-        if (isMobileClient)
+        if (options.IsMobile(clone))
         {
             var scopes = clone
                 .FindAll("scope")

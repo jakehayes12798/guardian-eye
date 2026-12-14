@@ -366,8 +366,7 @@ public sealed class EpicWebSignIn(
             );
         if (string.IsNullOrWhiteSpace(fhirBase))
             throw new ArgumentException("Give the health system's configured FHIR R4 address.");
-        var system =
-            options.Find(fhirBase)
+        var system = options.Find(fhirBase)
             ?? throw new ArgumentException(
                 "That health system is not set up for connecting from chat. Its address has to be added to the server's health-system settings first (see docs/operations.md)."
             );
@@ -389,15 +388,14 @@ public sealed class EpicWebSignIn(
         var householdId = await access.HouseholdIdAsync();
         Provider provider;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
-            provider =
-                await db
-                    .Providers.AsNoTracking()
-                    .FirstOrDefaultAsync(
-                        p =>
-                            p.HouseholdId == householdId
-                            && p.Name.ToLower() == providerName.Trim().ToLower(),
-                        ct
-                    )
+            provider = await db
+                .Providers.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    p =>
+                        p.HouseholdId == householdId
+                        && p.Name.ToLower() == providerName.Trim().ToLower(),
+                    ct
+                )
                 ?? throw new InvalidOperationException(
                     $"Unknown provider '{providerName}'. Add it first with add_health_provider."
                 );

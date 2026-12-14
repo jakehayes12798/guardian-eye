@@ -175,9 +175,8 @@ public class EpicListTests
             ["Condition?category=problem-list-item: HTTP 500"],
             Now
         );
-        Assert.DoesNotContain(
-            output,
-            r => r.GetProperty("id").GetString() == "epic-current-problems"
+        Assert.DoesNotContain(output, r =>
+            r.GetProperty("id").GetString() == "epic-current-problems"
         );
     }
 }

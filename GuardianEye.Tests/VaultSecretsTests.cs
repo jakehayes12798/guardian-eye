@@ -10,10 +10,8 @@ public sealed class VaultSecretsTests
     public void A_missing_value_names_the_item_and_secret_purpose_once()
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
-            VaultSecrets.ReadValue(
-                "synthetic-vault-item",
-                "OAuth client ID for example.org",
-                _ => null
+            VaultSecrets.ReadValue("synthetic-vault-item", "OAuth client ID for example.org", _ =>
+                null
             )
         );
 
