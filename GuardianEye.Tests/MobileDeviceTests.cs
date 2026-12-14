@@ -50,7 +50,10 @@ public sealed class MobileDeviceTests(DbFixture fx)
         var owner = fx.NewPerson();
         var session = Assert.IsType<MobileSession>(await Check(owner.Login, "first"));
         Assert.NotNull(await Check(owner.Login, "second"));
-        await For(session).RevokeDevice(session.Id, default);
+        await new MobileDevices(
+            fx.Get<IDbContextFactory<CoreDbContext>>(),
+            ContextFor(session)
+        ).RevokeDevice(session.Id, default);
         await using var db = fx.Core();
         await db.PersonAccounts.Where(a => a.Id == session.AccountId).ExecuteDeleteAsync();
         Assert.Null(await Check(owner.Login, "second"));
@@ -201,6 +204,19 @@ public sealed class MobileDeviceTests(DbFixture fx)
         var history = await tools.Inspect(default);
         Assert.Contains("emergency", history);
         Assert.Contains("checked", history);
+        await using (var db = fx.Core())
+        {
+            await db
+                .PersonAccounts.Where(account => account.Id == session.AccountId)
+                .ExecuteDeleteAsync();
+            var events = await db
+                .Database.SqlQuery<Guid>(
+                    $"""SELECT "Version" AS "Value" FROM core.monitor_event WHERE "AccountId"={session.AccountId}"""
+                )
+                .ToListAsync();
+            Assert.Contains(stopped, events);
+        }
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.Inspect(default));
         Assert.DoesNotContain(owner.Login, history);
         Assert.DoesNotContain(owner.Name, history);
         http.HttpContext.Features.Set<MobileSession>(null);

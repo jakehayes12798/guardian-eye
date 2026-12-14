@@ -5,6 +5,7 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
+using Npgsql;
 
 namespace GuardianEye.Gateway;
 
@@ -77,6 +78,7 @@ public sealed class MonitorTools(
                     e.Operation,
                     e.At,
                     e.IntervalDays,
+                    reference = e.Operation == "check failed" ? e.Version.ToString("N") : null,
                 }),
             },
             Json
@@ -123,8 +125,7 @@ public sealed class MonitorTools(
             )
             .AsNoTracking()
             .ToListAsync(ct);
-        var account =
-            accounts.SingleOrDefault()
+        var account = accounts.SingleOrDefault()
             ?? throw new UnauthorizedAccessException(
                 "The mobile login link changed. Sign in again before managing automation."
             );
@@ -134,6 +135,8 @@ public sealed class MonitorTools(
         var last = previous?.LastCheck;
         var days = previous?.IntervalDays ?? 1;
         int? due = null;
+        string? failure = null;
+        var next = Guid.NewGuid();
         if (check)
         {
             if (state != "active" || (last is { } at && now < at.AddDays(days)))
@@ -149,9 +152,20 @@ public sealed class MonitorTools(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                var fault = ex.GetBaseException();
+                failure = fault switch
+                {
+                    PostgresException pg => "database-" + pg.SqlState,
+                    NpgsqlException => "database-connection",
+                    JsonException => "invalid-source-json",
+                    UnauthorizedAccessException => "health-access-denied",
+                    _ => "source-" + fault.GetType().Name,
+                };
                 Serilog.Log.Warning(
-                    "Personal reminder check paused after {FailureType}. Check Health access and reminder sources before reapproving.",
-                    ex.GetType().Name
+                    "Personal reminder check paused. Reference {Reference}, reason {Reason}, gateway audit request {RequestId}. Check Health access and reminder sources before reapproval.",
+                    next.ToString("N"),
+                    failure,
+                    AuditContext.Current.RequestId
                 );
                 // No automatic retry on ambiguous results. Require the owner to review the failure.
                 state = "paused";
@@ -183,7 +197,6 @@ public sealed class MonitorTools(
             if (operation is "daily" or "weekly")
                 days = operation == "daily" ? 1 : 7;
         }
-        var next = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO core.monitor_event ("Version","HouseholdId","PersonId","AccountId","SessionId","State","Operation","IntervalDays","At","LastCheck")
@@ -193,7 +206,18 @@ public sealed class MonitorTools(
         );
         await transaction.CommitAsync(ct);
         return check
-            ? JsonSerializer.Serialize(new[] { new { due, state } }, Json)
+            ? JsonSerializer.Serialize(
+                new[]
+                {
+                    new
+                    {
+                        due,
+                        state,
+                        reference = failure is null ? null : next.ToString("N"),
+                    },
+                },
+                Json
+            )
             : JsonSerializer.Serialize(new { version = next, state }, Json);
     }
 }

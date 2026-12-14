@@ -41,6 +41,7 @@ import { GatewayError } from "../../mobile/src/gateway.ts";
 test("Household cancels without a write, guards double taps and reloads after a rejected revocation", async () => {
   let mounts = 0;
   const Household = screen("Household", {
+    "./Authority": { Authority: "Authority" },
     "./Devices": { Devices: "Devices" },
     "./Integrations": { Integrations: "Integrations" },
     "./SharingOverview": { SharingOverview: "Overview" },
