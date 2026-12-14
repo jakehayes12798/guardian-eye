@@ -86,6 +86,7 @@ public class GatewayAccessClaimTests
 
         Assert.Same(anonymous, result);
     }
+
     /// <summary>A native token must carry the corresponding API scope and cannot exceed local access.</summary>
     [Theory]
     [InlineData("write", "openid", null)]
