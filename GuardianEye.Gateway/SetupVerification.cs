@@ -23,12 +23,27 @@ public sealed class SetupVerification(
     IServiceProvider services
 )
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+    };
+
+    /// <summary>Formats setup checks for the console and MCP tool.</summary>
+    public static string FormatReport(IReadOnlyList<SetupCheck> checks) =>
+        JsonSerializer.Serialize(checks, Json);
+
     /// <summary>Checks local prerequisites, database migrations, running components, and basic access setup.</summary>
     [McpServerTool(Name = "verify_guardianeye_setup", ReadOnly = true)]
     [Description(
         "Reports pass or fail and next steps for the GuardianEye installation, without including credentials or household records."
     )]
-    public async Task<string> VerifyAsync(CancellationToken cancellationToken = default)
+    public async Task<string> VerifyAsync(CancellationToken cancellationToken = default) =>
+        FormatReport(await CheckAsync(cancellationToken));
+
+    /// <summary>Returns the individual setup results to the console entry point.</summary>
+    public async Task<IReadOnlyList<SetupCheck>> CheckAsync(
+        CancellationToken cancellationToken = default
+    )
     {
         var checks = new List<SetupCheck> { CheckDatabaseSetting(configuration) };
         var documentRoot =
@@ -126,10 +141,7 @@ public sealed class SetupVerification(
             );
         }
 
-        return JsonSerializer.Serialize(
-            checks,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }
-        );
+        return checks;
 
         async Task<bool> RecordMigrationsAsync<T>(string schema)
             where T : DbContext
@@ -152,6 +164,17 @@ public sealed class SetupVerification(
                     )
                 );
                 return missing.Length == 0;
+            }
+            catch (ArgumentException)
+            {
+                checks.Add(
+                    new(
+                        schema + " migrations",
+                        false,
+                        "The PostgreSQL connection string contains an unsupported setting or malformed value. Check the database connection configuration or Bitwarden secret and retry."
+                    )
+                );
+                return false;
             }
             catch (NpgsqlException ex)
             {

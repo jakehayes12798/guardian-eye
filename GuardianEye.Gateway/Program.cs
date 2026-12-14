@@ -107,31 +107,6 @@ if (
 )
     builder.Configuration.AddJsonFile(serviceConfigPath, optional: false, reloadOnChange: false);
 
-var minimumLevel = builder.Environment.IsProduction()
-    ? LogEventLevel.Information
-    : LogEventLevel.Debug;
-var configuredMinimumLevel = builder.Configuration["GuardianEye:Logging:MinimumLevel"];
-if (
-    !string.IsNullOrWhiteSpace(configuredMinimumLevel)
-    && (
-        !Enum.TryParse(configuredMinimumLevel, true, out minimumLevel)
-        || !Enum.IsDefined(minimumLevel)
-    )
-)
-    throw new InvalidOperationException(
-        "GuardianEye:Logging:MinimumLevel must be a Serilog level such as Information or Debug."
-    );
-
-SerilogSetup.Configure(
-    includeConsoleSink: true,
-    path: builder.Configuration["GuardianEye:Logging:FilePath"]
-        ?? "C:/Dev/logs/guardianeye-gateway.log",
-    minimumLevel: minimumLevel,
-    quietFrameworkCategories: builder.Environment.IsProduction()
-        && minimumLevel == LogEventLevel.Information
-);
-builder.Host.UseSerilog();
-
 var options = GatewayOptions.From(builder.Configuration);
 if (args.Contains("--verify-setup"))
 {
@@ -174,9 +149,37 @@ if (args.Contains("--verify-setup"))
         ],
         verificationHost.Services
     );
-    Console.WriteLine(await report.VerifyAsync());
+    var checks = await report.CheckAsync();
+    Console.WriteLine(SetupVerification.FormatReport(checks));
+    Environment.ExitCode = checks.All(result => result.Passed) ? 0 : 1;
     return;
 }
+
+var minimumLevel = builder.Environment.IsProduction()
+    ? LogEventLevel.Information
+    : LogEventLevel.Debug;
+var configuredMinimumLevel = builder.Configuration["GuardianEye:Logging:MinimumLevel"];
+if (
+    !string.IsNullOrWhiteSpace(configuredMinimumLevel)
+    && (
+        !Enum.TryParse(configuredMinimumLevel, true, out minimumLevel)
+        || !Enum.IsDefined(minimumLevel)
+    )
+)
+    throw new InvalidOperationException(
+        "GuardianEye:Logging:MinimumLevel must be a Serilog level such as Information or Debug."
+    );
+
+SerilogSetup.Configure(
+    includeConsoleSink: true,
+    path: builder.Configuration["GuardianEye:Logging:FilePath"]
+        ?? "C:/Dev/logs/guardianeye-gateway.log",
+    minimumLevel: minimumLevel,
+    quietFrameworkCategories: builder.Environment.IsProduction()
+        && minimumLevel == LogEventLevel.Information
+);
+builder.Host.UseSerilog();
+
 options.Validate(builder.Environment.IsDevelopment());
 builder.WebHost.UseUrls(options.ListenUrl);
 

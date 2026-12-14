@@ -1,6 +1,10 @@
 using GuardianEye.Core.Configuration;
 using GuardianEye.Gateway;
+using GuardianEye.Lens.Finance;
+using GuardianEye.Lens.Health;
+using GuardianEye.Lens.Pets;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GuardianEye.Tests;
 
@@ -26,6 +30,44 @@ public class SetupVerificationTests
     [InlineData("write", true)]
     public void ToolRequiresWriteLevelGatewayAccess(string? access, bool expected) =>
         Assert.Equal(expected, GatewayPolicy.Allows(access, "verify_guardianeye_setup"));
+
+    [Fact]
+    public async Task MalformedConnectionDoesNotExposeValueOrAbortIndependentChecks()
+    {
+        const string invalid = "UnsupportedKeyword=synthetic-sensitive-value";
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    [DatabaseConnection.ConnectionStringKey] = invalid,
+                }
+            )
+            .Build();
+        var services = new ServiceCollection();
+        services.AddPetsLens(invalid, Path.GetTempPath());
+        services.AddHealthLens(invalid, Path.GetTempPath());
+        services.AddFinanceLens(invalid, configuration);
+        await using var provider = services.BuildServiceProvider();
+        var verification = new SetupVerification(
+            configuration,
+            new GatewayOptions(),
+            [new("gateway", "v0.0.0-test")],
+            provider
+        );
+        var checks = await verification.CheckAsync();
+        Assert.Contains(checks, c => c.Check == "gateway build" && c.Passed);
+        var migrations = checks.Where(c => c.Check.EndsWith("migrations")).ToArray();
+        Assert.Equal(4, migrations.Length);
+        Assert.All(
+            migrations,
+            c =>
+            {
+                Assert.False(c.Passed);
+                Assert.Contains("unsupported setting or malformed value", c.Message);
+            }
+        );
+        Assert.DoesNotContain("synthetic-sensitive-value", SetupVerification.FormatReport(checks));
+    }
 
     [DbFact]
     public async Task UnlinkedGatewayLoginIsReportedWithoutReturningIdentity()
