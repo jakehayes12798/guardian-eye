@@ -10,8 +10,8 @@ internal static class CreditReportConfirmationForm
     /// <param name="request">The HTTP request posted by the review page.</param>
     /// <param name="cancellationToken">The token that cancels request processing.</param>
     /// <returns>The edited fields to confirm.</returns>
-    /// <exception cref="CreditReportImportException">When the request does not contain URL-encoded form fields.</exception>
-    public static Task<IFormCollection> ReadAsync(
+    /// <exception cref="CreditReportImportException">When the form has the wrong media type, is malformed, or exceeds the form limits.</exception>
+    public static async Task<IFormCollection> ReadAsync(
         HttpRequest request,
         CancellationToken cancellationToken
     )
@@ -28,6 +28,16 @@ internal static class CreditReportConfirmationForm
                 "The confirmation request must contain URL-encoded form fields. Return to the review page and confirm the report again."
             );
 
-        return request.ReadFormAsync(cancellationToken);
+        try
+        {
+            return await request.ReadFormAsync(cancellationToken);
+        }
+        catch (InvalidDataException)
+        {
+            throw new CreditReportImportException(
+                "The confirmation form is malformed, has too many fields, or contains a field that is too long. "
+                    + "Return to the review page, shorten any edited text, and confirm again."
+            );
+        }
     }
 }

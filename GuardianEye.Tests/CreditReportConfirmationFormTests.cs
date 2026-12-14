@@ -2,6 +2,7 @@ using System.Text;
 using GuardianEye.Gateway;
 using GuardianEye.Lens.Finance.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace GuardianEye.Tests;
 
@@ -47,5 +48,29 @@ public sealed class CreditReportConfirmationFormTests
 
         Assert.Equal("true", form["reviewed"]);
         Assert.Equal("Edited report text", form["page_0"]);
+    }
+
+    /// <summary>Turns an oversized edited field into an actionable confirmation error.</summary>
+    [Fact]
+    public async Task Rejects_an_edited_field_that_exceeds_the_form_limit()
+    {
+        using var body = new MemoryStream(
+            Encoding.UTF8.GetBytes("reviewed=true&page_0=Edited+report+text")
+        );
+        var context = new DefaultHttpContext();
+        var request = context.Request;
+        request.ContentType = "application/x-www-form-urlencoded";
+        request.Body = body;
+        request.ContentLength = body.Length;
+        context.Features.Set<IFormFeature>(
+            new FormFeature(request, new FormOptions { ValueLengthLimit = 8 })
+        );
+
+        var error = await Assert.ThrowsAsync<CreditReportImportException>(() =>
+            CreditReportConfirmationForm.ReadAsync(request, CancellationToken.None)
+        );
+
+        Assert.Contains("too long", error.Message);
+        Assert.Contains("shorten", error.Message);
     }
 }
