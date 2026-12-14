@@ -33,7 +33,7 @@ export function Handoff({
     kind === "bank"
       ? "start_plaid_link"
       : kind === "portal"
-        ? "start_epic_connection"
+        ? "start_health_connection"
         : "start_credit_report_import";
   if (!gateway.has(tool)) return null;
   async function launch() {
@@ -45,7 +45,7 @@ export function Handoff({
       const result = await gateway.call(tool, {
         person: "me",
         ...(portal
-          ? { provider, fhirBase: portal.fhirBase }
+          ? { provider, systemSlug: portal.slug }
           : item
             ? { reconnectItemId: item }
             : {}),

@@ -44,23 +44,25 @@ export function connections(
   });
 }
 
-export type HealthPortal = { title: string; fhirBase: string };
+export type HealthPortal = { title: string; fhirBase: string; slug: string };
 
 export function healthPortals(data: unknown): HealthPortal[] {
   return rows(data).flatMap((row) => {
     const title = field(row.name).trim();
+    const slug = field(row.slug);
     const fhirBase = field(row.fhirBase).trim().replace(/\/+$/, "");
     try {
       const address = new URL(fhirBase);
       if (
         title &&
+        /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) &&
         address.protocol === "https:" &&
         !address.username &&
         !address.password &&
         !address.hash &&
         !address.search
       )
-        return [{ title, fhirBase }];
+        return [{ title, fhirBase, slug }];
     } catch {}
     return [];
   });
@@ -79,7 +81,7 @@ function portalLink(
   const challenge = single("code_challenge");
   return (
     single("aud") === portal.fhirBase &&
-    single("redirect_uri") === origin + "/epic/callback" &&
+    single("redirect_uri") === origin + "/health-systems/callback" &&
     single("response_type") === "code" &&
     single("code_challenge_method") === "S256" &&
     typeof state === "string" &&

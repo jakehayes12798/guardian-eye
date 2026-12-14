@@ -90,12 +90,12 @@ export function Integrations({ gateway }: { gateway: Gateway }) {
           connections(
             data,
             false,
-            gateway.has("start_epic_connection") &&
+            gateway.has("start_health_connection") &&
               gateway.has("list_connectable_health_systems"),
           )
         }
       />
-      {gateway.has("start_epic_connection") &&
+      {gateway.has("start_health_connection") &&
         gateway.has("list_health_providers") && (
           <Results
             gateway={gateway}

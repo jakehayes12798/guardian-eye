@@ -6,12 +6,13 @@ import { mount, screen } from "./screen.mjs";
 const origin = "https://gateway.example.test";
 const portal = {
   title: "Synthetic Hospital",
+  slug: "synthetic-hospital",
   fhirBase: "https://records.example.test/fhir/R4",
 };
 const url = new URL("https://login.example.test/authorize");
 for (const [key, value] of Object.entries({
   aud: portal.fhirBase,
-  redirect_uri: origin + "/epic/callback",
+  redirect_uri: origin + "/health-systems/callback",
   response_type: "code",
   state: "synthetic-oauth-state-123",
   code_challenge_method: "S256",
@@ -23,7 +24,7 @@ const response = { signInLink: url.href, expires: "2099-01-01" };
 test("the portal link requires the selected FHIR system, gateway callback, PKCE and unexpired HTTPS", () => {
   assert.equal(handoff(response, origin, "portal", portal), url.href);
   for (const [key, value] of [
-    ["redirect_uri", "https://other.example.test/epic/callback"],
+    ["redirect_uri", "https://other.example.test/health-systems/callback"],
     ["aud", "https://other.example.test"],
     ["response_type", "token"],
     ["code_challenge_method", "plain"],
@@ -69,7 +70,7 @@ test("the integration screen offers only discovered portal choices and sends the
   const Integrations = screen("Integrations", { "./Handoff": { Handoff } });
   const gateway = {
     origin,
-    has: (name) => name !== "start_epic_connection",
+    has: (name) => name !== "start_health_connection",
     call: async (...args) => {
       calls.push(args);
       return response;
@@ -94,7 +95,8 @@ test("the integration screen offers only discovered portal choices and sends the
       .find("Results")
       .find((row) => row.tool === "list_connectable_health_systems");
     const entries = panel.project([
-      { name: portal.title, fhirBase: portal.fhirBase },
+      { name: portal.title, slug: portal.slug, fhirBase: portal.fhirBase },
+      { name: "Invalid slug", slug: "Bad-Slug", fhirBase: portal.fhirBase },
       { name: "Unsafe", fhirBase: "http://records.example.test" },
     ]);
     assert.equal(entries.length, 1);
@@ -117,8 +119,8 @@ test("the integration screen offers only discovered portal choices and sends the
       await choice.press("Continue in browser");
       assert.deepEqual(calls, [
         [
-          "start_epic_connection",
-          { person: "me", provider, fhirBase: portal.fhirBase },
+          "start_health_connection",
+          { person: "me", provider, systemSlug: portal.slug },
         ],
       ]);
       assert.deepEqual(opened, [url.href]);
