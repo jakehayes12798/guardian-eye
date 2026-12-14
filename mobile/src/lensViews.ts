@@ -37,6 +37,7 @@ export const views: View[] = [
     project: (data) =>
       rows(object(data).records).map((row) => ({
         title: field(row.display, field(row.type, "Record")),
+        value: field(row.status),
         detail: parts(
           row.date,
           row.type,

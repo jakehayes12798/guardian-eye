@@ -161,3 +161,44 @@ test("invalid refresh never sends a rejected credential to the gateway", async (
   await assert.rejects(gateway.connect(), SessionError);
   assert.equal(expired, true);
 });
+
+import { shouldReconnectOnResume } from "../../mobile/src/lifecycle.ts";
+
+test("foreground resume reconnects an existing session but not a fresh launch", () => {
+  assert.equal(shouldReconnectOnResume("background", "active", true), true);
+  assert.equal(shouldReconnectOnResume("inactive", "active", true), true);
+  assert.equal(shouldReconnectOnResume("active", "active", true), false);
+  assert.equal(shouldReconnectOnResume("background", "active", false), false);
+  assert.equal(shouldReconnectOnResume("active", "background", true), false);
+});
+
+test("Auth0 failures retain only safe stage and error-code diagnostics", async () => {
+  const diagnostics = [];
+  const account = session(
+    {
+      async clearCredentials() {},
+      async saveCredentials() { throw Object.assign(Error("private secret"), { code: "secure_store_unavailable" }); },
+    },
+    { async authorize() { return {}; } },
+    "api",
+    "app.auth0",
+    (entry) => diagnostics.push(entry),
+  );
+  await assert.rejects(account.login(), /secure credential storage failed \(secure_store_unavailable\)/);
+  assert.deepEqual(diagnostics, [{ stage: "secure_store", code: "secure_store_unavailable" }]);
+  assert.ok(!JSON.stringify(diagnostics).includes("private"));
+});
+
+test("Auth0 authorization failures expose actionable setup guidance without raw errors", async () => {
+  const diagnostics = [];
+  const account = session(
+    { async clearCredentials() {} },
+    { async authorize() { throw Object.assign(Error("private token"), { code: "invalid_request" }); } },
+    "api",
+    "app.auth0",
+    (entry) => diagnostics.push(entry),
+  );
+  await assert.rejects(account.login(), /native callback URL, tenant domain, API audience/);
+  assert.deepEqual(diagnostics, [{ stage: "authorize", code: "invalid_request" }]);
+  assert.ok(!JSON.stringify(diagnostics).includes("private"));
+});
