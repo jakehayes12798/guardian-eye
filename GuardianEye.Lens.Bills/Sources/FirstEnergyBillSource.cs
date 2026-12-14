@@ -14,19 +14,19 @@ internal class FirstEnergyBillSource(
     IConfiguration configuration
 ) : BillSourceBase("FirstEnergy")
 {
-    private string _username => RequireSetting(configuration, "FirstEnergy:Username");
-    private string _password => RequireSetting(configuration, "FirstEnergy:Password");
     private readonly string _loginUrl =
         @"https://www.firstenergycorp.com/login/customer/oauth2/authorization/logIn";
 
     /// <inheritdoc/>
     public override async Task LoginAsync(IPage page)
     {
+        var username = RequireSetting(configuration, "FirstEnergy:Username");
+        var password = RequireSetting(configuration, "FirstEnergy:Password");
         _logger.LogInformation("Navigating to login page...");
         await page.GotoAsync(_loginUrl);
 
-        await page.FillSafelyAsync("#signInName", _username);
-        await page.FillSafelyAsync("#password", _password);
+        await page.FillSafelyAsync("#signInName", username);
+        await page.FillSafelyAsync("#password", password);
         await page.ClickSafelyAsync("#next");
 
         await page.WaitForSelectorAsync("#main-content-wrap");

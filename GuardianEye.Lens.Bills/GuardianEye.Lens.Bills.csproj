@@ -32,4 +32,7 @@
     <ProjectReference Include="..\GuardianEye.Core\GuardianEye.Core.csproj" />
     <ProjectReference Include="..\GuardianEye.Data\GuardianEye.Data.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GuardianEye.Tests" />
+  </ItemGroup>
 </Project>

@@ -19,13 +19,13 @@ internal class FamilyMobileBillSource(
 ) : BillSourceBase("FamilyMobile")
 {
     private readonly string loginUrl = @"https://www.myfamilymobile.com/accountrecovery";
-    private string phoneNumber => RequireSetting(configuration, "FamilyMobile:PhoneNumber");
-    private string password => RequireSetting(configuration, "FamilyMobile:Password");
     private readonly string billPayUrl = @"https://www.myfamilymobile.com/checkout";
 
     /// <inheritdoc/>
     public override async Task LoginAsync(IPage page)
     {
+        var phoneNumber = RequireSetting(configuration, "FamilyMobile:PhoneNumber");
+        var password = RequireSetting(configuration, "FamilyMobile:Password");
         _logger.LogInformation("Initializing login for FamilyMobile...");
         await page.GotoAsync(loginUrl, new PageGotoOptions { Timeout = 30000 });
         await page.FillSafelyAsync("#createac-device", phoneNumber);

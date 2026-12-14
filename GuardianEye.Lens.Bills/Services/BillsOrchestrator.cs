@@ -27,13 +27,15 @@ public class BillsOrchestrator(
     );
 
     /// <summary>Refreshes all configured providers and returns stored values for unavailable ones.</summary>
-    public async Task<List<BillReport>> RunAllAsync()
+    public Task<List<BillReport>> RunAllAsync() => RunAllAsync(Playwright.CreateAsync);
+
+    internal async Task<List<BillReport>> RunAllAsync(Func<Task<IPlaywright>> startPlaywright)
     {
         var configured = sources.ToList();
         using var semaphore = new SemaphoreSlim(_maxConcurrency);
         try
         {
-            using var playwright = await Playwright.CreateAsync();
+            using var playwright = await startPlaywright();
             await using var browser = await playwright.Chromium.LaunchAsync(
                 new() { Headless = _headless }
             );
