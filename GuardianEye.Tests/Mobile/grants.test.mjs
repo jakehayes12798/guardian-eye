@@ -43,6 +43,7 @@ test("Household cancels without a write, guards double taps and reloads after a 
   const Household = screen("Household", {
     "./Authority": { Authority: "Authority" },
     "./Devices": { Devices: "Devices" },
+    "./Capabilities": { Capabilities: "Capabilities" },
     "./Integrations": { Integrations: "Integrations" },
     "./SharingOverview": { SharingOverview: "Overview" },
     "./Results": { Results: trackResults(() => mounts++) },
