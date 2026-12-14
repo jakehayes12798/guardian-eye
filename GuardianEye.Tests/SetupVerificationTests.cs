@@ -55,4 +55,49 @@ public class SetupVerificationTests
         Assert.DoesNotContain("synthetic-unlinked-identity", report);
         Assert.DoesNotContain("synthetic-placeholder", report);
     }
+
+    [DbFact]
+    public async Task GuardianManagedChildWithoutLoginDoesNotFailConfiguredLoginCheck()
+    {
+        using var fixture = new DbFixture();
+        var guardian = fixture.NewPerson();
+        await using (var db = fixture.Core())
+        {
+            var child = new GuardianEye.Data.DataSubject
+            {
+                HouseholdId = fixture.HouseholdId,
+                Kind = GuardianEye.Data.DataSubjectKind.Person,
+                DisplayName = $"Synthetic dependent {Guid.NewGuid():N}",
+            };
+            db.DataSubjects.Add(child);
+            db.Set<GuardianEye.Data.Guardianship>()
+                .Add(
+                    new()
+                    {
+                        HouseholdId = fixture.HouseholdId,
+                        GuardianId = guardian.Id,
+                        ChildId = child.Id,
+                        StartsOn = DateOnly.FromDateTime(DateTime.UtcNow),
+                    }
+                );
+            await db.SaveChangesAsync();
+        }
+        var options = new GatewayOptions
+        {
+            Users = [new GatewayUser { Subject = guardian.Login, Access = "write" }],
+        };
+        var report = await new SetupVerification(
+            new ConfigurationBuilder().Build(),
+            options,
+            [],
+            fixture.Services!
+        ).VerifyAsync();
+        using var json = System.Text.Json.JsonDocument.Parse(report);
+        var links = Assert.Single(
+            json.RootElement.EnumerateArray(),
+            check => check.GetProperty("check").GetString() == "Person login links"
+        );
+        Assert.True(links.GetProperty("passed").GetBoolean());
+        Assert.DoesNotContain(guardian.Login, report);
+    }
 }

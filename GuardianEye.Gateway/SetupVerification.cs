@@ -61,10 +61,6 @@ public sealed class SetupVerification(
                     .CreateDbContextAsync(cancellationToken);
                 var people = db.DataSubjects.Where(s => s.Kind == DataSubjectKind.Person);
                 var accounts = db.Set<PersonAccount>();
-                var unlinked = await people.AnyAsync(
-                    p => !accounts.Any(a => a.PersonId == p.Id && a.HouseholdId == p.HouseholdId),
-                    cancellationToken
-                );
                 var logins = await accounts
                     .Where(a =>
                         people.Any(p => p.Id == a.PersonId && p.HouseholdId == a.HouseholdId)
@@ -74,14 +70,14 @@ public sealed class SetupVerification(
                 var configured = options
                     .Users.Select(u => u.Subject)
                     .ToHashSet(StringComparer.Ordinal);
-                var allLinked = configured.Count > 0 && configured.IsSubsetOf(logins) && !unlinked;
+                var allLinked = configured.Count > 0 && configured.IsSubsetOf(logins);
                 checks.Add(
                     new(
                         "Person login links",
                         allLinked,
                         allLinked
-                            ? "Configured users and household people have login links."
-                            : "A household person or configured Gateway user is missing a login link, or Gateway:Users is empty. Check the approved member list and run the household member setup for missing links."
+                            ? "Configured Gateway users have household person login links."
+                            : "A configured Gateway user is missing a login link, or Gateway:Users is empty. Check the approved member list and run the household member setup for missing links."
                     )
                 );
 
