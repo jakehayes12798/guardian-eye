@@ -5,6 +5,7 @@ using System.Threading.RateLimiting;
 using GuardianEye.Core;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Import;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
@@ -46,6 +47,70 @@ if (args.Contains("--mint-dev-token"))
         args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
     Console.WriteLine(DevTokens.Mint(opts, subject));
     return;
+}
+
+if (args.Contains("--encrypt-document-store") || args.Contains("--verify-document-store"))
+{
+    var documentBuilder = Host.CreateApplicationBuilder();
+    documentBuilder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+    var root =
+        documentBuilder.Configuration["GuardianEye:Documents:Root"]
+        ?? "C:/Dev/guardianeye-documents";
+    var files = DocumentFiles.FromConfiguration(documentBuilder.Configuration);
+    var encrypt = args.Contains("--encrypt-document-store");
+    if (encrypt && !files.EncryptionEnabled)
+        throw new InvalidOperationException(
+            "Set GuardianEye:Documents:EncryptionKeySecretId before running --encrypt-document-store."
+        );
+    var connection = DatabaseConnection.Resolve(
+        documentBuilder.Configuration,
+        "GuardianEye.Gateway"
+    );
+    documentBuilder.Services.AddPetsLens(connection, root, files);
+    documentBuilder.Services.AddHealthLens(connection, root, files);
+    using var documentHost = documentBuilder.Build();
+    await using var pets = await documentHost
+        .Services.GetRequiredService<IDbContextFactory<PetsDbContext>>()
+        .CreateDbContextAsync();
+    await using var health = await documentHost
+        .Services.GetRequiredService<IDbContextFactory<HealthDbContext>>()
+        .CreateDbContextAsync();
+    var completed = 0;
+    var failed = 0;
+    await ProcessDocumentsAsync(pets.SourceDocuments.AsNoTracking());
+    await ProcessDocumentsAsync(health.SourceDocuments.AsNoTracking());
+    Console.WriteLine($"Document store: {completed} verified, {failed} failed.");
+    Environment.ExitCode = failed == 0 ? 0 : 1;
+    return;
+
+    async Task ProcessDocumentsAsync(IQueryable<SourceDocument> documents)
+    {
+        await foreach (var doc in documents.AsAsyncEnumerable())
+        {
+            try
+            {
+                var path = DocumentFiles.ResolveStoredPath(root, doc.StoragePath);
+                if (encrypt)
+                    await files.UpgradeAsync(path, doc.Sha256);
+                else
+                    await files.ReadAsync(path, doc.Sha256);
+                completed++;
+            }
+            catch (Exception ex)
+                when (ex
+                        is IOException
+                            or InvalidOperationException
+                            or UnauthorizedAccessException
+                            or FormatException
+                )
+            {
+                failed++;
+                Console.Error.WriteLine(
+                    $"Stored document {doc.Id} could not be verified ({ex.GetType().Name}). Check its stored file and permissions, confirm the original key, or recover the file from backup before retrying."
+                );
+            }
+        }
+    }
 }
 
 // --== Administrative: bring every schema up to date (run on the PC, like the Lenses' own --migrate) ==-- //
@@ -141,8 +206,9 @@ builder.WebHost.UseUrls(options.ListenUrl);
 var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
 var documentRoot =
     builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
-builder.Services.AddPetsLens(connectionString, documentRoot);
-builder.Services.AddHealthLens(connectionString, documentRoot);
+var documentFiles = DocumentFiles.FromConfiguration(builder.Configuration);
+builder.Services.AddPetsLens(connectionString, documentRoot, documentFiles);
+builder.Services.AddHealthLens(connectionString, documentRoot, documentFiles);
 builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
 builder.Services.AddFinanceLens(connectionString, builder.Configuration);
 var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
