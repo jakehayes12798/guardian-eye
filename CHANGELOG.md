@@ -6,6 +6,99 @@ Releases are automated (see below). Each release section is generated from the t
 
 Everything under **Before automated releases** was written by hand and is grouped by the date it reached `main`. It is sparse: most early work (the Pets and Health Lenses, the gateway, backups) lives in the git history and the ADRs rather than here.
 
+## v2026.12.14 (2026-12-14)
+
+### What's Changed
+* Move to .NET 11 (net11.0, EF Core 11, Npgsql 11, Microsoft.Extensions 11.0.1) by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/108
+* Bump Serilog, Playwright, the MCP SDK and xunit runner (minor and patch) by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/109
+* Report each Lens's build version through the MCP (#110) by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/111
+* Add global.json pinning the .NET 11 SDK (so Dependabot can read the projects) by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/112
+* Add republish-all.ps1 to stop and republish the gateway and Lenses by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/113
+* Bump xunit.runner.visualstudio from 3.1.5 to 4.0.2 by @dependabot[bot] in https://github.com/jakehayes12798/guardian-eye/pull/116
+* Bump the nuget-minor-and-patch group with 1 update by @dependabot[bot] in https://github.com/jakehayes12798/guardian-eye/pull/114
+* Adopt CSharpier formatting and CI check by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/118
+* Document agent workflow and GitHub Issue intake, apply repo-wide CSharpier formatting by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/117
+* Bump Serilog.Sinks.File from 7.0.0 to 8.0.0 by @dependabot[bot] in https://github.com/jakehayes12798/guardian-eye/pull/115
+* Add the Finance Lens: link banks through Plaid and sync accounts and transactions (#40) by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/119
+* Add a gateway --migrate mode that applies all schema migrations by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/120
+* Run migrations during full republish by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/122
+* Ask for the Postgres admin password first in the gateway installer and republish-all by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/123
+* Clear the previous publish before republishing the gateway and Lenses by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/128
+* Add list_connectable_health_systems so assistants stop guessing FHIR addresses by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/131
+* Require detailed error messages in AGENTS.md by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/129
+* Document the Secrets Manager naming shape by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/132
+* Add a security audit page by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/145
+* Keep the display name of medications named by reference, and backfill existing records by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/154
+* Trust the allow-list for gateway access claims by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/148
+* Keep one-use Epic and Plaid tokens out of logs by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/149
+* Require HTTPS for configured Epic FHIR addresses by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/152
+* Tell agents to assign PRs to the owner and apply labels by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/155
+* Add security headers to Gateway HTML pages by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/151
+* Reduce production gateway log volume by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/150
+* Add tests for the access claim, link-state log filter and https-only Epic addresses by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/157
+* Partition gateway limits by caller and endpoint by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/156
+* Set explicit least-privilege folder permissions by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/158
+* docs: add Windows host quickstart for new households by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/167
+* feat: make Windows host paths configurable by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/172
+* Add Firely FHIR R4 import support by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/171
+* Add FHIR R4 validation and provider mapping tests by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/173
+* Export pet records as FHIR R4 bundles by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/179
+* Add Issue troubleshooting guidance for agents by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/176
+* Add integration discussion intake by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/177
+* Import records from the Shepherd Pet Portal by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/180
+* Normalize C-CDA observation units to UCUM by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/182
+* Fix the Integrations discussion form so it renders by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/185
+* Check form templates in CI so a broken form fails the PR by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/187
+* Support Aultman OneChart through Oracle Health SMART by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/181
+* Add a public GuardianEye landing page by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/189
+* Enable eClinicalWorks/Healow public client configuration by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/190
+* Use Plaid Production by default for real bank connections by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/192
+* Move OAuth identifiers into application configuration by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/194
+* Prompt for Gateway BWS IDs during republish by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/199
+* Expose pet FHIR export through the gateway by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/201
+* Patch CVE-2026-128145 in gateway runtime dependencies by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/200
+* Expose health connection status in chat by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/202
+* docs: decide mobile tracker summary storage by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/204
+* docs: accept self-reported health claims ADR (#161) by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/203
+* test: verify cross-member health grants by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/205
+* docs: add README architecture diagram by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/206
+* Add one-command household member onboarding by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/208
+* Enforce household isolation with PostgreSQL RLS by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/210
+* Add shared care reminders for issues 56 and 207 by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/211
+* Add first draft of ADR 22 for health system definitions by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/224
+* Prompt for Epic system display names by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/223
+* Clarify MCP lens capabilities and tool scopes by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/218
+* Make Finance sharing and person selection explicit by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/219
+* Implement sourced fact claims across Lenses by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/209
+* Add verified veterinary SNOMED CT mappings by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/226
+* Document how to check a FamilyMobile bill manually by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/237
+* Document Windows host uptime and recovery settings by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/238
+* Summarize monthly spending by category and merchant by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/240
+* Add the Windows mini-PC migration runbook by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/239
+* Add host health checks and Windows alerts by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/241
+* Document clean-host disaster recovery by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/242
+* Import and review manually obtained credit reports by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/225
+* Document student-loan provider feasibility and integration boundary by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/222
+* Persist Bills Lens observations in PostgreSQL by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/243
+* Commit Plaid transaction history and cursor atomically by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/248
+* Encrypt retained Pets and Health source documents by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/247
+* Report GuardianEye setup readiness in chat and on the host by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/246
+* Restrict Health sharing and activity to current guardians by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/264
+* Establish the Android-first Expo client and native build profiles by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/265
+* Bump the nuget-minor-and-patch group with 5 updates by @dependabot[bot] in https://github.com/jakehayes12798/guardian-eye/pull/278
+* Connect native Auth0 sessions to the stateless MCP gateway by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/266
+* Build five-tab navigation and shared accessible mobile controls by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/267
+* Discover and browse authorized Health, Finance and Pets views by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/268
+* Add mobile Activity, household sharing, integrations and credit report capture by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/283
+* Check mobile builds in CI and document privacy release gates by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/274
+* Answer guided questions with authorized MCP facts and source links by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/275
+* Register and revoke member-owned native sessions at the gateway by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/276
+* Cut over to named SMART health systems by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/288
+* Report Android Health Connect, usage and notification readiness by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/277
+
+
+**Full Changelog**: https://github.com/jakehayes12798/guardian-eye/compare/v2026.12.08...v2026.12.14
+
 ## Before automated releases
 
 ### Added
