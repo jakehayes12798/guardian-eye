@@ -23,10 +23,8 @@ public class EncryptedDocumentImportTests(DbFixture fixture)
             fixture.DocumentRoot,
             files
         );
-        await ExerciseLifecycleAsync(
-            files,
-            async file =>
-                (await store.ImportAsync(fixture.HouseholdId, null, "pets", file, null)).Document
+        await ExerciseLifecycleAsync(files, async file =>
+            (await store.ImportAsync(fixture.HouseholdId, null, "pets", file, null)).Document
         );
     }
 
@@ -50,23 +48,20 @@ public class EncryptedDocumentImportTests(DbFixture fixture)
             fixture.DocumentRoot,
             files
         );
-        await ExerciseLifecycleAsync(
-            files,
-            async file =>
-            {
-                var result = await importer.ImportAsync(
-                    fixture.HouseholdId,
-                    person.Id,
-                    provider,
-                    Sensitivity.Standard,
-                    file,
-                    null
-                );
-                return await db
-                    .SourceDocuments.AsNoTracking()
-                    .SingleAsync(d => d.Id == result.DocumentId);
-            }
-        );
+        await ExerciseLifecycleAsync(files, async file =>
+        {
+            var result = await importer.ImportAsync(
+                fixture.HouseholdId,
+                person.Id,
+                provider,
+                Sensitivity.Standard,
+                file,
+                null
+            );
+            return await db
+                .SourceDocuments.AsNoTracking()
+                .SingleAsync(d => d.Id == result.DocumentId);
+        });
     }
 
     private async Task ExerciseLifecycleAsync(

@@ -149,8 +149,8 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
     {
         await using var db = await coreFactory.CreateDbContextAsync(cancellationToken);
         return await db
-                .CareReminders.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Id == id && x.Domain == domain, cancellationToken)
+            .CareReminders.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id && x.Domain == domain, cancellationToken)
             ?? throw new InvalidOperationException(
                 $"No reminder with id '{id}' exists in the {domain} Lens. Refresh that Lens's reminder list and use its current id."
             );

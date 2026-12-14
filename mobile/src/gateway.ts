@@ -226,12 +226,37 @@ export class Gateway {
     const result = object(
       await this.post("tools/call", { name, arguments: args }),
     );
-    if (result.isError)
-      throw new GatewayError(
-        "The gateway could not complete " +
-          name.replaceAll("_", " ") +
-          ". Refresh access and check the Lens configuration.",
+    if (result.isError) {
+      const messages = Array.isArray(result.content)
+        ? result.content.map((block) =>
+            typeof block?.text === "string" ? block.text : "",
+          )
+        : [];
+      const reference = messages.find((text) =>
+        /^GuardianEye reference [a-f0-9]{32}$/.test(text),
       );
+      const reason = messages.some(
+        (text) =>
+          text === "invalid-date" ||
+          text.endsWith("is not a valid yyyy-MM-dd date."),
+      )
+        ? "Invalid date. Enter a calendar date in yyyy-MM-dd format."
+        : messages.some(
+              (text) => text === "access" || text.startsWith("Not permitted:"),
+            )
+          ? "Access denied. Check your account permissions and reconnect."
+          : messages.includes("input")
+            ? "The gateway rejected an argument. Check required fields and formats."
+            : "The tool failed. Check the outcome before retrying.";
+      throw new GatewayError(
+        name.replaceAll("_", " ") +
+          ". " +
+          reason +
+          (reference
+            ? " Give the operator this " + reference + "."
+            : " Ask the operator to inspect the gateway tool audit for this request time."),
+      );
+    }
     const block = rows(result.content).find((row) => row.type === "text");
     if (typeof block?.text !== "string") throw malformed();
     return json(block.text);

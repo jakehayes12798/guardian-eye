@@ -6,6 +6,20 @@ namespace GuardianEye.Tests;
 /// <summary>Access is decided only by the allow-list: a token that already carries an access claim gets no credit for it.</summary>
 public class GatewayAccessClaimTests
 {
+    /// <summary>Only the category and a server-generated reference may leave the diagnostic boundary.</summary>
+    [Theory]
+    [InlineData("'private' is not a valid yyyy-MM-dd date.", "invalid-date")]
+    [InlineData("Not permitted: private", "access")]
+    [InlineData("private", "tool-failure")]
+    [InlineData("Invalid argument: private", "input")]
+    public void Mobile_tool_diagnostics_are_bounded(string raw, string expected)
+    {
+        var failure = MobileToolError.Redact([raw]);
+        Assert.Equal(expected, failure.Category);
+        Assert.True(Guid.TryParseExact(failure.Reference, "N", out _));
+        Assert.DoesNotContain("private", failure.ToString());
+    }
+
     private const string Issuer = "https://issuer.example/";
     private const string Allowed = Issuer + "|user-1";
 
