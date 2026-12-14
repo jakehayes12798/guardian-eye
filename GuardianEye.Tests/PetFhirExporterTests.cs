@@ -103,9 +103,8 @@ public class PetFhirExporterTests
         var patient = Assert.IsType<Patient>(bundle.Entry[0].Resource);
 
         Assert.Equal(AdministrativeGender.Male, patient.Gender);
-        Assert.Contains(
-            patient.Extension,
-            e => e.Url == "http://hl7.org/fhir/StructureDefinition/patient-animal"
+        Assert.Contains(patient.Extension, e =>
+            e.Url == "http://hl7.org/fhir/StructureDefinition/patient-animal"
         );
         var urls = bundle.Entry.Select(e => e.FullUrl).ToHashSet();
         Assert.Equal(urls.Count, bundle.Entry.Count);

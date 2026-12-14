@@ -336,13 +336,11 @@ public class FinanceTests(DbFixture fx)
         await using var db = fx.Finance();
         Assert.Equal(2, await db.Transactions.CountAsync(t => t.SubjectId == item.SubjectId));
         await using var core = fx.Core();
-        Assert.Contains(
-            core.FactClaims,
-            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
+        Assert.Contains(core.FactClaims, c =>
+            c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
         );
-        Assert.Contains(
-            core.FactClaims,
-            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
+        Assert.Contains(core.FactClaims, c =>
+            c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
         );
     }
 
@@ -485,9 +483,8 @@ public class FinanceTests(DbFixture fx)
             )
             .ToListAsync();
         Assert.DoesNotContain(claims, c => c.IsEffective);
-        Assert.Contains(
-            claims,
-            c => c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
+        Assert.Contains(claims, c =>
+            c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
         );
         Assert.Equal(2, claims.Count(c => c.ClaimStatus == "active"));
     }

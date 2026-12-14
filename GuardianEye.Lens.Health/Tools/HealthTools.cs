@@ -173,13 +173,12 @@ public partial class HealthTools(
                 "This login is not linked to a person and cannot stop a health record."
             );
         await using var db = await dbFactory.CreateDbContextAsync();
-        var previous =
-            await db.Resources.FirstOrDefaultAsync(r =>
-                r.Id == id
-                && r.SourceKind == "self_reported"
-                && r.IsCurrent
-                && r.ClaimStatus == "current"
-            )
+        var previous = await db.Resources.FirstOrDefaultAsync(r =>
+            r.Id == id
+            && r.SourceKind == "self_reported"
+            && r.IsCurrent
+            && r.ClaimStatus == "current"
+        )
             ?? throw new InvalidOperationException(
                 $"Current self-reported health record '{recordId}' was not found; use search_health_records and retry with its id."
             );
@@ -283,8 +282,7 @@ public partial class HealthTools(
         JsonObject node;
         try
         {
-            node =
-                JsonNode.Parse(resourceJson)?.AsObject()
+            node = JsonNode.Parse(resourceJson)?.AsObject()
                 ?? throw new ArgumentException("resourceJson must be a FHIR R4 JSON object.");
         }
         catch (JsonException ex)
@@ -336,14 +334,13 @@ public partial class HealthTools(
                 throw new ArgumentException(
                     "recordId must be an id returned by a health record search."
                 );
-            previous =
-                await db.Resources.FirstOrDefaultAsync(r =>
-                    r.Id == priorId
-                    && r.SubjectId == subject.Id
-                    && r.SourceKind == "self_reported"
-                    && r.IsCurrent
-                    && r.ClaimStatus == "current"
-                )
+            previous = await db.Resources.FirstOrDefaultAsync(r =>
+                r.Id == priorId
+                && r.SubjectId == subject.Id
+                && r.SourceKind == "self_reported"
+                && r.IsCurrent
+                && r.ClaimStatus == "current"
+            )
                 ?? throw new InvalidOperationException(
                     $"Current self-reported health record '{correctRecordId}' was not found for that person; search their records and retry."
                 );
@@ -597,12 +594,11 @@ public partial class HealthTools(
                 "This login is not linked to a person, so it cannot resolve health conflicts."
             );
         await using var core = await coreFactory.CreateDbContextAsync();
-        var conflict =
-            await core
-                .FactConflicts.AsNoTracking()
-                .FirstOrDefaultAsync(c =>
-                    c.Id == conflictKey && c.Lens == "health" && c.ResolvedAt == null
-                )
+        var conflict = await core
+            .FactConflicts.AsNoTracking()
+            .FirstOrDefaultAsync(c =>
+                c.Id == conflictKey && c.Lens == "health" && c.ResolvedAt == null
+            )
             ?? throw new InvalidOperationException(
                 $"Open health conflict '{conflictId}' was not found; call get_conflicts and retry."
             );
@@ -652,8 +648,7 @@ public partial class HealthTools(
             JsonObject node;
             try
             {
-                node =
-                    JsonNode.Parse(newValueJson)?.AsObject()
+                node = JsonNode.Parse(newValueJson)?.AsObject()
                     ?? throw new ArgumentException("newValueJson must be a FHIR R4 JSON object.");
             }
             catch (JsonException ex)
@@ -1519,12 +1514,11 @@ public partial class HealthTools(
         var subject = await PersonByName(core, person, me);
         var hh = await access.HouseholdIdAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
-        var prov =
-            await db
-                .Providers.AsNoTracking()
-                .FirstOrDefaultAsync(p =>
-                    p.HouseholdId == hh && p.Name.ToLower() == provider.Trim().ToLower()
-                )
+        var prov = await db
+            .Providers.AsNoTracking()
+            .FirstOrDefaultAsync(p =>
+                p.HouseholdId == hh && p.Name.ToLower() == provider.Trim().ToLower()
+            )
             ?? throw new InvalidOperationException(
                 $"Unknown provider '{provider}'. Add it first with add_health_provider."
             );
@@ -1570,8 +1564,8 @@ public partial class HealthTools(
             .Where(s => s.Kind == DataSubjectKind.Person)
             .ToListAsync();
         return people.FirstOrDefault(s =>
-                s.DisplayName.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)
-            )
+            s.DisplayName.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)
+        )
             ?? people.SingleOrDefault(s =>
                 s.DisplayName.StartsWith(name.Trim(), StringComparison.OrdinalIgnoreCase)
             )
