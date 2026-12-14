@@ -23,7 +23,7 @@ function createClient(config: Config) {
   );
   return {
     ...account,
-    gateway: (expired: () => void) =>
+    gateway: (expired: (reason: string) => void) =>
       new Gateway(
         config.origin,
         account.token,
