@@ -1,3 +1,4 @@
+import { Integrations } from "./Integrations";
 import React, { useRef, useState } from "react";
 import { message } from "./gateway";
 import { grants, revoke } from "./grants";
@@ -84,6 +85,7 @@ export function Household({ gateway, open }: Screen) {
         title="View access history"
         onPress={() => open("Activity", "")}
       />
+      <Integrations gateway={gateway} />
     </>
   );
 }
