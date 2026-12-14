@@ -545,7 +545,57 @@ public class FinanceTests(DbFixture fx)
         var saved = await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
         Assert.Null(saved.Cursor);
         Assert.Equal(PlaidItem.Active, saved.Status);
+        var failedRun = await db.IngestRuns.SingleAsync(r => r.PlaidItemId == item.Id);
+        Assert.Equal("failed", failedRun.Outcome);
+        Assert.NotNull(failedRun.FinishedAt);
+        Assert.Equal(0, failedRun.Added);
+        Assert.DoesNotContain("the network dropped", failedRun.Warnings);
         source.Reset();
+    }
+
+    [DbFact]
+    public async Task FailedCursorWriteRollsBackTransactionsAndClaims()
+    {
+        var (person, item, account) = await LinkedPerson();
+        var source = fx.Get<FakeFinanceSource>();
+        var transactionId = Uid("rollback");
+        var rejected = $"reject_{Guid.NewGuid():N}";
+        source.Reset(Account(account));
+        source.Pages.Enqueue(Page(added: [Txn(transactionId, account)], next: rejected));
+        await using var db = fx.Finance();
+        // The constraint name and value are both generated from one GUID and affect only this test.
+        await db.Database.ExecuteSqlRawAsync(
+            $"""ALTER TABLE finance.plaid_item ADD CONSTRAINT {rejected} CHECK ("Cursor" <> '{rejected}') NOT VALID"""
+        );
+        try
+        {
+            using (DbFixture.As("local"))
+                await Assert.ThrowsAsync<DbUpdateException>(() =>
+                    fx.Get<PlaidWebLink>().SyncAsync(item.Id)
+                );
+            Assert.False(await db.Transactions.AnyAsync(t => t.SubjectId == person.Id));
+            Assert.False(await db.Accounts.AnyAsync(a => a.PlaidItemId == item.Id));
+            Assert.Null(
+                (await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).Cursor
+            );
+            Assert.Equal(
+                "failed",
+                (await db.IngestRuns.SingleAsync(r => r.PlaidItemId == item.Id)).Outcome
+            );
+            await using var core = fx.Core();
+            Assert.False(
+                await core.FactClaims.AnyAsync(c =>
+                    c.SubjectId == person.Id && c.FactKey == $"transaction|{transactionId}"
+                )
+            );
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                $"ALTER TABLE finance.plaid_item DROP CONSTRAINT {rejected}"
+            );
+            source.Reset();
+        }
     }
 
     [DbFact]
