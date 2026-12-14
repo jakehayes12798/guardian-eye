@@ -6,6 +6,7 @@ using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 using Serilog;
 
 namespace GuardianEye.Lens.Finance.Services;
@@ -311,7 +312,8 @@ public sealed class PlaidWebLink(
     private async Task<SyncSummary> SyncLockedAsync(Guid plaidItemId, CancellationToken ct)
     {
         await using var db = await financeFactory.CreateDbContextAsync(ct);
-        var item = await db.PlaidItems.FirstAsync(i => i.Id == plaidItemId, ct);
+        var item = await db.PlaidItems.AsNoTracking().FirstAsync(i => i.Id == plaidItemId, ct);
+        var startedAt = DateTimeOffset.UtcNow;
         var actor = AuditContext.Current.Actor;
         try
         {
@@ -364,39 +366,151 @@ public sealed class PlaidWebLink(
                     );
             }
 
-            // One merge, one save: the run's transactions land together or not at all. Added, then modified, then removed is the order the
-            // ingestor applies them in, which matches Plaid's (a transaction added and then changed in the same run ends up changed).
-            var run = await ingestor.RunAsync(
+            // The provider requests have finished. Take the row lock only while applying this snapshot.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var current = await LockItemAsync(db, plaidItemId, ct);
+            if (current is null)
+                throw new InvalidOperationException(
+                    "The Plaid connection was removed while syncing. Reconnect it before syncing again."
+                );
+            if (current.Cursor != item.Cursor || current.LastSyncedAt != item.LastSyncedAt)
+                return new SyncSummary(current.InstitutionName, 0, 0, 0, current.Status);
+
+            var run = await ingestor.ApplyAsync(
+                db,
                 item.HouseholdId,
                 item.SubjectId,
                 item.Id,
                 new SyncPage(added, modified, removedIds, cursor!, false),
                 accounts,
                 actor,
+                startedAt,
                 ct
             );
-            item.Cursor = cursor;
-            item.Status = PlaidItem.Active;
-            item.LastError = null;
-            item.LastSyncedAt = DateTimeOffset.UtcNow;
+            current.Cursor = cursor;
+            current.Status = PlaidItem.Active;
+            current.LastError = null;
+            current.LastSyncedAt = run.FinishedAt;
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return new SyncSummary(
-                item.InstitutionName,
+                current.InstitutionName,
                 run.Added,
                 run.Modified,
                 run.Removed,
-                item.Status
+                current.Status
             );
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            Log.Warning("Plaid sync failed for item {ItemId}: {Reason}", item.ItemId, ex.Message);
-            if (ex is FinanceSourceException { ErrorCode: FinanceSourceException.LoginRequired })
-                item.Status = PlaidItem.NeedsReconnect;
-            item.LastError = ex.Message.Length > 900 ? ex.Message[..900] : ex.Message;
-            await db.SaveChangesAsync(CancellationToken.None);
+            var cancelled = ex is OperationCanceledException && ct.IsCancellationRequested;
+            var loginRequired =
+                ex is FinanceSourceException { ErrorCode: FinanceSourceException.LoginRequired };
+            var reason =
+                cancelled
+                    ? "The transaction sync was cancelled. Retry to continue from the last committed cursor."
+                : loginRequired
+                    ? "Plaid reported ITEM_LOGIN_REQUIRED. Reconnect this bank to resume sync."
+                : $"Transaction sync failed ({ex.GetType().Name}). Check provider and database availability, then retry from the last committed cursor.";
+            var attemptId = Guid.NewGuid();
+            reason += $" Reference {attemptId:D} in the Gateway log.";
+            ex.Data[SyncFailureMessageKey] = reason;
+            Log.Warning(
+                "Plaid sync attempt {SyncAttemptId} failed: {Reason}. Diagnostic: {Diagnostic}",
+                attemptId,
+                reason,
+                DescribeSyncFailure(ex)
+            );
+            try
+            {
+                await using var failureDb = await financeFactory.CreateDbContextAsync();
+                await using var failureTransaction =
+                    await failureDb.Database.BeginTransactionAsync();
+                var current = await LockItemAsync(failureDb, plaidItemId, CancellationToken.None);
+                if (current is not null)
+                {
+                    // A later successful sync owns the current status, even if another attempt failed.
+                    if (
+                        !cancelled
+                        && current.Cursor == item.Cursor
+                        && current.LastSyncedAt == item.LastSyncedAt
+                    )
+                    {
+                        current.LastError = reason;
+                        if (loginRequired)
+                            current.Status = PlaidItem.NeedsReconnect;
+                    }
+                    failureDb.IngestRuns.Add(
+                        new IngestRun
+                        {
+                            Id = attemptId,
+                            HouseholdId = current.HouseholdId,
+                            SubjectId = current.SubjectId,
+                            PlaidItemId = current.Id,
+                            Actor = actor,
+                            StartedAt = startedAt,
+                            FinishedAt = DateTimeOffset.UtcNow,
+                            Outcome = cancelled ? "cancelled" : "failed",
+                            Warnings = JsonSerializer.Serialize(
+                                new[] { reason, DescribeSyncFailure(ex) }
+                            ),
+                        }
+                    );
+                    await failureDb.SaveChangesAsync();
+                    await failureTransaction.CommitAsync();
+                }
+            }
+            catch (Exception historyError)
+            {
+                Log.Warning(
+                    "Plaid sync attempt {SyncAttemptId} could not save failure history ({Diagnostic}). Check database connectivity and access.",
+                    attemptId,
+                    DescribeSyncFailure(historyError)
+                );
+            }
             throw;
         }
+    }
+
+    private const string SyncFailureMessageKey = "GuardianEye.Plaid.SyncFailureMessage";
+
+    internal static bool HasRecordedSyncFailure(Exception ex) =>
+        ex is not OperationCanceledException && ex.Data.Contains(SyncFailureMessageKey);
+
+    internal static string GetSafeSyncFailure(Exception ex) =>
+        ex.Data[SyncFailureMessageKey] as string
+        ?? $"Transaction sync could not start ({DescribeSyncFailure(ex)}). Check the Gateway log and database access before retrying.";
+
+    private static string DescribeSyncFailure(Exception ex)
+    {
+        if ((ex as PostgresException ?? ex.GetBaseException() as PostgresException) is { } pg)
+        {
+            var constraint = pg.ConstraintName;
+            return SafeIdentifier(constraint)
+                ? $"PostgreSQL {pg.SqlState} constraint {constraint}"
+                : $"PostgreSQL {pg.SqlState}";
+        }
+        if (ex is FinanceSourceException source && SafeIdentifier(source.ErrorCode))
+            return $"Plaid {source.ErrorCode}";
+        return ex.GetType().Name;
+
+        static bool SafeIdentifier(string? value) =>
+            value is { Length: > 0 and <= 63 }
+            && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+    }
+
+    private static async Task<PlaidItem?> LockItemAsync(
+        FinanceDbContext db,
+        Guid itemId,
+        CancellationToken ct
+    )
+    {
+        var rows = await db
+            .PlaidItems.FromSql(
+                $"""SELECT * FROM finance.plaid_item WHERE "Id" = {itemId} FOR UPDATE"""
+            )
+            .ToListAsync(ct);
+        return rows.SingleOrDefault();
     }
 
     private static List<string> UnknownAccounts(
@@ -486,8 +600,8 @@ public sealed class PlaidWebLink(
                         // The webhook is already acknowledged. The failure is on the item (LastError) and PlaidSyncRetryService retries it.
                         Log.Warning(
                             "Webhook-triggered sync failed for item {ItemId}: {Reason}",
-                            itemId,
-                            ex.Message
+                            id,
+                            GetSafeSyncFailure(ex)
                         );
                     }
                 });

@@ -466,7 +466,15 @@ public class FinanceTools(
     {
         if (link is null)
             throw new InvalidOperationException("Syncing is not available on this server.");
-        var results = await link.SyncPersonAsync(person, institution);
+        List<SyncSummary> results;
+        try
+        {
+            results = await link.SyncPersonAsync(person, institution);
+        }
+        catch (Exception ex) when (PlaidWebLink.HasRecordedSyncFailure(ex))
+        {
+            throw new InvalidOperationException(PlaidWebLink.GetSafeSyncFailure(ex));
+        }
         return Ser(
             new
             {

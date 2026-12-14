@@ -4,6 +4,7 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace GuardianEye.Lens.Finance.Services;
 
@@ -18,6 +19,7 @@ public sealed class FinanceIngestor(
     IDbContextFactory<CoreDbContext> coreFactory
 )
 {
+    /// <summary>Applies one complete transaction batch and records its history and provenance.</summary>
     public async Task<IngestRun> RunAsync(
         Guid householdId,
         Guid subjectId,
@@ -29,12 +31,41 @@ public sealed class FinanceIngestor(
     )
     {
         await using var db = await factory.CreateDbContextAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var run = await ApplyAsync(
+            db,
+            householdId,
+            subjectId,
+            plaidItemId,
+            page,
+            accounts,
+            actor,
+            DateTimeOffset.UtcNow,
+            ct
+        );
+        await transaction.CommitAsync(ct);
+        return run;
+    }
+
+    internal async Task<IngestRun> ApplyAsync(
+        FinanceDbContext db,
+        Guid householdId,
+        Guid subjectId,
+        Guid plaidItemId,
+        SyncPage page,
+        IReadOnlyList<SourceAccount> accounts,
+        string actor,
+        DateTimeOffset startedAt,
+        CancellationToken ct
+    )
+    {
         var run = new IngestRun
         {
             HouseholdId = householdId,
             SubjectId = subjectId,
             PlaidItemId = plaidItemId,
             Actor = actor,
+            StartedAt = startedAt,
         };
         db.IngestRuns.Add(run);
         await db.SaveChangesAsync(ct);
@@ -52,6 +83,11 @@ public sealed class FinanceIngestor(
 
         await using (var core = await coreFactory.CreateDbContextAsync(ct))
         {
+            core.Database.SetDbConnection(db.Database.GetDbConnection());
+            await core.Database.UseTransactionAsync(
+                db.Database.CurrentTransaction!.GetDbTransaction(),
+                ct
+            );
             var accountRows = await db
                 .Accounts.AsNoTracking()
                 .Where(a => a.PlaidItemId == plaidItemId)
