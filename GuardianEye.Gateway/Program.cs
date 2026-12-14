@@ -600,15 +600,24 @@ app.Use(
                 IDbContextFactory<CoreDbContext>
             >();
             await using var db = await factory.CreateDbContextAsync(http.RequestAborted);
+            var reason = "unavailable-session";
             var session = await MobileSession.CheckAsync(
                 db,
                 http.User,
                 claim,
                 http.Request.Headers["GuardianEye-Platform"].FirstOrDefault(),
-                http.RequestAborted
+                http.RequestAborted,
+                category => reason = category
             );
             if (session is null)
             {
+                var reference = Guid.NewGuid().ToString("N");
+                Log.Warning(
+                    "Native session rejected {Reference} for {Category}. Check Gateway:MobileSessionClaim, issuer mapping and the login link. Revoked or relinked sessions require a fresh login.",
+                    reference,
+                    reason
+                );
+                http.Response.Headers["GuardianEye-Session-Reference"] = reference;
                 http.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }

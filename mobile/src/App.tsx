@@ -70,10 +70,10 @@ export default function App() {
         return;
       }
       if (action === "login") await account.login();
-      const connection = account.gateway(() => {
+      const connection = account.gateway((reason) => {
         if (current.current !== connection) return;
         reset();
-        setError("Your session ended. Sign in again.");
+        setError(reason);
         void account.clear().catch((reason) => setError(message(reason)));
       });
       current.current = connection;
