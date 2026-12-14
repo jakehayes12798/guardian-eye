@@ -226,7 +226,9 @@ public static class GatewayPolicy
     public static bool Allows(string? access, string tool) =>
         access switch
         {
-            "write" => ReadTools.Contains(tool) || WriteTools.Contains(tool),
+            "write" => ReadTools.Contains(tool)
+                || WriteTools.Contains(tool)
+                || tool == "verify_guardianeye_setup",
             "read" => ReadTools.Contains(tool),
             _ => false,
         };
@@ -281,7 +283,7 @@ public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformati
         {
             var scopes = clone
                 .FindAll("scope")
-                .SelectMany(c => c.Value.Split(' '))
+                .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 .ToHashSet(StringComparer.Ordinal);
             if (!scopes.Contains(GatewayPolicy.ReadScope))
                 return Task.FromResult(clone);

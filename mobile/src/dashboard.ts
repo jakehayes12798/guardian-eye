@@ -25,13 +25,13 @@ function visibility(data: unknown) {
     ),
   }));
 }
+export function sharingViews(gateway: Pick<Gateway, "has">) {
+  return people.filter((view) => gateway.has(view.tool));
+}
 export function dashboard(gateway: Pick<Gateway, "has">, household = false) {
   const cards = available(gateway);
   return household
-    ? [
-        ...people.filter((v) => gateway.has(v.tool)),
-        ...cards.filter((v) => v.lens === "Pets"),
-      ]
+    ? [...sharingViews(gateway), ...cards.filter((v) => v.lens === "Pets")]
     : cards.filter(
         (v) => v.args?.person === "me" && v.tool !== "search_health_records",
       );

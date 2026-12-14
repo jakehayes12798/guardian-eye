@@ -121,6 +121,12 @@ Google Drive is the current off-site backup destination. Check available capacit
 
 For application-level protection of retained source files, see [document store encryption](document-encryption.md).
 
+To check an installation without changing it, ask an assistant connected with Gateway write access
+to call `verify_guardianeye_setup`. The report covers the database connection setting, migration
+history, document folder, component versions, configured Gateway login links, and grant references. Republish or reinstall the Gateway to apply migration-history read grants to the service role. On the host,
+run `dotnet run --project GuardianEye.Gateway -- --verify-setup` to diagnose a Gateway that cannot start.
+Use the same configuration as the Gateway and keep the report in the household's operations notes.
+
 ## 5. People and sign-in
 
 Two checks must both allow a person: Auth0 (the Action) and the gateway (its own list).

@@ -41,3 +41,26 @@ test("handoffs accept only unexpired single-state gateway URLs", () => {
     /expired/,
   );
 });
+test("Health distinguishes partial imports, failed sync and sign-in without exposing details", () => {
+  const [partial, failed, login, structured] = connections(
+    {
+      connections: [
+        {
+          status: "active",
+          lastError:
+            "The last sync imported available data, but some health records could not be retrieved. Details: private",
+        },
+        { status: "active", lastError: "private" },
+        { needsSignIn: true, lastError: "private" },
+        { status: "active", partialSync: true },
+      ],
+    },
+    false,
+  );
+  assert.equal(structured.value, partial.value);
+  assert.match(partial.value, /Partial sync.*imported.*home server/);
+  assert.doesNotMatch(partial.value, /failed/);
+  assert.match(failed.value, /Sync failed.*next sync.*home server/);
+  assert.match(login.value, /Sign in again/);
+  assert.doesNotMatch(JSON.stringify([partial, failed, login]), /private/);
+});

@@ -1,15 +1,29 @@
 import { GatewayError, SessionError } from "./gateway.ts";
 import type { CredentialsManager, WebAuthProvider } from "react-native-auth0";
 
+export type SessionDiagnostic = { stage: "authorize" | "secure_store"; code: string };
+type DiagnosticSink = (diagnostic: SessionDiagnostic) => void;
+
+function safeErrorCode(error: unknown): string {
+  if (!error || typeof error !== "object" || !("code" in error)) return "unclassified";
+  const code = error.code;
+  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : "unclassified";
+}
+
 export function session(
   manager: CredentialsManager,
   browser: WebAuthProvider,
   audience: string,
   customScheme: string,
+  onDiagnostic: DiagnosticSink = () => {},
 ) {
-  // Serialize renewals so logout always runs after the last secure-store update.
   let renewal: Promise<string> | undefined;
   let signedOut = false;
+  function report(stage: SessionDiagnostic["stage"], error: unknown) {
+    const diagnostic = { stage, code: safeErrorCode(error) };
+    try { onDiagnostic(diagnostic); } catch { /* Diagnostics never break authentication. */ }
+    return diagnostic.code;
+  }
   async function clear() {
     signedOut = true;
     await renewal?.catch(() => {});
@@ -24,8 +38,9 @@ export function session(
   return {
     async login() {
       await clear();
+      let credentials;
       try {
-        const credentials = await browser.authorize(
+        credentials = await browser.authorize(
           {
             audience,
             scope: "openid offline_access guardianeye:read guardianeye:write",
@@ -33,11 +48,21 @@ export function session(
           },
           { customScheme },
         );
+      } catch (error) {
+        const code = report("authorize", error);
+        if (code === "a0.session.user_cancelled")
+          throw new GatewayError("Auth0 sign-in was cancelled. Retry when you are ready.");
+        throw new GatewayError(
+          `Auth0 sign-in failed (${code}). Check the native callback URL, tenant domain, API audience and granted permissions; ask an administrator to inspect the device diagnostic.`,
+        );
+      }
+      try {
         await manager.saveCredentials(credentials);
         signedOut = false;
-      } catch {
+      } catch (error) {
+        const code = report("secure_store", error);
         throw new GatewayError(
-          "Sign-in was cancelled or Auth0 could not complete it. Check your connection and try again.",
+          `Auth0 sign-in succeeded, but secure credential storage failed (${code}). Check device storage and lock-screen settings; do not hand off this device until its app credentials are cleared.`,
         );
       }
     },
@@ -46,12 +71,8 @@ export function session(
       renewal ??= manager
         .getCredentials(undefined, 60)
         .then((credentials) => credentials.accessToken)
-        .catch(() => {
-          throw new SessionError();
-        })
-        .finally(() => {
-          renewal = undefined;
-        });
+        .catch(() => { throw new SessionError(); })
+        .finally(() => { renewal = undefined; });
       return renewal;
     },
     clear,
