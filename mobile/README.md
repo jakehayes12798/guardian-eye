@@ -29,3 +29,9 @@ Auth0 sign-in failures retain a sanitized stage and error code in the device dia
 ## Shell
 
 Workspace keeps a tab and optional drill-down key per destination. Reselect a tab to return to its root. Android Back returns to the parent and then Home. Screen data is mounted only while visible. Shared controls in src/ui.tsx use system light and dark palettes, midnight blue surfaces, bronze captions, teal actions, scalable text and a 48-point minimum action target. Cards use 18-point padding with 10-point spacing. Navigation scrolls horizontally at large font scales. Verify TalkBack, increased font size, small screens, dark mode and Android Back on device.
+
+## Native registration
+
+Apply the core migrations and refresh the gateway role permissions before enabling registration. Configure Gateway:MobileClientIds and Gateway:MobileSessionClaim. The latter must name an issuer-signed access-token claim unique to one interactive native login and stable across refreshes. Verify both properties in the tenant before deployment. Do not use a subject, user-supplied identifier, token identifier or platform header. Without this configured claim, device management stays off. When enabled, a missing session claim, unmapped login or revoked session fails authentication.
+
+A registration represents a login session on a device. Reinstalling or starting a new browser login can produce another registration. Use the short ID, last contact and optional label to tell sessions apart. The platform header is descriptive only. The gateway stores a digest of the session claim and keeps revoked rows to prevent reuse. A disconnected session cannot call MCP again, even with a renewed token carrying the same claim. Use Auth0 to block future logins if a phone or account is compromised. Signing out locally does not remove a registration. Manage old sessions under Household. Collector permissions and last successful sync remain unavailable until there are collectors.

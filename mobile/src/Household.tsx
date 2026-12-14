@@ -1,3 +1,4 @@
+import { Devices } from "./Devices";
 import { Integrations } from "./Integrations";
 import React, { useRef, useState } from "react";
 import { message } from "./gateway";
@@ -83,6 +84,7 @@ export function Household({ gateway, open }: Screen) {
         title="View access history"
         onPress={() => open("Activity", "")}
       />
+      <Devices gateway={gateway} />
       <Integrations gateway={gateway} />
     </>
   );

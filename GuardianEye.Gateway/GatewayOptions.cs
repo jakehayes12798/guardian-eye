@@ -38,6 +38,9 @@ public class GatewayOptions
     /// <summary>Auth0 native client IDs whose access also requires explicit GuardianEye scopes.</summary>
     public string[] MobileClientIds { get; set; } = [];
 
+    /// <summary>Signed session identifier stable over token renewals. Set only when issued for all native logins.</summary>
+    public string? MobileSessionClaim { get; set; }
+
     internal bool IsMobile(ClaimsPrincipal principal) =>
         principal
             .FindAll("azp")
@@ -179,9 +182,12 @@ public static class GatewayPolicy
         "search_media",
         "get_media_link",
         "get_guardianeye_version",
+        "list_mobile_devices",
     ];
     private static readonly HashSet<string> WriteTools =
     [
+        "revoke_mobile_device",
+        "rename_mobile_device",
         "add_pet",
         "update_pet",
         "record_visit",

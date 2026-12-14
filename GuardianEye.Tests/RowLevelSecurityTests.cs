@@ -25,6 +25,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         "core.data_subject",
         "core.source_document",
         "core.person_account",
+        "core.mobile_session",
         "core.guardianship",
         "core.access_grant",
         "core.grant_event",
