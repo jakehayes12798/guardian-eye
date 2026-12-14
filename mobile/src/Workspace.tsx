@@ -1,3 +1,4 @@
+import { Activity } from "./Activity";
 import { Home } from "./Home";
 import { Lenses } from "./Lenses";
 import React, { useEffect, useState } from "react";
@@ -33,6 +34,7 @@ export type Screen = {
   open: (tab: Tab, detail?: string) => void;
 };
 function Content(screen: Screen) {
+  if (screen.tab === "Activity") return <Activity {...screen} />;
   if (screen.tab === "Home") return <Home {...screen} />;
   if (screen.tab === "Lenses") return <Lenses {...screen} />;
   const { tab } = screen;
