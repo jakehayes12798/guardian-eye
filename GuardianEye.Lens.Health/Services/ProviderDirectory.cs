@@ -13,7 +13,8 @@ public sealed record ConnectionEntry(
     bool NeedsSignIn,
     DateTimeOffset ConnectedAt,
     DateTimeOffset? LastSyncedAt,
-    string? LastError
+    string? LastError,
+    bool PartialSync = false
 );
 
 public sealed record ProviderOverview(
@@ -84,7 +85,8 @@ public sealed class ProviderDirectory(
                     c.Status == EpicConnection.NeedsReconnect,
                     c.ConnectedAt,
                     c.LastSyncedAt,
-                    LastErrorForCaller(c)
+                    LastErrorForCaller(c),
+                    PartialSync(c)
                 )
             );
             shownPerPerson[c.SubjectId] = shownPerPerson.GetValueOrDefault(c.SubjectId) + 1;
@@ -102,6 +104,10 @@ public sealed class ProviderDirectory(
         return new ProviderOverview(visible, entries);
     }
 
+    private static bool PartialSync(EpicConnection connection) =>
+        connection.Status != EpicConnection.NeedsReconnect
+        && connection.LastError?.StartsWith("Partial sync:", StringComparison.Ordinal) == true;
+
     private static string? LastErrorForCaller(EpicConnection connection)
     {
         var detail = string.IsNullOrWhiteSpace(connection.LastError)
@@ -111,7 +117,7 @@ public sealed class ProviderDirectory(
             return "The saved sign-in needs to be renewed."
                 + detail
                 + " Next step: ask the assistant to reconnect with start_epic_connection and complete sign-in.";
-        if (connection.LastError?.StartsWith("Partial sync:", StringComparison.Ordinal) == true)
+        if (PartialSync(connection))
             return "The last sync imported available data, but some health records could not be retrieved."
                 + detail
                 + " Next step: review the sync details; the connection is still active and does not need reconnecting.";
