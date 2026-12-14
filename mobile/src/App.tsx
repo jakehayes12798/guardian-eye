@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  StatusBar,
+  useColorScheme,
   Button,
   Image,
   ScrollView,
@@ -14,7 +16,9 @@ import { useNetworkState } from "expo-network";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Gateway, message } from "./gateway";
 import { client } from "./native";
+import { chrome } from "./chrome";
 import { Workspace } from "./Workspace";
+import { shouldReconnectOnResume } from "./lifecycle";
 
 export default function App() {
   const [privacy, setPrivacy] = useState<"checking" | "ready" | "blocked">(
@@ -34,18 +38,32 @@ export default function App() {
   const [gateway, setGateway] = useState<Gateway>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const current = useRef<Gateway | undefined>(undefined);
   const offline =
     network.isConnected === false || network.isInternetReachable === false;
+  const current = useRef<Gateway | undefined>(undefined);
+  const busyRef = useRef(false);
+  const runRef = useRef<
+    (action: "login" | "logout" | "retry") => Promise<void>
+  >(async () => {});
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   const reset = () => {
     current.current?.close();
     current.current = undefined;
     setGateway(undefined);
   };
   useEffect(() => {
-    const listener = AppState.addEventListener("change", (state) =>
-      setActive(state === "active"),
-    );
+    let previousState = AppState.currentState;
+    const listener = AppState.addEventListener("change", (state) => {
+      const reconnect = shouldReconnectOnResume(
+        previousState ?? "unknown",
+        state,
+        current.current !== undefined,
+      );
+      previousState = state;
+      setActive(state === "active");
+      if (reconnect && !offlineRef.current) void runRef.current("retry");
+    });
     return () => {
       listener.remove();
       current.current?.close();
@@ -53,7 +71,8 @@ export default function App() {
   }, []);
   async function run(action: "login" | "logout" | "retry") {
     const account = client;
-    if (!account || busy) return;
+    if (!account || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     reset();
@@ -75,9 +94,15 @@ export default function App() {
     } catch (reason) {
       setError(message(reason));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
+  runRef.current = run;
+  const { palette, barStyle } = chrome(
+    active && !!gateway && !offline,
+    useColorScheme() === "dark",
+  );
   if (privacy !== "ready")
     return (
       <View
@@ -103,7 +128,8 @@ export default function App() {
     );
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#101f32" }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}>
+        <StatusBar barStyle={barStyle} />
         {!active ? null : gateway && !offline ? (
           <Workspace gateway={gateway} logout={() => run("logout")} />
         ) : (
