@@ -215,7 +215,7 @@ and `/healthz` answers 200. If it does not, check
 Never post those logs without reviewing and redacting them.
 
 For future releases, `scripts/republish-all.ps1` checks Gateway User Secrets for
-the database BWS ID and IDs used by any configured Epic or Plaid integration. It
+the database BWS ID and IDs used by any configured health portal or Plaid integration. It
 prompts only for missing IDs and saves them to the Gateway project before asking
 for the PostgreSQL password, building, stopping services, or migrating. Enter the
 Bitwarden secret ID or project ID when asked; the input is hidden. Never enter
@@ -229,9 +229,9 @@ Blank input or cancellation exits before services are stopped. Add
 
 The script's explicit list is maintained in
 `scripts/gateway-secret-prompts.ps1`; update it in the same change as Gateway BWS
-ID requirements. Plaid's public client ID and Epic public client IDs come from
+ID requirements. Plaid's public client ID and health portal public client IDs come from
 regular Gateway configuration, so only their BWS secret or project IDs are
-prompted. Confidential Epic OAuth secrets are checked per configured system.
+prompted. Confidential health portal OAuth secrets are checked per configured system.
 
 ## 7. Enable Funnel and verify the host
 

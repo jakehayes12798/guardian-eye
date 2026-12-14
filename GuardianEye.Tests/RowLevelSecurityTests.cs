@@ -35,7 +35,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         "finance.ingest_run",
         "finance.change_log",
         "health.provider",
-        "health.epic_connection",
+        "health.health_connection",
         "health.resource",
         "health.ingest_run",
         "health.change_log",

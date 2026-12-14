@@ -20,14 +20,14 @@ public static class Pkce
 }
 
 /// <summary>A clinical document (C-CDA XML) downloaded from a DocumentReference's Binary link.</summary>
-public sealed record EpicDocument(string Id, byte[] Bytes);
+public sealed record SmartFhirDocument(string Id, byte[] Bytes);
 
 /// <param name="SearchesRun">How many record searches were made (document downloads are not counted).</param>
 /// <param name="SearchesFailed">How many of those searches failed. A search that succeeded with nothing in it is not a failure.</param>
-public sealed record EpicFetch(
+public sealed record SmartFhirFetch(
     IReadOnlyList<JsonElement> Resources,
     IReadOnlyList<string> Notes,
-    IReadOnlyList<EpicDocument>? Documents = null,
+    IReadOnlyList<SmartFhirDocument>? Documents = null,
     int SearchesRun = 0,
     int SearchesFailed = 0
 )
@@ -37,11 +37,11 @@ public sealed record EpicFetch(
 }
 
 /// <summary>
-/// Reads a patient's own record from an Epic FHIR R4 endpoint using the SMART standalone launch with PKCE (a public
+/// Reads a patient's own record from a health system�s FHIR R4 endpoint using the SMART standalone launch with PKCE (a public
 /// client: no secret). The person signs in on the health system's own page; this code never sees their password. The
 /// access token lives in memory for this one run and is never logged or written. Everything fetched is read-only.
 /// </summary>
-public static class EpicSync
+public static class SmartFhirSync
 {
     /// <summary>SMART authorization metadata discovered for a FHIR system.</summary>
     /// <param name="AuthorizationEndpoint">The validated OAuth authorization endpoint.</param>
@@ -98,7 +98,7 @@ public static class EpicSync
     ];
 
     /// <summary>One sign-in or refresh result. The refresh token is null when the server issued none.</summary>
-    public sealed record EpicTokens(
+    public sealed record SmartTokens(
         string Access,
         string? Refresh,
         string? Patient,
@@ -106,9 +106,9 @@ public static class EpicSync
     );
 
     /// <summary>The server rejected a refresh token (revoked, expired or already used): the person has to sign in again.</summary>
-    public sealed class EpicReconnectRequiredException(string message) : Exception(message);
+    public sealed class HealthReconnectRequiredException(string message) : Exception(message);
 
-    public static async Task<EpicFetch> RunAsync(
+    public static async Task<SmartFhirFetch> RunAsync(
         HttpClient http,
         string fhirBase,
         string clientId,
@@ -253,7 +253,7 @@ public static class EpicSync
     }
 
     /// <summary>Signs in on the health system's own page and exchanges the code for tokens. <paramref name="offlineAccess"/> asks for a refresh token.</summary>
-    public static async Task<EpicTokens> SignInAsync(
+    public static async Task<SmartTokens> SignInAsync(
         HttpClient http,
         string fhirBase,
         string clientId,
@@ -269,7 +269,7 @@ public static class EpicSync
         var (authorize, tokenUrl) = await DiscoverAsync(http, fhirBase, ct);
 
         // --== Sign in on the health system's own page ==-- //
-        // A registered https address (the gateway's /epic/callback) can stand in for the local one: it forwards the browser to localhost.
+        // A registered https address (the gateway's /health-systems/callback) can stand in for the local one: it forwards the browser to localhost.
         var redirect = redirectUri ?? $"http://localhost:{port}/callback";
         var verifier = Pkce.NewVerifier();
         var state = NewState();
@@ -392,7 +392,7 @@ public static class EpicSync
     }
 
     /// <summary>Exchanges the authorization code from a sign-in for tokens, proving it with the PKCE verifier (and the client secret, for a confidential client).</summary>
-    public static async Task<EpicTokens> ExchangeCodeAsync(
+    public static async Task<SmartTokens> ExchangeCodeAsync(
         HttpClient http,
         string tokenUrl,
         string clientId,
@@ -426,11 +426,11 @@ public static class EpicSync
     }
 
     /// <summary>
-    /// Trades a refresh token for a new access token with no sign-in. Epic rotates refresh tokens, so the caller must keep
-    /// <see cref="EpicTokens.Refresh"/> from the result and discard the one it sent. An invalid_grant answer means the token
-    /// is no longer good and raises <see cref="EpicReconnectRequiredException"/>; any other failure is transient.
+    /// Trades a refresh token for a new access token with no sign-in. A portal can rotate refresh tokens, so the caller must keep
+    /// <see cref="SmartTokens.Refresh"/> from the result and discard the one it sent. An invalid_grant answer means the token
+    /// is no longer good and raises <see cref="HealthReconnectRequiredException"/>; any other failure is transient.
     /// </summary>
-    public static async Task<EpicTokens> RefreshAsync(
+    public static async Task<SmartTokens> RefreshAsync(
         HttpClient http,
         string tokenUrl,
         string clientId,
@@ -456,7 +456,7 @@ public static class EpicSync
             return ReadTokens(body);
         var detail = OAuthError(body);
         if (detail.Contains("invalid_grant", StringComparison.Ordinal))
-            throw new EpicReconnectRequiredException(
+            throw new HealthReconnectRequiredException(
                 $"The health system no longer accepts the saved sign-in{detail}."
             );
         throw new InvalidOperationException(
@@ -464,7 +464,7 @@ public static class EpicSync
         );
     }
 
-    private static EpicTokens ReadTokens(string body)
+    private static SmartTokens ReadTokens(string body)
     {
         using var token = JsonDocument.Parse(body);
         var raw = token.RootElement.Clone();
@@ -474,7 +474,7 @@ public static class EpicSync
             && v.GetString() is { Length: > 0 } s
                 ? s
                 : null;
-        return new EpicTokens(
+        return new SmartTokens(
             Opt("access_token")
                 ?? throw new InvalidOperationException("The response had no 'access_token'."),
             Opt("refresh_token"),
@@ -485,7 +485,7 @@ public static class EpicSync
 
     /// <summary>Reads the patient's record with an access token, read-only, including downloadable C-CDA documents.</summary>
     /// <param name="supportedScopes">Authoritative SMART patient scopes, or <see langword="null"/> to run the legacy full search set.</param>
-    public static async Task<EpicFetch> FetchAsync(
+    public static async Task<SmartFhirFetch> FetchAsync(
         HttpClient http,
         string fhirBase,
         string access,
@@ -567,7 +567,7 @@ public static class EpicSync
             ct,
             supportedScopes: supportedScopes
         );
-        return new EpicFetch(
+        return new SmartFhirFetch(
             WithCurrentLists(
                 unique,
                 notes,
@@ -961,7 +961,7 @@ public static class EpicSync
     /// system's own host are followed, and anything that is not a C-CDA ClinicalDocument is dropped with a note.
     /// </summary>
     /// <param name="supportedScopes">Authoritative SMART patient scopes, or <see langword="null"/> to allow document retrieval as before.</param>
-    public static async Task<List<EpicDocument>> DownloadDocumentsAsync(
+    public static async Task<List<SmartFhirDocument>> DownloadDocumentsAsync(
         HttpClient http,
         string fhirBase,
         Uri origin,
@@ -1029,7 +1029,7 @@ public static class EpicSync
         // Keep the newest documents when there are more than the limit.
         if (candidates.Count > MaxDocuments)
             notes.Add($"Documents: kept the newest {MaxDocuments} of {candidates.Count}.");
-        var docs = new List<(DateTimeOffset Date, EpicDocument Doc)>();
+        var docs = new List<(DateTimeOffset Date, SmartFhirDocument Doc)>();
         foreach (var (date, target) in candidates.OrderByDescending(x => x.Date).Take(MaxDocuments))
         {
             // HttpClient.Timeout stops covering the body once the headers arrive, so each document gets its own deadline.
@@ -1048,7 +1048,10 @@ public static class EpicSync
                     docs.Add(
                         (
                             date,
-                            new EpicDocument(Pkce.Base64Url(SHA256.HashData(bytes))[..16], bytes)
+                            new SmartFhirDocument(
+                                Pkce.Base64Url(SHA256.HashData(bytes))[..16],
+                                bytes
+                            )
                         )
                     );
                 else

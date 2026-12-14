@@ -10,7 +10,7 @@ namespace GuardianEye.Tests;
 
 /// <summary>Refreshing saved Epic sign-ins without a person present. The Epic server and Secrets Manager are stubbed; fixtures are synthetic.</summary>
 [Collection("db")]
-public class EpicConnectorTests(DbFixture fx)
+public class HealthSystemConnectorTests(DbFixture fx)
 {
     private const string Base = "https://fhir.example.org/api/FHIR/R4";
 
@@ -95,7 +95,7 @@ public class EpicConnectorTests(DbFixture fx)
                 + "}"
         );
 
-    private async Task<(EpicConnection Conn, Guid Person)> Connection(
+    private async Task<(HealthConnection Conn, Guid Person)> Connection(
         MemoryStore store,
         string refresh,
         string? clientSecretId = null,
@@ -113,7 +113,7 @@ public class EpicConnectorTests(DbFixture fx)
         };
         db.Providers.Add(provider);
         var secret = await store.CreateAsync("t", refresh, default);
-        var conn = new EpicConnection
+        var conn = new HealthConnection
         {
             HouseholdId = fx.HouseholdId,
             SubjectId = person.Id,
@@ -125,7 +125,7 @@ public class EpicConnectorTests(DbFixture fx)
             ClientId = clientId,
             PublicClient = publicClient,
         };
-        db.EpicConnections.Add(conn);
+        db.HealthConnections.Add(conn);
         await db.SaveChangesAsync();
         return (conn, person.Id);
     }
@@ -133,10 +133,10 @@ public class EpicConnectorTests(DbFixture fx)
     private async Task Reset()
     {
         await using var db = fx.Health();
-        await db.EpicConnections.ExecuteDeleteAsync();
+        await db.HealthConnections.ExecuteDeleteAsync();
     }
 
-    private EpicConnector Connector(MemoryStore store) =>
+    private HealthSystemConnector Connector(MemoryStore store) =>
         new(
             fx.Get<IDbContextFactory<HealthDbContext>>(),
             fx.Get<HealthImporter>(),
@@ -144,10 +144,10 @@ public class EpicConnectorTests(DbFixture fx)
             store
         );
 
-    private async Task<EpicConnection> Reload(Guid id)
+    private async Task<HealthConnection> Reload(Guid id)
     {
         await using var db = fx.Health();
-        return await db.EpicConnections.AsNoTracking().FirstAsync(c => c.Id == id);
+        return await db.HealthConnections.AsNoTracking().FirstAsync(c => c.Id == id);
     }
 
     [DbFact]
@@ -170,7 +170,7 @@ public class EpicConnectorTests(DbFixture fx)
         Assert.Equal("client-1", sent["client_id"]);
         Assert.Equal("secret-1", sent["client_secret"]);
         var row = await Reload(conn.Id);
-        Assert.Equal(EpicConnection.Active, row.Status);
+        Assert.Equal(HealthConnection.Active, row.Status);
         Assert.NotNull(row.LastSyncedAt);
         Assert.Null(row.LastError);
         await using var db = fx.Health();
@@ -235,9 +235,9 @@ public class EpicConnectorTests(DbFixture fx)
             await connector.SyncAllAsync(new HttpClient(epic), "c", null, default)
         );
         Assert.False(first.Succeeded);
-        Assert.Contains("--epic-connect", first.Message);
+        Assert.Contains("--health-connect", first.Message);
         var row = await Reload(conn.Id);
-        Assert.Equal(EpicConnection.NeedsReconnect, row.Status);
+        Assert.Equal(HealthConnection.NeedsReconnect, row.Status);
         Assert.Contains("invalid_grant", row.LastError);
         Assert.Equal("dead", store.Values[conn.RefreshTokenSecretId]);
 
@@ -261,7 +261,7 @@ public class EpicConnectorTests(DbFixture fx)
 
         Assert.False(r.Succeeded);
         var row = await Reload(conn.Id);
-        Assert.Equal(EpicConnection.Active, row.Status);
+        Assert.Equal(HealthConnection.Active, row.Status);
         Assert.Contains("500", row.LastError);
         Assert.Null(row.LastSyncedAt);
         Assert.Equal("keep", store.Values[conn.RefreshTokenSecretId]);
@@ -281,7 +281,7 @@ public class EpicConnectorTests(DbFixture fx)
         );
 
         Assert.False(r.Succeeded);
-        Assert.Equal(EpicConnection.NeedsReconnect, (await Reload(conn.Id)).Status);
+        Assert.Equal(HealthConnection.NeedsReconnect, (await Reload(conn.Id)).Status);
         await using var db = fx.Health();
         Assert.False(await db.Resources.AnyAsync(x => x.SubjectId == person));
     }
@@ -303,7 +303,7 @@ public class EpicConnectorTests(DbFixture fx)
         var results = await Connector(store).SyncAllAsync(new HttpClient(epic), "c", null, default);
 
         Assert.Equal([false, true], results.Select(r => r.Succeeded));
-        Assert.Equal(EpicConnection.NeedsReconnect, (await Reload(bad.Id)).Status);
+        Assert.Equal(HealthConnection.NeedsReconnect, (await Reload(bad.Id)).Status);
         Assert.Equal("good-2", store.Values[good.RefreshTokenSecretId]);
     }
 
@@ -343,7 +343,7 @@ public class EpicConnectorTests(DbFixture fx)
 
         Assert.Equal([false, true], results.Select(r => r.Succeeded));
         var row = await Reload(slow.Id);
-        Assert.Equal(EpicConnection.Active, row.Status);
+        Assert.Equal(HealthConnection.Active, row.Status);
         Assert.False(string.IsNullOrEmpty(row.LastError));
         Assert.Equal("fine-2", store.Values[fine.RefreshTokenSecretId]);
     }
@@ -456,7 +456,7 @@ public class EpicConnectorTests(DbFixture fx)
         );
     }
 
-    private static EpicSync.EpicTokens Tokens(string access, string? refresh) =>
+    private static SmartFhirSync.SmartTokens Tokens(string access, string? refresh) =>
         new(access, refresh, "pat1", JsonDocument.Parse("{}").RootElement.Clone());
 
     private async Task<(Guid Person, Provider Provider)> PersonAndProvider()
@@ -501,9 +501,9 @@ public class EpicConnectorTests(DbFixture fx)
         Assert.Contains("Nothing could be read", ex.Message);
         await using var check = fx.Health();
         var row = await check
-            .EpicConnections.AsNoTracking()
+            .HealthConnections.AsNoTracking()
             .SingleAsync(c => c.SubjectId == person);
-        Assert.Equal(EpicConnection.Active, row.Status);
+        Assert.Equal(HealthConnection.Active, row.Status);
         Assert.Null(row.LastSyncedAt);
         Assert.Contains("Nothing could be read", row.LastError);
         Assert.Equal("first-refresh", store.Values[row.RefreshTokenSecretId]);
@@ -542,7 +542,7 @@ public class EpicConnectorTests(DbFixture fx)
         Assert.True(summary.Added > 0);
         await using var check = fx.Health();
         var row = await check
-            .EpicConnections.AsNoTracking()
+            .HealthConnections.AsNoTracking()
             .SingleAsync(c => c.SubjectId == person);
         Assert.NotNull(row.LastSyncedAt);
         Assert.Null(row.LastError);
@@ -593,7 +593,7 @@ public class EpicConnectorTests(DbFixture fx)
 
         Assert.Single(results, r => r.Succeeded);
         Assert.Single(results, r => !r.Succeeded);
-        Assert.Equal(EpicConnection.Active, (await Reload(broken.Id)).Status);
+        Assert.Equal(HealthConnection.Active, (await Reload(broken.Id)).Status);
         Assert.Single(epic.TokenRequests); // the unreadable one never reached Epic, and its saved token was not spent
         Assert.Equal("r-broken", store.Values[broken.RefreshTokenSecretId]);
     }
@@ -622,7 +622,7 @@ public class EpicConnectorTests(DbFixture fx)
         Assert.Equal(
             "secret-id-z",
             (
-                await check.EpicConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person)
+                await check.HealthConnections.AsNoTracking().SingleAsync(c => c.SubjectId == person)
             ).ClientSecretId
         );
     }

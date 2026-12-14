@@ -25,7 +25,7 @@ public partial class HealthTools(
     AccessService access,
     HealthImporter importer,
     ProviderDirectory directory,
-    EpicWebSignIn? epicSignIn = null,
+    HealthSystemSignIn? healthSignIn = null,
     CareReminderService? reminders = null
 )
 {
@@ -853,7 +853,7 @@ public partial class HealthTools(
     [
         McpServerTool(Name = "list_health_providers", ReadOnly = true),
         Description(
-            "Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, whether it needs a new sign-in, and any last error with a next step. Report errors and next steps in plain words. When a system needs a new sign-in, or a person has none yet, offer start_epic_connection: it returns a link the person opens on any device to sign in to their own patient portal. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected."
+            "Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, whether it needs a new sign-in, and any last error with a next step. Report errors and next steps in plain words. When a system needs a new sign-in, or a person has none yet, offer start_health_connection: it returns a link the person opens on any device to sign in to their own patient portal. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected."
         )
     ]
     public async Task<string> ListHealthProviders() => Ser(await directory.ListAsync());
@@ -1348,41 +1348,52 @@ public partial class HealthTools(
         );
     }
 
-    private const string EpicNotSetUp =
-        "Connecting a health record from chat is not set up on this server: it needs a default or per-system GuardianEye:Epic:Systems:<n>:ClientId, TokenProjectId, an https RedirectUri and at least one entry under GuardianEye:Epic:Systems (see docs/operations.md, 'Connecting a health record from chat').";
+    private const string HealthSystemsNotSetUp =
+        "Connecting a health record from chat is not set up. In GuardianEye:HealthSystems, configure TokenProjectId, an HTTPS RedirectUri and at least one definition under Systems. Set ClientId or ClientIdSecretId on the definition or as a shared default. See 'Opt in to a health system' in docs/operations.md.";
 
+    /// <summary>Lists configured health systems and the slugs accepted by the connection tool.</summary>
     [
         McpServerTool(Name = "list_connectable_health_systems", ReadOnly = true),
         Description(
-            "Use this before start_epic_connection, and to answer 'which health systems can I connect?'. It lists the patient-portal health systems (including Epic and Oracle Health) this server is set up to connect, each with its name and FHIR R4 address (fhirBase) to pass to start_epic_connection. Never guess or look up an address yourself: only a listed system can be connected. If a system the person wants is not listed, say so; the household administrator has to add it."
+            "Use this before start_health_connection, and to answer 'which health systems can I connect?'. It lists the patient-portal health systems (including Epic and Oracle Health) this server is set up to connect, each with its slug, display name and FHIR R4 address. Pass the listed slug to start_health_connection: only a listed system can be connected. If a system the person wants is not listed, say so; the household administrator has to add it."
         )
     ]
     public string ListConnectableHealthSystems()
     {
-        var web = epicSignIn is { IsConfigured: true }
-            ? epicSignIn
-            : throw new InvalidOperationException(EpicNotSetUp);
+        var web = healthSignIn is { IsConfigured: true }
+            ? healthSignIn
+            : throw new InvalidOperationException(HealthSystemsNotSetUp);
         return Ser(
-            web.ConnectableSystems().Select(s => new { name = s.Name, fhirBase = s.FhirBase })
+            web.ConnectableSystems()
+                .Select(s => new
+                {
+                    slug = s.Slug,
+                    name = s.Name,
+                    fhirBase = s.FhirBase,
+                })
         );
     }
 
+    /// <summary>Starts an authorized portal sign-in and returns a one-use link.</summary>
+    /// <param name="provider">The name of the provider record to associate with the connection.</param>
+    /// <param name="systemSlug">The configured health system slug returned by discovery.</param>
+    /// <param name="person">The person whose record to connect, or the signed-in person when omitted.</param>
     [
-        McpServerTool(Name = "start_epic_connection"),
+        McpServerTool(Name = "start_health_connection"),
         Description(
-            "Use this to connect a person's patient-portal health record so it refreshes on its own. person is a name or 'me'; provider is a health system already added with add_health_provider; fhirBase is that system's FHIR R4 address, taken from list_connectable_health_systems (it must be one the server is set up for). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their own portal, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection."
+            "Use this to connect a person's patient-portal health record so it refreshes on its own. person is a name or 'me'; provider is a health system already added with add_health_provider; systemSlug is that system's slug, taken from list_connectable_health_systems (it must be one the server is set up for). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their own portal, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection."
         )
     ]
-    public async Task<string> StartEpicConnection(
+    public async Task<string> StartHealthConnection(
         string provider,
-        string fhirBase,
+        string systemSlug,
         string? person = null
     )
     {
-        var web = epicSignIn is { IsConfigured: true }
-            ? epicSignIn
-            : throw new InvalidOperationException(EpicNotSetUp);
-        var started = await web.StartAsync(person, provider, fhirBase);
+        var web = healthSignIn is { IsConfigured: true }
+            ? healthSignIn
+            : throw new InvalidOperationException(HealthSystemsNotSetUp);
+        var started = await web.StartAsync(person, provider, systemSlug);
         return Ser(
             new
             {
@@ -1390,7 +1401,7 @@ public partial class HealthTools(
                 provider = started.Provider,
                 signInLink = started.Url,
                 expires = started.ExpiresAt,
-                next = "Give the person this link. They open it, sign in with their own MyChart login and approve access; a page then says they can close the tab. The link works once.",
+                next = "Give the person this link. They open it, sign in with their own patient portal login and approve access; a page then says they can close the tab. The link works once.",
             }
         );
     }
