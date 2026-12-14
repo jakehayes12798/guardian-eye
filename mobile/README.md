@@ -41,7 +41,7 @@ A registration represents a login session on a device. Reinstalling or starting 
 | --- | --- | --- |
 | Native sign-in and session renewal | Auth0 native client | Separate Auth0 callback and Keychain |
 | Screen privacy | Capture prevention | Capture prevention and app switcher overlay |
-| OS inspection | Health Connect availability, Usage Access and notification status | No HealthKit or Screen Time requests |
+| OS inspection | Health Connect availability and notification status. Usage Access is disabled | No HealthKit or Screen Time requests |
 | Background collection and push | Awaiting ingestion and delivery contracts | Requires separate entitlements and APNs |
 | Device sessions | Signed session claim | Same claim and gateway checks |
 

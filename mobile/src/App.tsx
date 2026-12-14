@@ -120,8 +120,8 @@ export default function App() {
             accessibilityRole="alert"
             style={{ fontSize: 18, color: "white" }}
           >
-            Screen protection could not start. Update the native app and restart
-            before signing in.
+            Screen protection failed. Check the device log for GuardianEye
+            privacy diagnostics, then restart the app before signing in.
           </Text>
         )}
       </View>
