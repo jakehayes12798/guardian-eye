@@ -46,8 +46,8 @@ public sealed class SetupVerification(
     )
     {
         var checks = new List<SetupCheck> { CheckDatabaseSetting(configuration) };
-        var documentRoot =
-            configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+        var documentRoot = configuration["GuardianEye:Documents:Root"]
+            ?? "C:/Dev/guardianeye-documents";
         var hasDocuments = Directory.Exists(documentRoot);
         checks.Add(
             new(

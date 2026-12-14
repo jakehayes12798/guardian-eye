@@ -76,69 +76,49 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.HasIndex(x => x.At);
         });
 
-        Child<Visit>(
-            b,
-            "visit",
-            e =>
+        Child<Visit>(b, "visit", e =>
+        {
+            e.Property(x => x.Clinic).HasMaxLength(200);
+            e.Property(x => x.Veterinarian).HasMaxLength(200);
+            e.Property(x => x.Cost).HasPrecision(10, 2);
+            e.HasIndex(x => new { x.PetId, x.Date });
+        });
+        Child<Vaccination>(b, "vaccination", e =>
+        {
+            e.Property(x => x.Vaccine).IsRequired().HasMaxLength(200);
+            e.HasIndex(x => new { x.PetId, x.AdministeredOn });
+            e.HasOne<Visit>()
+                .WithMany()
+                .HasForeignKey(x => x.VisitId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+        Child<Medication>(b, "medication", e =>
+        {
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.HasIndex(x => new { x.PetId, x.NextDueOn });
+        });
+        Child<Condition>(b, "condition", e =>
+        {
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.Property(x => x.Status).IsRequired().HasMaxLength(20);
+        });
+        Child<Measurement>(b, "measurement", e =>
+        {
+            e.Property(x => x.Kind).IsRequired().HasMaxLength(100);
+            e.Property(x => x.Value).HasPrecision(14, 4);
+            e.Property(x => x.Unit).HasMaxLength(30);
+            e.Property(x => x.Code).HasMaxLength(50);
+            e.HasIndex(x => new
             {
-                e.Property(x => x.Clinic).HasMaxLength(200);
-                e.Property(x => x.Veterinarian).HasMaxLength(200);
-                e.Property(x => x.Cost).HasPrecision(10, 2);
-                e.HasIndex(x => new { x.PetId, x.Date });
-            }
-        );
-        Child<Vaccination>(
-            b,
-            "vaccination",
-            e =>
-            {
-                e.Property(x => x.Vaccine).IsRequired().HasMaxLength(200);
-                e.HasIndex(x => new { x.PetId, x.AdministeredOn });
-                e.HasOne<Visit>()
-                    .WithMany()
-                    .HasForeignKey(x => x.VisitId)
-                    .OnDelete(DeleteBehavior.SetNull);
-            }
-        );
-        Child<Medication>(
-            b,
-            "medication",
-            e =>
-            {
-                e.Property(x => x.Name).IsRequired().HasMaxLength(200);
-                e.HasIndex(x => new { x.PetId, x.NextDueOn });
-            }
-        );
-        Child<Condition>(
-            b,
-            "condition",
-            e =>
-            {
-                e.Property(x => x.Name).IsRequired().HasMaxLength(200);
-                e.Property(x => x.Status).IsRequired().HasMaxLength(20);
-            }
-        );
-        Child<Measurement>(
-            b,
-            "measurement",
-            e =>
-            {
-                e.Property(x => x.Kind).IsRequired().HasMaxLength(100);
-                e.Property(x => x.Value).HasPrecision(14, 4);
-                e.Property(x => x.Unit).HasMaxLength(30);
-                e.Property(x => x.Code).HasMaxLength(50);
-                e.HasIndex(x => new
-                {
-                    x.PetId,
-                    x.Kind,
-                    x.ObservedOn,
-                });
-                e.HasOne<Visit>()
-                    .WithMany()
-                    .HasForeignKey(x => x.VisitId)
-                    .OnDelete(DeleteBehavior.SetNull);
-            }
-        );
+                x.PetId,
+                x.Kind,
+                x.ObservedOn,
+            });
+            e.HasOne<Visit>()
+                .WithMany()
+                .HasForeignKey(x => x.VisitId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
     }
 
     private static void Child<T>(ModelBuilder b, string table, Action<EntityTypeBuilder<T>> more)

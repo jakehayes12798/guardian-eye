@@ -162,8 +162,7 @@ try
                     "Missing 'GuardianEye:Epic:ClientId' in user secrets for --epic-connect."
                 );
             var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
-            var projectId =
-                builder.Configuration["GuardianEye:Epic:TokenProjectId"]
+            var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"]
                 ?? throw new InvalidOperationException(
                     "Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens)."
                 );
@@ -206,8 +205,7 @@ try
                 return;
             }
 
-            var fhirBase =
-                Arg(args, "--epic-base")
+            var fhirBase = Arg(args, "--epic-base")
                 ?? throw new ArgumentException(
                     "--epic-base <url> is required (the health system's Epic FHIR R4 address)."
                 );
@@ -216,15 +214,12 @@ try
                     "Epic's sandbox holds made-up patients and cannot be connected to a real person."
                 );
             await using var core = await coreFactory.CreateDbContextAsync();
-            var personName =
-                Arg(args, "--person")
+            var personName = Arg(args, "--person")
                 ?? throw new ArgumentException("--person \"Name\" is required.");
-            var who =
-                await core.DataSubjects.FirstOrDefaultAsync(s =>
-                    s.Kind == DataSubjectKind.Person && s.DisplayName == personName
-                ) ?? throw new InvalidOperationException($"No person named '{personName}'.");
-            var providerName =
-                Arg(args, "--provider")
+            var who = await core.DataSubjects.FirstOrDefaultAsync(s =>
+                s.Kind == DataSubjectKind.Person && s.DisplayName == personName
+            ) ?? throw new InvalidOperationException($"No person named '{personName}'.");
+            var providerName = Arg(args, "--provider")
                 ?? throw new ArgumentException(
                     "--provider \"Name\" is required (add it first with add_health_provider)."
                 );
@@ -233,10 +228,9 @@ try
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>
                 >()
                 .CreateDbContextAsync();
-            var provider =
-                await health.Providers.FirstOrDefaultAsync(p =>
-                    p.Name.ToLower() == providerName.ToLower()
-                )
+            var provider = await health.Providers.FirstOrDefaultAsync(p =>
+                p.Name.ToLower() == providerName.ToLower()
+            )
                 ?? throw new InvalidOperationException(
                     $"Unknown provider '{providerName}'. Add it first with add_health_provider."
                 );
@@ -277,10 +271,9 @@ try
                 throw new InvalidOperationException(
                     "The Epic sandbox holds made-up patients. Use --dry-run with it; nothing from it may be stored in a real person's record."
                 );
-            var clientId =
-                builder.Configuration[
-                    isSandbox ? "GuardianEye:Epic:NonProdClientId" : "GuardianEye:Epic:ClientId"
-                ]
+            var clientId = builder.Configuration[
+                isSandbox ? "GuardianEye:Epic:NonProdClientId" : "GuardianEye:Epic:ClientId"
+            ]
                 ?? throw new InvalidOperationException(
                     $"Missing 'GuardianEye:Epic:{(isSandbox ? "NonProdClientId" : "ClientId")}' in user secrets."
                 );
@@ -347,15 +340,12 @@ try
             }
 
             await using var core = await coreFactory.CreateDbContextAsync();
-            var personName =
-                Arg(args, "--person")
+            var personName = Arg(args, "--person")
                 ?? throw new ArgumentException("--person \"Name\" is required.");
-            var who =
-                await core.DataSubjects.FirstOrDefaultAsync(s =>
-                    s.Kind == DataSubjectKind.Person && s.DisplayName == personName
-                ) ?? throw new InvalidOperationException($"No person named '{personName}'.");
-            var providerName =
-                Arg(args, "--provider")
+            var who = await core.DataSubjects.FirstOrDefaultAsync(s =>
+                s.Kind == DataSubjectKind.Person && s.DisplayName == personName
+            ) ?? throw new InvalidOperationException($"No person named '{personName}'.");
+            var providerName = Arg(args, "--provider")
                 ?? throw new ArgumentException(
                     "--provider \"Name\" is required (add it first with add_health_provider)."
                 );
@@ -364,10 +354,9 @@ try
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>
                 >()
                 .CreateDbContextAsync();
-            var provider =
-                await health.Providers.FirstOrDefaultAsync(p =>
-                    p.Name.ToLower() == providerName.ToLower()
-                )
+            var provider = await health.Providers.FirstOrDefaultAsync(p =>
+                p.Name.ToLower() == providerName.ToLower()
+            )
                 ?? throw new InvalidOperationException(
                     $"Unknown provider '{providerName}'. Add it first with add_health_provider."
                 );

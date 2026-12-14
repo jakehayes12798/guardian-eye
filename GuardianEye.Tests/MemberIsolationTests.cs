@@ -237,12 +237,10 @@ public class MemberIsolationTests(DbFixture fx)
         using (DbFixture.As(first.Login))
         {
             using var accessLog = JsonDocument.Parse(await Tools.GetHealthAccessLog());
-            Assert.Contains(
-                accessLog.RootElement.EnumerateArray(),
-                entry =>
-                    entry.GetProperty("viewedBy").GetString() == second.Name
-                    && entry.GetProperty("tool").GetString() == "search_health_records"
-                    && entry.GetProperty("outcome").GetString() == "allowed"
+            Assert.Contains(accessLog.RootElement.EnumerateArray(), entry =>
+                entry.GetProperty("viewedBy").GetString() == second.Name
+                && entry.GetProperty("tool").GetString() == "search_health_records"
+                && entry.GetProperty("outcome").GetString() == "allowed"
             );
         }
 
@@ -270,12 +268,10 @@ public class MemberIsolationTests(DbFixture fx)
         using (DbFixture.As(second.Login))
         {
             using var accessLog = JsonDocument.Parse(await Tools.GetHealthAccessLog());
-            Assert.Contains(
-                accessLog.RootElement.EnumerateArray(),
-                entry =>
-                    entry.GetProperty("viewedBy").GetString() == first.Name
-                    && entry.GetProperty("tool").GetString() == "search_health_records"
-                    && entry.GetProperty("outcome").GetString() == "allowed"
+            Assert.Contains(accessLog.RootElement.EnumerateArray(), entry =>
+                entry.GetProperty("viewedBy").GetString() == first.Name
+                && entry.GetProperty("tool").GetString() == "search_health_records"
+                && entry.GetProperty("outcome").GetString() == "allowed"
             );
         }
 

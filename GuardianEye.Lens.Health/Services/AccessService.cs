@@ -217,9 +217,9 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
         if (caller.PersonId is not { } me)
             throw new UnauthorizedAccessException("This login is not linked to a person.");
         await using var core = await coreFactory.CreateDbContextAsync();
-        var grant =
-            await core.AccessGrants.FirstOrDefaultAsync(g => g.Id == grantId && g.Domain == Domain)
-            ?? throw new InvalidOperationException("No such share.");
+        var grant = await core.AccessGrants.FirstOrDefaultAsync(g =>
+            g.Id == grantId && g.Domain == Domain
+        ) ?? throw new InvalidOperationException("No such share.");
         if (grant.GranteeId != me && !await CanManageAsync(core, me, grant.SubjectId))
             throw new UnauthorizedAccessException("You cannot change that share.");
         if (grant.RevokedAt is not null)
