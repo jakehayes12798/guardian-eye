@@ -21,4 +21,16 @@ public abstract class BillSourceBase(string sourceName) : IBillSource
 
     /// <inheritdoc/>
     public abstract Task<BillReport> FetchBillDataAsync(IPage page);
+
+    private protected static string RequireSetting(
+        Microsoft.Extensions.Configuration.IConfiguration config,
+        string key
+    ) =>
+        config[key] is { Length: > 0 } value
+            ? value
+            : throw new BillRefreshException(
+                $"Missing {key}. Set it in the Bills Lens private configuration and retry."
+            );
 }
+
+internal sealed class BillRefreshException(string message) : Exception(message);

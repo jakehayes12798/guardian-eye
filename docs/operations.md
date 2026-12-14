@@ -206,6 +206,16 @@ Snapshots are read with `list_credit_reports`, `get_credit_report_data` (one pag
 
 **Reboot:** the gateway and Postgres should start automatically. After a restart, check `Get-Service GuardianEyeGateway` and open `https://<host-label>.<tailnet-domain>.ts.net/healthz`. It should return `{"status":"ok"}`.
 
+### Store and read Bills Lens history
+
+The local Bills Lens uses the shared database connection from the host quickstart. Run
+`dotnet run --project GuardianEye.Lens.Bills -- --migrate` once with the database owner connection
+to create the `bills` schema. Run it again after a Bills schema update. The normal database dump includes this schema.
+
+`get_all_bills` refreshes the configured sources and stores distinct successful observations. A failed refresh
+returns the previous observation for that provider when available. `IsCached` and `FetchedAt` identify stored
+values and their age. Use `list_bill_history` to read previous observations without contacting providers.
+
 ### Check a FamilyMobile bill
 
 1. Open FamilyMobile's official website or app and sign in yourself. Complete any verification there.
