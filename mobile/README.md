@@ -30,3 +30,15 @@ Workspace keeps a tab and optional drill-down key per destination. Reselect a ta
 Apply the core migrations and refresh the gateway role permissions before enabling registration. Configure Gateway:MobileClientIds and Gateway:MobileSessionClaim. The latter must name an issuer-signed access-token claim unique to one interactive native login and stable across refreshes. Verify both properties in the tenant before deployment. Do not use a subject, user-supplied identifier, token identifier or platform header. Without this configured claim, device management stays off. When enabled, a missing session claim, unmapped login or revoked session fails authentication.
 
 A registration represents a login session on a device. Reinstalling or starting a new browser login can produce another registration. Use the short ID, last contact and optional label to tell sessions apart. The platform header is descriptive only. The gateway stores a digest of the session claim and keeps revoked rows to prevent reuse. A disconnected session cannot call MCP again, even with a renewed token carrying the same claim. Use Auth0 to block future logins if a phone or account is compromised. Signing out locally does not remove a registration. Manage old sessions under Household. Collector permissions and last successful sync remain unavailable until there are collectors.
+
+## Platform verification
+
+| Capability | Android | iOS |
+| --- | --- | --- |
+| Native sign-in and session renewal | Auth0 native client | Separate Auth0 callback and Keychain |
+| Screen privacy | Capture prevention | Capture prevention and app switcher overlay |
+| OS inspection | Health Connect availability, Usage Access and notification status | No HealthKit or Screen Time requests |
+| Background collection and push | Awaiting ingestion and delivery contracts | Requires separate entitlements and APNs |
+| Device sessions | Signed session claim | Same claim and gateway checks |
+
+On a Mac with Xcode, run `pnpm exec expo prebuild --platform ios` and `pnpm ios --device` with the development client configuration. Register the device and bundle identifier with the signing team before an internal distribution build. Test Universal Login, interrupted login, renewal, reinstall, the app switcher during a request and VoiceOver. Do not rely on uninstall to clear Keychain state. For distribution use the production environment and distinct bundle identifier with `eas build --platform ios --profile production` after completing the privacy checklist. No Apple account, signing key or push credential belongs in the project.
