@@ -23,6 +23,11 @@ jobs:
         working-directory: mobile
     env:
       EXPO_NO_TELEMETRY: "1"
+      EXPO_NO_DOTENV: "1"
+      APP_VARIANT: development
+      AUTH0_DOMAIN: ""
+      AUTH0_CLIENT_ID: ""
+      GATEWAY_ORIGIN: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +40,15 @@ jobs:
         run: |
           npm install --global pnpm@11.25.0
           pnpm install --frozen-lockfile
+      - name: Verify public smoke build configuration
+        run: |
+          pnpm exec expo config --json | node -e '
+            const config = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (config.android.package !== "app.guardianeye.mobile.dev" ||
+                Object.keys(config.extra?.gateway ?? {}).length !== 0) {
+              throw new Error("Expected an unconfigured Android development build. Check the job environment before publishing the APK.");
+            }
+          '
       - name: Export shared iOS application
         run: pnpm exec expo export --platform ios
       - name: Generate Android project
@@ -47,3 +61,10 @@ jobs:
           cd android
           bash gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon
           test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload Android smoke test APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guardianeye-arm64-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
