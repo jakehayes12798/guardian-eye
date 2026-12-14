@@ -6,6 +6,33 @@ namespace GuardianEye.Tests;
 
 public class FhirR4Tests
 {
+    /// <summary>Concurrent first use of the shared schema resolver must not corrupt the R4 id profile.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Parallel_validation_accepts_valid_patient_and_observation_ids()
+    {
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = Enumerable
+            .Range(0, 12)
+            .Select(async index =>
+            {
+                Resource resource =
+                    index % 2 == 0
+                        ? new Patient { Id = "synthetic-patient" }
+                        : new Observation
+                        {
+                            Id = "synthetic-observation",
+                            Status = ObservationStatus.Final,
+                            Code = new CodeableConcept { Text = "Synthetic" },
+                        };
+                await start.Task;
+                var outcome = FhirR4.Validate(resource);
+                Assert.True(outcome.Success, string.Join(", ", outcome.Issue.Select(issue => issue.Diagnostics)));
+            })
+            .ToList();
+        start.SetResult();
+        await System.Threading.Tasks.Task.WhenAll(work);
+    }
+
     [Fact]
     public void Imported_resource_is_parsed_as_the_R4_model()
     {
