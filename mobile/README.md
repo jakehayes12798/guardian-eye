@@ -25,3 +25,7 @@ Test with two synthetic members. Confirm tools/list and tools/call are limited b
 ## Safe diagnostics
 
 Auth0 sign-in failures retain a sanitized stage and error code in the device diagnostic log (visible through Metro or Android `adb logcat`). The app never logs access tokens, refresh tokens, authorization responses or raw exception messages. Use the stage and code to check callback registration, tenant/API configuration or device secure storage.
+
+## Shell
+
+Workspace keeps a tab and optional drill-down key per destination. Reselect a tab to return to its root. Android Back returns to the parent and then Home. Screen data is mounted only while visible. Shared controls in src/ui.tsx use system light and dark palettes, midnight blue surfaces, bronze captions, teal actions, scalable text and a 48-point minimum action target. Cards use 18-point padding with 10-point spacing. Navigation scrolls horizontally at large font scales. Verify TalkBack, increased font size, small screens, dark mode and Android Back on device.

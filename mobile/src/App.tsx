@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  StatusBar,
+  useColorScheme,
   Button,
   Image,
   ScrollView,
@@ -13,6 +15,7 @@ import { useNetworkState } from "expo-network";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Gateway, message } from "./gateway";
 import { client } from "./native";
+import { chrome } from "./chrome";
 import { Workspace } from "./Workspace";
 import { shouldReconnectOnResume } from "./lifecycle";
 
@@ -27,7 +30,9 @@ export default function App() {
     network.isConnected === false || network.isInternetReachable === false;
   const current = useRef<Gateway | undefined>(undefined);
   const busyRef = useRef(false);
-  const runRef = useRef<(action: "login" | "logout" | "retry") => Promise<void>>(async () => {});
+  const runRef = useRef<
+    (action: "login" | "logout" | "retry") => Promise<void>
+  >(async () => {});
   const offlineRef = useRef(offline);
   offlineRef.current = offline;
   const reset = () => {
@@ -82,9 +87,14 @@ export default function App() {
     }
   }
   runRef.current = run;
+  const { palette, barStyle } = chrome(
+    active && !!gateway && !offline,
+    useColorScheme() === "dark",
+  );
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#101f32" }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}>
+        <StatusBar barStyle={barStyle} />
         {!active ? null : gateway && !offline ? (
           <Workspace gateway={gateway} logout={() => run("logout")} />
         ) : (
