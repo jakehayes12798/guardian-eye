@@ -120,8 +120,8 @@ public partial class PetsTools
         if (!string.IsNullOrWhiteSpace(vaccine))
             v.Vaccine = vaccine;
         if (administeredOn is not null)
-            v.AdministeredOn =
-                D(administeredOn) ?? throw new ArgumentException("A vaccination needs a date.");
+            v.AdministeredOn = D(administeredOn)
+                ?? throw new ArgumentException("A vaccination needs a date.");
         v.NextDueOn = Dt(v.NextDueOn, nextDueOn);
         v.LotNumber = S(v.LotNumber, lotNumber);
         v.Manufacturer = S(v.Manufacturer, manufacturer);
@@ -244,8 +244,8 @@ public partial class PetsTools
         if (value is not null)
             m.Value = value.Value;
         if (observedOn is not null)
-            m.ObservedOn =
-                D(observedOn) ?? throw new ArgumentException("A measurement needs a date.");
+            m.ObservedOn = D(observedOn)
+                ?? throw new ArgumentException("A measurement needs a date.");
         m.Unit = S(m.Unit, unit);
         m.ReferenceRange = S(m.ReferenceRange, referenceRange);
         m.Code = S(m.Code, code);

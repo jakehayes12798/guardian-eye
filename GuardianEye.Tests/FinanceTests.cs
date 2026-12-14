@@ -128,6 +128,15 @@ public class FinanceTests(DbFixture fx)
 {
     private static string Uid(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..10];
 
+    /// <summary>
+    /// Runs DDL whose only variable parts are identifiers and literals generated from a <see cref="Guid">Guid</see> inside the test.
+    /// DDL cannot take query parameters, and no caller or stored value reaches this method.
+    /// </summary>
+    /// <param name="db">The Finance context whose connection runs the statement.</param>
+    /// <param name="sql">The statement, built only from test-generated values.</param>
+    private static Task ExecuteGeneratedSqlAsync(FinanceDbContext db, string sql) =>
+        db.Database.ExecuteSqlRawAsync(sql);
+
     private static SourceTransaction Txn(
         string id,
         string accountId,
@@ -336,13 +345,11 @@ public class FinanceTests(DbFixture fx)
         await using var db = fx.Finance();
         Assert.Equal(2, await db.Transactions.CountAsync(t => t.SubjectId == item.SubjectId));
         await using var core = fx.Core();
-        Assert.Contains(
-            core.FactClaims,
-            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
+        Assert.Contains(core.FactClaims, c =>
+            c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{firstId}"
         );
-        Assert.Contains(
-            core.FactClaims,
-            c => c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
+        Assert.Contains(core.FactClaims, c =>
+            c.SubjectId == item.SubjectId && c.FactKey == $"transaction|{secondId}"
         );
     }
 
@@ -485,9 +492,8 @@ public class FinanceTests(DbFixture fx)
             )
             .ToListAsync();
         Assert.DoesNotContain(claims, c => c.IsEffective);
-        Assert.Contains(
-            claims,
-            c => c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
+        Assert.Contains(claims, c =>
+            c.ClaimStatus == "stopped" && c.SupersedesId == effectiveBeforeRemoval
         );
         Assert.Equal(2, claims.Count(c => c.ClaimStatus == "active"));
     }
@@ -564,7 +570,8 @@ public class FinanceTests(DbFixture fx)
         source.Pages.Enqueue(Page(added: [Txn(transactionId, account)], next: rejected));
         await using var db = fx.Finance();
         // The constraint name and value are both generated from one GUID and affect only this test.
-        await db.Database.ExecuteSqlRawAsync(
+        await ExecuteGeneratedSqlAsync(
+            db,
             $"""ALTER TABLE finance.plaid_item ADD CONSTRAINT {rejected} CHECK ("Cursor" <> '{rejected}') NOT VALID"""
         );
         try
@@ -592,7 +599,8 @@ public class FinanceTests(DbFixture fx)
         }
         finally
         {
-            await db.Database.ExecuteSqlRawAsync(
+            await ExecuteGeneratedSqlAsync(
+                db,
                 $"ALTER TABLE finance.plaid_item DROP CONSTRAINT {rejected}"
             );
             source.Reset();

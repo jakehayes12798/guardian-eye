@@ -52,8 +52,8 @@ if (args.Contains("--mint-dev-token"))
         .AddEnvironmentVariables()
         .Build();
     var opts = GatewayOptions.From(cfg);
-    var subject =
-        args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
+    var subject = args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault()
+        ?? "dev-user";
     Console.WriteLine(DevTokens.Mint(opts, subject));
     return;
 }
@@ -63,8 +63,7 @@ if (args.Contains("--encrypt-document-store") || args.Contains("--verify-documen
     var documentBuilder = Host.CreateApplicationBuilder();
     documentBuilder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
     LoadServiceConfiguration(documentBuilder.Configuration);
-    var root =
-        documentBuilder.Configuration["GuardianEye:Documents:Root"]
+    var root = documentBuilder.Configuration["GuardianEye:Documents:Root"]
         ?? "C:/Dev/guardianeye-documents";
     var files = DocumentFiles.FromConfiguration(documentBuilder.Configuration);
     var encrypt = args.Contains("--encrypt-document-store");
@@ -155,8 +154,7 @@ if (args.Contains("--migrate"))
         migrateBuilder.Configuration,
         "GuardianEye.Gateway"
     );
-    var migrateDocuments =
-        migrateBuilder.Configuration["GuardianEye:Documents:Root"]
+    var migrateDocuments = migrateBuilder.Configuration["GuardianEye:Documents:Root"]
         ?? "C:/Dev/guardianeye-documents";
     migrateBuilder.Services.AddPetsLens(migrateConnection, migrateDocuments);
     migrateBuilder.Services.AddHealthLens(migrateConnection, migrateDocuments);
@@ -216,8 +214,8 @@ if (args.Contains("--verify-setup"))
         return;
     }
 
-    var verifyRoot =
-        builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+    var verifyRoot = builder.Configuration["GuardianEye:Documents:Root"]
+        ?? "C:/Dev/guardianeye-documents";
     builder.Services.AddPetsLens(verifyConnection, verifyRoot);
     builder.Services.AddHealthLens(verifyConnection, verifyRoot);
     builder.Services.AddFinanceLens(verifyConnection, builder.Configuration);
@@ -270,8 +268,8 @@ builder.WebHost.UseUrls(options.ListenUrl);
 // The installed service carries its own least-privilege role as an explicit connection string in its protected settings file; a local run
 // reads the shared connection string from Secrets Manager using the id in the GuardianEye__Database__ConnectionStringSecretId environment variable (or the gateway's User Secrets).
 var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
-var documentRoot =
-    builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+var documentRoot = builder.Configuration["GuardianEye:Documents:Root"]
+    ?? "C:/Dev/guardianeye-documents";
 var documentFiles = DocumentFiles.FromConfiguration(builder.Configuration);
 builder.Services.AddPetsLens(connectionString, documentRoot, documentFiles);
 builder.Services.AddHealthLens(connectionString, documentRoot, documentFiles);
@@ -340,83 +338,71 @@ builder.Services.AddRateLimiter(o =>
             }
         );
     });
-    o.AddPolicy(
-        "epic-callback",
-        context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                CallerPartition(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 30,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }
-            )
+    o.AddPolicy("epic-callback", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
     );
-    o.AddPolicy(
-        "plaid-link",
-        context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                CallerPartition(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 30,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }
-            )
+    o.AddPolicy("plaid-link", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
     );
-    o.AddPolicy(
-        "plaid-webhook",
-        context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                CallerPartition(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 120,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }
-            )
+    o.AddPolicy("plaid-webhook", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
     );
-    o.AddPolicy(
-        "plaid-callback",
-        context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                CallerPartition(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 30,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }
-            )
+    o.AddPolicy("plaid-callback", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
     );
-    o.AddPolicy(
-        "credit-report-import",
-        context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                CallerPartition(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 10,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }
-            )
+    o.AddPolicy("credit-report-import", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
     );
-    o.AddPolicy(
-        "mcp",
-        context =>
-            RateLimitPartition.GetFixedWindowLimiter(
-                CallerPartition(context),
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 120,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }
-            )
+    o.AddPolicy("mcp", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
     );
 });
 builder.Services.AddHttpContextAccessor();
@@ -469,9 +455,8 @@ builder
 
 builder
     .Services.AddAuthorizationBuilder()
-    .AddPolicy(
-        GatewayPolicy.KnownUser,
-        p => p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim)
+    .AddPolicy(GatewayPolicy.KnownUser, p =>
+        p.RequireAuthenticatedUser().RequireClaim(GatewayPolicy.AccessClaim)
     );
 
 var mcpServer = builder
@@ -556,6 +541,31 @@ var mcpServer = builder
                     who,
                     outcome.IsError == true
                 );
+                if (outcome.IsError == true && http is not null && options.IsMobile(http.User))
+                {
+                    var diagnostic = MobileToolError.Redact(
+                        outcome.Content.OfType<TextContentBlock>().Select(block => block.Text)
+                    );
+                    Log.Warning(
+                        "Mobile tool {Tool} rejected request {Reference} with category {Category}. Inspect the gateway audit request {RequestId}.",
+                        tool,
+                        diagnostic.Reference,
+                        diagnostic.Category,
+                        http.TraceIdentifier
+                    );
+                    return new CallToolResult
+                    {
+                        IsError = true,
+                        Content =
+                        [
+                            new TextContentBlock { Text = diagnostic.Category },
+                            new TextContentBlock
+                            {
+                                Text = "GuardianEye reference " + diagnostic.Reference,
+                            },
+                        ],
+                    };
+                }
                 return outcome;
             }
         );
@@ -673,244 +683,209 @@ foreach (
         ("/icon-512.png", "icon-512.png", "image/png"),
     }
 )
-    app.MapGet(
-            route,
-            (HttpContext c) =>
-            {
-                c.Response.Headers.CacheControl = brandCache;
-                return Asset(file, mime);
-            }
-        )
+    app.MapGet(route, (HttpContext c) =>
+        {
+            c.Response.Headers.CacheControl = brandCache;
+            return Asset(file, mime);
+        })
         .AllowAnonymous();
 
 // Epic's production apps need an https redirect. A sign-in started from chat (start_epic_connection) is finished here, and only when the
 // state is one the server issued, once, before it expires. Anything else is the local --epic-connect sign-in: the browser (on the same PC) is
 // handed on to its listener. The target is fixed, so it cannot be used to redirect anywhere else; the code in the query is useless without the
 // sign-in's PKCE verifier. Pages carry no token, code or secret, and an unknown state gets the same answer as before.
-app.MapGet(
-        "/epic/callback",
-        async (HttpContext c, EpicWebSignIn epic) =>
-        {
-            var result = await epic.CompleteAsync(
-                c.Request.Query["state"],
-                c.Request.Query["code"],
-                c.Request.Query["error"].FirstOrDefault()
-            );
-            if (result.Kind == EpicCallbackKind.NotOurs)
-                return Results.Redirect(
-                    "http://localhost:8765/callback" + c.Request.QueryString.Value
-                );
-            c.Response.Headers.CacheControl = "no-store";
-            c.Response.Headers["Referrer-Policy"] = "no-referrer";
-            return Results.Content(
-                $"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
-                "text/html; charset=utf-8",
-                statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400
-            );
-        }
-    )
+app.MapGet("/epic/callback", async (HttpContext c, EpicWebSignIn epic) =>
+    {
+        var result = await epic.CompleteAsync(
+            c.Request.Query["state"],
+            c.Request.Query["code"],
+            c.Request.Query["error"].FirstOrDefault()
+        );
+        if (result.Kind == EpicCallbackKind.NotOurs)
+            return Results.Redirect("http://localhost:8765/callback" + c.Request.QueryString.Value);
+        c.Response.Headers.CacheControl = "no-store";
+        c.Response.Headers["Referrer-Policy"] = "no-referrer";
+        return Results.Content(
+            $"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
+            "text/html; charset=utf-8",
+            statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400
+        );
+    })
     .AllowAnonymous()
     .RequireRateLimiting("epic-callback");
 
 // Plaid Link: a link started from chat (start_plaid_link) is opened on this hosted page by a one-use state, and the page posts Plaid's
 // one-time public token back to /plaid/callback. /plaid/webhook is Plaid's own call, accepted only with a valid signed Plaid-Verification
 // header. All three are anonymous (the browser and Plaid carry no login) and rate limited; pages and replies carry no token, code or secret.
-app.MapGet(
-        "/plaid/link",
-        (HttpContext c, PlaidWebLink plaid) =>
-        {
-            c.Response.Headers.CacheControl = "no-store";
-            c.Response.Headers["Referrer-Policy"] = "no-referrer";
-            var state = c.Request.Query["state"].FirstOrDefault();
-            return plaid.LinkTokenFor(state) is { } token
-                ? Results.Content(
-                    PlaidLinkPage.Render(state!, token, (string)c.Items[cspNonceKey]!),
-                    "text/html; charset=utf-8"
-                )
-                : Results.Content(
-                    "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">This link has expired or was already used. Ask your assistant for a new one.</p>",
-                    "text/html; charset=utf-8",
-                    statusCode: StatusCodes.Status400BadRequest
-                );
-        }
-    )
+app.MapGet("/plaid/link", (HttpContext c, PlaidWebLink plaid) =>
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        c.Response.Headers["Referrer-Policy"] = "no-referrer";
+        var state = c.Request.Query["state"].FirstOrDefault();
+        return plaid.LinkTokenFor(state) is { } token
+            ? Results.Content(
+                PlaidLinkPage.Render(state!, token, (string)c.Items[cspNonceKey]!),
+                "text/html; charset=utf-8"
+            )
+            : Results.Content(
+                "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">This link has expired or was already used. Ask your assistant for a new one.</p>",
+                "text/html; charset=utf-8",
+                statusCode: StatusCodes.Status400BadRequest
+            );
+    })
     .AllowAnonymous()
     .RequireRateLimiting("plaid-link");
-app.MapPost(
-        "/plaid/callback",
-        async (HttpContext c, PlaidWebLink plaid) =>
+app.MapPost("/plaid/callback", async (HttpContext c, PlaidWebLink plaid) =>
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        PlaidCallbackBody? body;
+        try
         {
-            c.Response.Headers.CacheControl = "no-store";
-            PlaidCallbackBody? body;
-            try
-            {
-                body = await c.Request.ReadFromJsonAsync<PlaidCallbackBody>();
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                body = null;
-            }
-            var result = await plaid.CompleteAsync(
-                body?.State,
-                body?.PublicToken,
-                body?.InstitutionName
-            );
-            return Results.Json(
-                new { message = result.Message },
-                statusCode: result.Kind == PlaidCallbackKind.Connected ? 200 : 400
-            );
+            body = await c.Request.ReadFromJsonAsync<PlaidCallbackBody>();
         }
-    )
+        catch (System.Text.Json.JsonException)
+        {
+            body = null;
+        }
+        var result = await plaid.CompleteAsync(
+            body?.State,
+            body?.PublicToken,
+            body?.InstitutionName
+        );
+        return Results.Json(
+            new { message = result.Message },
+            statusCode: result.Kind == PlaidCallbackKind.Connected ? 200 : 400
+        );
+    })
     .AllowAnonymous()
     .RequireRateLimiting("plaid-callback");
-app.MapPost(
-        "/plaid/webhook",
-        async (HttpContext c, PlaidWebLink plaid) =>
-        {
-            using var reader = new StreamReader(c.Request.Body, Encoding.UTF8);
-            var body = await reader.ReadToEndAsync();
-            return await plaid.HandleWebhookAsync(
-                body,
-                c.Request.Headers["Plaid-Verification"].FirstOrDefault()
-            )
-                ? Results.Ok()
-                : Results.Unauthorized();
-        }
-    )
+app.MapPost("/plaid/webhook", async (HttpContext c, PlaidWebLink plaid) =>
+    {
+        using var reader = new StreamReader(c.Request.Body, Encoding.UTF8);
+        var body = await reader.ReadToEndAsync();
+        return await plaid.HandleWebhookAsync(
+            body,
+            c.Request.Headers["Plaid-Verification"].FirstOrDefault()
+        )
+            ? Results.Ok()
+            : Results.Unauthorized();
+    })
     .AllowAnonymous()
     .RequireRateLimiting("plaid-webhook");
 
-app.MapGet(
-        "/finance/credit-report/import",
-        (HttpContext c) =>
+app.MapGet("/finance/credit-report/import", (HttpContext c) =>
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        c.Response.Headers["Referrer-Policy"] = "no-referrer";
+        return Results.Content(
+            CreditReportImportPage.Upload((string)c.Items[cspNonceKey]!),
+            "text/html; charset=utf-8"
+        );
+    })
+    .AllowAnonymous()
+    .RequireRateLimiting("credit-report-import");
+app.MapPost("/finance/credit-report/preview", async (HttpContext c, CreditReportImportFlow flow) =>
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        c.Response.Headers["Referrer-Policy"] = "no-referrer";
+        try
         {
-            c.Response.Headers.CacheControl = "no-store";
-            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            var (state, pdf) = await CreditReportUploadReader.ReadAsync(
+                c.Request,
+                c.RequestAborted
+            );
+            var preview = await flow.PreviewAsync(state, pdf);
             return Results.Content(
-                CreditReportImportPage.Upload((string)c.Items[cspNonceKey]!),
+                CreditReportImportPage.Preview(preview),
                 "text/html; charset=utf-8"
             );
         }
-    )
-    .AllowAnonymous()
-    .RequireRateLimiting("credit-report-import");
-app.MapPost(
-        "/finance/credit-report/preview",
-        async (HttpContext c, CreditReportImportFlow flow) =>
+        catch (CreditReportImportException exception)
         {
-            c.Response.Headers.CacheControl = "no-store";
-            c.Response.Headers["Referrer-Policy"] = "no-referrer";
-            try
-            {
-                var (state, pdf) = await CreditReportUploadReader.ReadAsync(
-                    c.Request,
-                    c.RequestAborted
-                );
-                var preview = await flow.PreviewAsync(state, pdf);
-                return Results.Content(
-                    CreditReportImportPage.Preview(preview),
-                    "text/html; charset=utf-8"
-                );
-            }
-            catch (CreditReportImportException exception)
-            {
-                return Results.Content(
-                    CreditReportImportPage.Message("Report not imported", exception.Message),
-                    "text/html; charset=utf-8",
-                    statusCode: StatusCodes.Status400BadRequest
-                );
-            }
+            return Results.Content(
+                CreditReportImportPage.Message("Report not imported", exception.Message),
+                "text/html; charset=utf-8",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
-    )
+    })
     .AllowAnonymous()
     .WithMetadata(
         new RequestSizeLimitAttribute(CreditReportImportFlow.MaximumPdfBytes + 256 * 1024)
     )
     .RequireRateLimiting("credit-report-import");
-app.MapPost(
-        "/finance/credit-report/confirm",
-        async (HttpContext c, CreditReportImportFlow flow) =>
+app.MapPost("/finance/credit-report/confirm", async (HttpContext c, CreditReportImportFlow flow) =>
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        c.Response.Headers["Referrer-Policy"] = "no-referrer";
+        try
         {
-            c.Response.Headers.CacheControl = "no-store";
-            c.Response.Headers["Referrer-Policy"] = "no-referrer";
-            try
-            {
-                var form = await CreditReportConfirmationForm.ReadAsync(
-                    c.Request,
-                    c.RequestAborted
-                );
-                if (
-                    !string.Equals(
-                        form["reviewed"].FirstOrDefault(),
-                        "true",
-                        StringComparison.Ordinal
-                    )
-                )
-                    return Results.Content(
-                        CreditReportImportPage.Message(
-                            "Report not saved",
-                            "Confirm that you reviewed the extracted text before saving."
-                        ),
-                        "text/html; charset=utf-8",
-                        statusCode: StatusCodes.Status400BadRequest
-                    );
-                if (
-                    !DateOnly.TryParseExact(
-                        form["reportDate"].FirstOrDefault(),
-                        "yyyy-MM-dd",
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.None,
-                        out var reportDate
-                    )
-                )
-                    return Results.Content(
-                        CreditReportImportPage.Message(
-                            "Report not saved",
-                            "Enter the report's as-of date in the date field, then try again."
-                        ),
-                        "text/html; charset=utf-8",
-                        statusCode: StatusCodes.Status400BadRequest
-                    );
-
-                if (
-                    !int.TryParse(
-                        form["pageCount"].FirstOrDefault(),
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out var pageCount
-                    ) || pageCount is < 1 or > CreditReportPdfParser.MaximumPages
-                )
-                    throw new CreditReportImportException(
-                        $"The review form must include between 1 and {CreditReportPdfParser.MaximumPages} report pages."
-                    );
-                var pages = Enumerable
-                    .Range(0, pageCount)
-                    .Select(index => form[$"page_{index}"].FirstOrDefault() ?? "")
-                    .ToArray();
-                var result = await flow.ConfirmAsync(
-                    form["draftToken"].FirstOrDefault(),
-                    form["bureau"].FirstOrDefault(),
-                    reportDate,
-                    pages
-                );
-                var message = result.WasDuplicate
-                    ? $"This report was already saved. No duplicate was created (report id: {result.ReportId})."
-                    : $"The reviewed report was saved (report id: {result.ReportId}). The source PDF was not retained.";
+            var form = await CreditReportConfirmationForm.ReadAsync(c.Request, c.RequestAborted);
+            if (!string.Equals(form["reviewed"].FirstOrDefault(), "true", StringComparison.Ordinal))
                 return Results.Content(
-                    CreditReportImportPage.Message("Report saved", message),
-                    "text/html; charset=utf-8"
-                );
-            }
-            catch (CreditReportImportException exception)
-            {
-                return Results.Content(
-                    CreditReportImportPage.Message("Report not saved", exception.Message),
+                    CreditReportImportPage.Message(
+                        "Report not saved",
+                        "Confirm that you reviewed the extracted text before saving."
+                    ),
                     "text/html; charset=utf-8",
                     statusCode: StatusCodes.Status400BadRequest
                 );
-            }
+            if (
+                !DateOnly.TryParseExact(
+                    form["reportDate"].FirstOrDefault(),
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var reportDate
+                )
+            )
+                return Results.Content(
+                    CreditReportImportPage.Message(
+                        "Report not saved",
+                        "Enter the report's as-of date in the date field, then try again."
+                    ),
+                    "text/html; charset=utf-8",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            if (
+                !int.TryParse(
+                    form["pageCount"].FirstOrDefault(),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var pageCount
+                ) || pageCount is < 1 or > CreditReportPdfParser.MaximumPages
+            )
+                throw new CreditReportImportException(
+                    $"The review form must include between 1 and {CreditReportPdfParser.MaximumPages} report pages."
+                );
+            var pages = Enumerable
+                .Range(0, pageCount)
+                .Select(index => form[$"page_{index}"].FirstOrDefault() ?? "")
+                .ToArray();
+            var result = await flow.ConfirmAsync(
+                form["draftToken"].FirstOrDefault(),
+                form["bureau"].FirstOrDefault(),
+                reportDate,
+                pages
+            );
+            var message = result.WasDuplicate
+                ? $"This report was already saved. No duplicate was created (report id: {result.ReportId})."
+                : $"The reviewed report was saved (report id: {result.ReportId}). The source PDF was not retained.";
+            return Results.Content(
+                CreditReportImportPage.Message("Report saved", message),
+                "text/html; charset=utf-8"
+            );
         }
-    )
+        catch (CreditReportImportException exception)
+        {
+            return Results.Content(
+                CreditReportImportPage.Message("Report not saved", exception.Message),
+                "text/html; charset=utf-8",
+                statusCode: StatusCodes.Status400BadRequest
+            );
+        }
+    })
     .AllowAnonymous()
     .WithMetadata(
         new RequestSizeLimitAttribute(16 * 1024 * 1024),
@@ -928,10 +903,9 @@ app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser).RequireRateLimi
 try
 {
     await app.StartAsync();
-    var addresses =
-        app.Services.GetRequiredService<IServer>()
-            .Features.Get<IServerAddressesFeature>()
-            ?.Addresses
+    var addresses = app.Services.GetRequiredService<IServer>()
+        .Features.Get<IServerAddressesFeature>()
+        ?.Addresses
         ?? throw new InvalidOperationException(
             "Kestrel did not expose its effective bound addresses."
         );

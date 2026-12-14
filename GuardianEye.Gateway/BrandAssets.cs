@@ -11,8 +11,7 @@ public static class BrandAssets
 
     public static byte[] Bytes(string name)
     {
-        using var s =
-            typeof(BrandAssets).Assembly.GetManifestResourceStream("Brand." + name)
+        using var s = typeof(BrandAssets).Assembly.GetManifestResourceStream("Brand." + name)
             ?? throw new InvalidOperationException($"Missing embedded brand asset '{name}'.");
         using var ms = new MemoryStream();
         s.CopyTo(ms);
