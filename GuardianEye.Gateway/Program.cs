@@ -553,6 +553,31 @@ var mcpServer = builder
                     who,
                     outcome.IsError == true
                 );
+                if (outcome.IsError == true && http is not null && options.IsMobile(http.User))
+                {
+                    var diagnostic = MobileToolError.Redact(
+                        outcome.Content.OfType<TextContentBlock>().Select(block => block.Text)
+                    );
+                    Log.Warning(
+                        "Mobile tool {Tool} rejected request {Reference} with category {Category}. Inspect the gateway audit request {RequestId}.",
+                        tool,
+                        diagnostic.Reference,
+                        diagnostic.Category,
+                        http.TraceIdentifier
+                    );
+                    return new CallToolResult
+                    {
+                        IsError = true,
+                        Content =
+                        [
+                            new TextContentBlock { Text = diagnostic.Category },
+                            new TextContentBlock
+                            {
+                                Text = "GuardianEye reference " + diagnostic.Reference,
+                            },
+                        ],
+                    };
+                }
                 return outcome;
             }
         );
