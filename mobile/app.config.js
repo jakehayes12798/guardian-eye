@@ -40,7 +40,10 @@ module.exports = {
     ],
   },
   ios: { bundleIdentifier: id, supportsTablet: true },
-  plugins: [["react-native-auth0", { domain, customScheme: id + ".auth0" }]],
+  plugins: [
+    ["react-native-auth0", { domain, customScheme: id + ".auth0" }],
+    ["expo-build-properties", { android: { minSdkVersion: 26 } }],
+  ],
   extra: {
     gateway: configured
       ? { domain, clientId, origin, audience, customScheme: id + ".auth0" }

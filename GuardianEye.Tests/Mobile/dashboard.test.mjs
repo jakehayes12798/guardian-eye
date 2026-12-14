@@ -27,3 +27,10 @@ test("separate members receive only the household subjects returned by their gat
   assert.match(shared.detail, /shared with you.*Standard/);
   assert.deepEqual(dashboard({ has: () => false }, true), []);
 });
+
+test("sharing overview follows the same discovered access tools as the Home links", async () => {
+  const { sharingViews } = await import("../../mobile/src/dashboard.ts");
+  const gateway = { has: (name) => name === "list_finance_shares" };
+  assert.deepEqual(sharingViews(gateway), dashboard(gateway, true));
+  assert.deepEqual(sharingViews({ has: () => false }), []);
+});

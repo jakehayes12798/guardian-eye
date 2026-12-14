@@ -191,6 +191,54 @@ builder.Host.UseWindowsService();
 
 LoadServiceConfiguration(builder.Configuration);
 
+var options = GatewayOptions.From(builder.Configuration);
+if (args.Contains("--verify-setup"))
+{
+    var check = SetupVerification.CheckDatabaseSetting(builder.Configuration);
+    if (!check.Passed)
+    {
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(check));
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    string verifyConnection;
+    try
+    {
+        verifyConnection = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
+    }
+    catch (InvalidOperationException)
+    {
+        Console.WriteLine(
+            "The configured database connection could not be resolved. Check the Bitwarden machine credential, bws CLI, and database secret reference, then try --verify-setup again."
+        );
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var verifyRoot =
+        builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
+    builder.Services.AddPetsLens(verifyConnection, verifyRoot);
+    builder.Services.AddHealthLens(verifyConnection, verifyRoot);
+    builder.Services.AddFinanceLens(verifyConnection, builder.Configuration);
+    await using var verificationHost = builder.Build();
+    var report = new SetupVerification(
+        builder.Configuration,
+        options,
+        [
+            new("gateway", BuildInfo.VersionOf<VersionTools>()),
+            new("pets", BuildInfo.VersionOf<PetsTools>()),
+            new("health", BuildInfo.VersionOf<HealthTools>()),
+            new("finance", BuildInfo.VersionOf<FinanceTools>()),
+        ],
+        verificationHost.Services
+    );
+    var checks = await report.CheckAsync();
+    Console.WriteLine(SetupVerification.FormatReport(checks));
+    Environment.ExitCode = checks.All(result => result.Passed) ? 0 : 1;
+    return;
+}
+
 var minimumLevel = builder.Environment.IsProduction()
     ? LogEventLevel.Information
     : LogEventLevel.Debug;
@@ -216,7 +264,6 @@ SerilogSetup.Configure(
 );
 builder.Host.UseSerilog();
 
-var options = GatewayOptions.From(builder.Configuration);
 options.Validate(builder.Environment.IsDevelopment());
 builder.WebHost.UseUrls(options.ListenUrl);
 
@@ -245,6 +292,7 @@ if (mediaEnabled)
 builder.Services.AddSingleton<IReadOnlyList<ComponentVersion>>(componentVersions);
 
 builder.Services.AddSingleton(options);
+builder.Services.AddSingleton<SetupVerification>();
 
 // The Gateway binds only to loopback. Trust one forwarded client address only when the direct peer is local; remote callers
 // cannot choose their rate-limit partition by supplying X-Forwarded-For.
@@ -444,6 +492,7 @@ var mcpServer = builder
     .WithTools<FinanceTools>()
     .WithTools<VersionTools>()
     .WithTools<MobileDevices>()
+    .WithTools<SetupVerification>()
     .WithRequestFilters(f =>
     {
         f.AddListToolsFilter(next =>

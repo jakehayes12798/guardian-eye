@@ -3,7 +3,7 @@ import { Integrations } from "./Integrations";
 import React, { useRef, useState } from "react";
 import { message } from "./gateway";
 import { grants, revoke } from "./grants";
-import { people } from "./dashboard";
+import { SharingOverview } from "./SharingOverview";
 import { Action, Card, Label } from "./ui";
 import { Results } from "./Results";
 import type { Screen } from "./Workspace";
@@ -79,9 +79,7 @@ export function Household({ gateway, open }: Screen) {
           }))
         }
       />
-      {people.map((person) => (
-        <Results key={person.tool + revision} gateway={gateway} {...person} />
-      ))}
+      <SharingOverview key={"overview-"+revision} gateway={gateway}/>
       <Action
         title="View access history"
         onPress={() => open("Activity", "")}
