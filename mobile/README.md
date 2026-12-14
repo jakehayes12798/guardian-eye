@@ -20,3 +20,7 @@ In Auth0 allow **both** callback and logout URLs for each platform. Replace ID w
 Use the Auth0 Universal Login recovery flow for a forgotten password. Cold starts require interactive sign-in. The native credentials manager handles renewal during use. Sign out before handing off a device. Local credentials are cleared before browser logout. If browser logout is interrupted, close the browser session too. Revoke lost-device refresh tokens in Auth0. Access tokens may remain valid until expiry, so remove gateway access immediately for compromised accounts.
 
 Test with two synthetic members. Confirm tools/list and tools/call are limited by scopes and local policy, switch accounts during a slow request, then revoke access and check that returning to the foreground reloads protected data. Never include tokens or request bodies in diagnostics.
+
+## Shell
+
+Workspace keeps a tab and optional drill-down key per destination. Reselect a tab to return to its root. Android Back returns to the parent and then Home. Screen data is mounted only while visible. Shared controls in src/ui.tsx use system light and dark palettes, midnight blue surfaces, bronze captions, teal actions, scalable text and a 48-point minimum action target. Cards use 18-point padding with 10-point spacing. Navigation scrolls horizontally at large font scales. Verify TalkBack, increased font size, small screens, dark mode and Android Back on device.
