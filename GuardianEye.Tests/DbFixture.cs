@@ -86,8 +86,7 @@ public sealed class DbFixture : IDisposable
             .GetRequiredService<IDbContextFactory<PetsDbContext>>()
             .CreateDbContext();
         pets.Database.Migrate();
-        var hh =
-            core.Households.FirstOrDefault()
+        var hh = core.Households.FirstOrDefault()
             ?? core.Households.Add(new Household { Name = "Test household" }).Entity;
         core.SaveChanges();
         HouseholdId = hh.Id;
