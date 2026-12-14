@@ -14,6 +14,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
     private static readonly string[] AuditTables =
     [
         "core.access_log",
+        "core.monitor_event",
         "finance.change_log",
         "health.change_log",
         "pets.change_log",
@@ -30,6 +31,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         "core.access_grant",
         "core.grant_event",
         "core.access_log",
+        "core.monitor_event",
         "finance.plaid_item",
         "finance.account",
         "finance.finance_transaction",

@@ -168,6 +168,7 @@ public sealed class CareReminderTests(DbFixture fx)
         );
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
         var due = DateOnly.FromDateTime(DateTime.Today.AddDays(5));
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         using (DbFixture.As(owner.Login))
         {
@@ -205,13 +206,43 @@ public sealed class CareReminderTests(DbFixture fx)
             );
             var reminderId = reminder.GetProperty("id").GetGuid().ToString();
             var overdueReminderId = overdue.GetProperty("id").GetGuid().ToString();
+            Assert.Equal(0, await tools.CountPersonalRemindersDue(owner.Id, today));
+            await tools.SetHealthReminderOptIn(overdueReminderId, true, "me");
             await tools.SetHealthReminderOptIn(reminderId, true, "me");
+            Assert.Equal(1, await tools.CountPersonalRemindersDue(owner.Id, today));
+            Assert.Equal(2, await tools.CountPersonalRemindersDue(owner.Id, due));
+            await using (var health = fx.Health())
+            {
+                var source = await health.Resources.SingleAsync(row => row.Id == overdueId);
+                source.Resource = JsonSerializer.Serialize(
+                    new
+                    {
+                        resourceType = "MedicationRequest",
+                        id = "test-med",
+                        nextDueOn = today.ToString("yyyy-MM-dd"),
+                    }
+                );
+                await health.SaveChangesAsync();
+            }
+            Assert.Equal(0, await tools.CountPersonalRemindersDue(owner.Id, today));
+            await using (var core = fx.Core())
+            {
+                var reminderRow = await core.CareReminders.SingleAsync(row =>
+                    row.Id == Guid.Parse(overdueReminderId)
+                );
+                Assert.True(reminderRow.OptedIn);
+                Assert.Equal(overdueDueOn, reminderRow.DueOn);
+            }
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.CountPersonalRemindersDue(Guid.NewGuid(), today)
+            );
             using var completed = JsonDocument.Parse(
                 await tools.CompleteHealthReminder(reminderId, "me")
             );
             using var dismissed = JsonDocument.Parse(
                 await tools.DismissHealthReminder(overdueReminderId, "me")
             );
+            Assert.Equal(0, await tools.CountPersonalRemindersDue(owner.Id, due));
             Assert.Equal(
                 CareReminder.Completed,
                 completed.RootElement.GetProperty("status").GetString()
@@ -233,7 +264,7 @@ public sealed class CareReminderTests(DbFixture fx)
         Assert.False(sourceVaccine.RootElement.TryGetProperty("dueDate", out _));
         Assert.Equal("test-med", sourceMedication.RootElement.GetProperty("id").GetString());
         Assert.Equal(
-            overdueDueOn.ToString("yyyy-MM-dd"),
+            today.ToString("yyyy-MM-dd"),
             sourceMedication.RootElement.GetProperty("nextDueOn").GetString()
         );
     }
@@ -539,7 +570,7 @@ public sealed class CareReminderTests(DbFixture fx)
         var provider = new Provider
         {
             HouseholdId = fx.HouseholdId,
-            Name = "Synthetic long identity provider",
+            Name = "Synthetic long identity provider " + Guid.NewGuid().ToString("N"),
         };
         await using (var health = fx.Health())
         {

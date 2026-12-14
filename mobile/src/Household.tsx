@@ -1,3 +1,4 @@
+import { Authority } from "./Authority";
 import { Capabilities } from "./Capabilities";
 import { Devices } from "./Devices";
 import { Integrations } from "./Integrations";
@@ -80,11 +81,12 @@ export function Household({ gateway, open }: Screen) {
           }))
         }
       />
-      <SharingOverview key={"overview-"+revision} gateway={gateway}/>
+      <SharingOverview key={"overview-" + revision} gateway={gateway} />
       <Action
         title="View access history"
         onPress={() => open("Activity", "")}
       />
+      <Authority gateway={gateway} />
       <Devices gateway={gateway} />
       <Capabilities />
       <Integrations gateway={gateway} />

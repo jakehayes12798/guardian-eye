@@ -183,11 +183,14 @@ public static class GatewayPolicy
         "get_media_link",
         "get_guardianeye_version",
         "list_mobile_devices",
+        "get_mobile_authority",
     ];
     private static readonly HashSet<string> WriteTools =
     [
         "revoke_mobile_device",
         "rename_mobile_device",
+        "change_mobile_monitor",
+        "run_mobile_monitor",
         "add_pet",
         "update_pet",
         "record_visit",

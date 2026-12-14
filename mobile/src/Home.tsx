@@ -1,3 +1,4 @@
+import { MonitorSignal } from "./Authority";
 import React, { useState } from "react";
 import { dashboard, people } from "./dashboard";
 import { Results } from "./Results";
@@ -24,6 +25,9 @@ export function Home({ gateway, open }: Screen) {
         title={household ? "Return to personal" : "View household"}
         onPress={() => setHousehold(!household)}
       />
+      {!household && (
+        <MonitorSignal gateway={gateway} review={() => open("Household", "")} />
+      )}
       {!cards.length && (
         <Label>
           No dashboard cards available. Check the Lenses tab for other supported

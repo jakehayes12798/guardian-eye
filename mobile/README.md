@@ -47,3 +47,9 @@ A registration represents a login session on a device. Reinstalling or starting 
 | Device sessions | Signed session claim | Same claim and gateway checks |
 
 On a Mac with Xcode, run `pnpm exec expo prebuild --platform ios` and `pnpm ios --device` with the development client configuration. Register the device and bundle identifier with the signing team before an internal distribution build. Test Universal Login, interrupted login, renewal, reinstall, the app switcher during a request and VoiceOver. Do not rely on uninstall to clear Keychain state. For distribution use the production environment and distinct bundle identifier with `eas build --platform ios --profile production` after completing the privacy checklist. No Apple account, signing key or push credential belongs in the project.
+
+## Foreground automation
+
+With native registration enabled, Household shows the personal Health monitor and the last 20 decisions and outcomes for this login. Apply the core migration and rerun gateway role provisioning first. Prepare a daily or weekly schedule and approve that exact proposal within ten minutes. On the next personal Home visit the gateway counts active, opted-in Health reminders due by today (UTC). The frequency limit spans devices and survives a pause or schedule change. A failed source check pauses the monitor. Review Health access and sources before approving a fresh proposal.
+
+Emergency pause stops new checks for this login on every device, including when the displayed version is stale. It cannot interrupt a check already running. Consent covers only the foreground count. It confers no rights over other people, background work, notifications, external actions or edits. Other action approvals and event delivery depend on #217 and #235. Verify denial, expiry, simultaneous Home visits, emergency pause and isolation with two test accounts after deployment.

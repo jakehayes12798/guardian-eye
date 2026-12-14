@@ -290,6 +290,8 @@ if (mediaEnabled)
 builder.Services.AddSingleton<IReadOnlyList<ComponentVersion>>(componentVersions);
 
 builder.Services.AddSingleton(options);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddTransient<HealthTools>();
 builder.Services.AddSingleton<SetupVerification>();
 
 // The Gateway binds only to loopback. Trust one forwarded client address only when the direct peer is local; remote callers
@@ -477,6 +479,7 @@ var mcpServer = builder
     .WithTools<FinanceTools>()
     .WithTools<VersionTools>()
     .WithTools<MobileDevices>()
+    .WithTools<MonitorTools>()
     .WithTools<SetupVerification>()
     .WithRequestFilters(f =>
     {

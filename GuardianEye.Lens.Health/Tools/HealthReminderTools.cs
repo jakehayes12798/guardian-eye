@@ -28,14 +28,7 @@ public partial class HealthTools
     {
         CareReminderService.ValidateLookAheadDays(days);
         var (subject, caller) = await access.ResolveAsync(person, "get_health_reminders");
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var resources = await db
-            .Resources.AsNoTracking()
-            .Where(r => r.SubjectId == subject.Id && r.IsCurrent)
-            .ToListAsync();
-        resources = resources
-            .Where(r => Allowed(subject.Reach, r.Sensitivity) && IsDueItem(r.ResourceType))
-            .ToList();
+        var resources = await ReminderSources(subject);
         var sourceRecordCount = resources.Count;
         var householdId = await access.HouseholdIdAsync();
         foreach (var resource in resources)
@@ -64,6 +57,42 @@ public partial class HealthTools
                 r.OptedIn,
             })
         );
+    }
+
+    private async Task<List<HealthResource>> ReminderSources(AccessibleSubject subject)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var resources = await db
+            .Resources.AsNoTracking()
+            .Where(r => r.SubjectId == subject.Id && r.IsCurrent)
+            .ToListAsync();
+        resources = resources
+            .Where(r => Allowed(subject.Reach, r.Sensitivity) && IsDueItem(r.ResourceType))
+            .ToList();
+        return resources;
+    }
+
+    /// <summary>Counts already opted-in personal reminders without creating or updating reminder records.</summary>
+    public async Task<int> CountPersonalRemindersDue(Guid expectedPerson, DateOnly today)
+    {
+        var (subject, caller) = await access.ResolveAsync("me", "get_health_reminders");
+        if (subject.Id != expectedPerson)
+            throw new UnauthorizedAccessException(
+                "The linked Health identity changed. Sign in again before checking reminders."
+            );
+        var sources = await ReminderSources(subject);
+        var current = sources.ToDictionary(EventKey, StringComparer.Ordinal);
+        var reminders = await ReminderStore.ListAsync(ReminderDomain, [subject.Id]);
+        var count = reminders.Count(r =>
+            r.OptedIn
+            && r.Status == CareReminder.Active
+            && current.TryGetValue(r.EventKey, out var source)
+            && r.DueOn is { } due
+            && due <= today
+            && (r.DueDateIsManual || ExplicitDueDate(source.Resource) == due)
+        );
+        await access.LogReadAsync(caller, subject.Id, "run_mobile_monitor", sources.Count);
+        return count;
     }
 
     /// <summary>Sets an explicit due date for a vaccine or medication source record.</summary>
