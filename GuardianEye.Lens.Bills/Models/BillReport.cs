@@ -30,6 +30,9 @@ public class BillReport
     /// </summary>
     public bool Success { get; set; }
 
+    /// <summary>Whether the values came from a stored observation.</summary>
+    public bool IsCached { get; set; }
+
     /// <summary>
     /// A human-readable status or error message.
     /// </summary>

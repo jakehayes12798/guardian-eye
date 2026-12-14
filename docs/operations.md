@@ -119,6 +119,8 @@ Restore test: run `.\scripts\restore-test.ps1`, enter the `postgres` password, a
 
 Google Drive is the current off-site backup destination. Check available capacity before including large media files; see the media proposal.
 
+For application-level protection of retained source files, see [document store encryption](document-encryption.md).
+
 To check an installation without changing it, ask an assistant connected with Gateway write access
 to call `verify_guardianeye_setup`. The report covers the database connection setting, migration
 history, document folder, component versions, configured Gateway login links, and grant references. Republish or reinstall the Gateway to apply migration-history read grants to the service role. On the host,
@@ -200,11 +202,27 @@ References: [Claude connector OAuth client options](https://support.claude.com/e
 
 *One-time setup:* get Plaid Production access. Put the public client ID directly in Gateway User Secrets as `GuardianEye:Plaid:ClientId`; create only the confidential secret in Bitwarden Secrets Manager as `Plaid:ClientSecret:Prod`. Set `GuardianEye:Plaid:ClientSecretSecretId` to that BWS item ID and `GuardianEye:Plaid:TokenProjectId` to the project where new access-token secrets are created. Production is the default; set `GuardianEye:Plaid:Environment` to `Sandbox` only when intentionally using test data, and configure the matching Sandbox client ID and client-secret ID. Set `BWS_ACCESS_TOKEN`, make sure `bws.exe` is on the machine PATH, and run `install-gateway-service.ps1` (or add `-SkipPublish`), which copies the configuration into `gateway.settings.json` with the machine-account token. Create the `finance` tables first with `dotnet run --project GuardianEye.Gateway -- --migrate` (it finds the database the same way the Lenses do, through `GuardianEye__Database__ConnectionStringSecretId`, and needs `BWS_ACCESS_TOKEN`; it also brings core, pets and health up to date, and is safe to repeat): the installer grants the gateway's database role on the `finance` schema and fails if it does not exist yet. No webhook address needs registering in the Plaid dashboard, because each link request carries it. A bank linked in Sandbox has a Sandbox access token and must be linked again after switching the gateway to Production. In Sandbox use Plaid's test institution and credentials from Plaid's docs; Sandbox data is made up. If the page says linking did not finish, read `<LogDir>\guardianeye-gateway.log`. After deployment with Production credentials, complete one authorized live bank link and confirm that account and transaction data sync.
 
+**Importing a credit report (Finance Lens), from chat:** get the report yourself from [AnnualCreditReport.com](https://www.annualcreditreport.com/) (checking your own report is a soft inquiry) and download one bureau's text-based PDF. Then ask the assistant to import it. It calls `start_credit_report_import` and returns a link to the gateway's own page (`<PublicUrl>/finance/credit-report/import#state=...`). Only the person themself, or an active guardian, can start an import. Open the link on any device and choose the PDF. The link expires in about 15 minutes and is used up when a PDF is accepted for review; a rejected file leaves it usable, so reopen the same link to try another file. GuardianEye never asks for bureau credentials. The upload page checks the PDF signature, 25 MB, 100 pages, 2,000,000 characters of selectable text and a recognisable Equifax, Experian or TransUnion report; scanned or image-only, encrypted and malformed PDFs are rejected with the cause and next step. The review page shows the extracted text of every page (editable), a best-effort grouping into sections and source label/value pairs, and the detected bureau and as-of date. Full SSNs, dates of birth and account identifiers are redacted or masked before anything is shown, and again after any edit. Nothing is saved until the person confirms; the review draft also expires in about 15 minutes. The PDF is processed in memory and never stored. Confirming saves one row in `finance.credit_report`: bureau, as-of date, import time, page count, the reviewed page text, its derived sections and a content hash. Confirming identical reviewed content again saves nothing new; changed content is kept as a separate snapshot.
+
+Snapshots are read with `list_credit_reports`, `get_credit_report_data` (one page at a time) and `search_credit_report_data`, by the person, an active guardian, or a finance share that explicitly includes sensitive data. They are bureau-reported data as of the report date, not current servicer balances, and the section grouping is heuristic, so the page text is authoritative. When the newest report's as-of date is at least 90 days old (the upload date does not count), `list_credit_reports`, `list_finance_accounts`, `get_account_balances` and `get_transactions` carry a reminder to obtain and upload a fresh report. GuardianEye cannot fetch one for you. `delete_credit_report` removes a snapshot and its text; only the person or an active guardian can use it. The change log records only the bureau, as-of date and page count, never report text.
+
+*One-time setup for credit-report import.* Set `Gateway:PublicUrl` to the gateway's https address, as for Plaid linking. If it is unset the link falls back to `http://127.0.0.1:5180`, which only works in a browser on the host PC. On an existing host, after deploying the new build run `dotnet run --project GuardianEye.Gateway -- --migrate` to create `finance.credit_report`, then run `install-gateway-service.ps1` again. The installer revokes and re-grants the gateway role's table privileges on every run, so until it is re-run the role has no access to the new table (`DELETE` is granted explicitly, table by table). Because `list_finance_accounts`, `get_account_balances` and `get_transactions` also read it for the reminder, skipping either step breaks those existing tools as well as the new ones, with a missing-table or permission error. Verify with a synthetic report: upload, review, confirm, read it back through the tools, then delete it.
+
 **Connecting a health record locally (Epic, `--epic-connect`):** publish the Health Lens, then run `dotnet GuardianEye.Lens.Health.dll --epic-connect --epic-base <the system's FHIR R4 address> --person "Name" --provider "Name"` and sign in on the health system's page. This saves a refresh token and imports the record. `--epic-sync-all` then refreshes every connection with no sign-in; `scripts\sync-epic.ps1 -Register` schedules it daily at 06:00. `--epic-status` lists each connection's last sync and which need a new sign-in. Epic retires a refresh token each time it is used, and the health system sets how long an unused sign-in lasts, so a connection that cannot refresh is marked needs-reconnect and skipped until the user reconnects. The sandbox cannot be connected: it holds made-up patients. Epic issues a client secret per health system and environment (generated in the app's Manage Keys dialog when the system is activated). Save each in Secrets Manager and pass the production one's ID as `--epic-secret-id <id>` when connecting; it is stored on the connection and used by `--epic-sync-all`. Provide the matching per-system secret ID for each confidential client. Epic production apps need an https redirect: register `<PublicUrl>/epic/callback` and set `GuardianEye:Epic:RedirectUri` to that same address in the Health Lens user secrets. The gateway hands a `state` it did not issue on to the local sign-in on port 8765, so this path keeps working when the browser session and Health Lens use the same host.
 
 **Phones and AI clients cache the tool list.** After a tool is added or renamed, start a new chat or toggle the connector.
 
 **Reboot:** the gateway and Postgres should start automatically. After a restart, check `Get-Service GuardianEyeGateway` and open `https://<host-label>.<tailnet-domain>.ts.net/healthz`. It should return `{"status":"ok"}`.
+
+### Store and read Bills Lens history
+
+The local Bills Lens uses the shared database connection from the host quickstart. Run
+`dotnet run --project GuardianEye.Lens.Bills -- --migrate` once with the database owner connection
+to create the `bills` schema. Run it again after a Bills schema update. The normal database dump includes this schema.
+
+`get_all_bills` refreshes the configured sources and stores distinct successful observations. A failed refresh
+returns the previous observation for that provider when available. `IsCached` and `FetchedAt` identify stored
+values and their age. Use `list_bill_history` to read previous observations without contacting providers.
 
 ### Check a FamilyMobile bill
 
@@ -232,20 +250,28 @@ Which version is running: every build is stamped with its git version. Ask the a
 
 Audit trail: every create, update, import and delete is in `pets.change_log` with before and after values, who did it and where from. It is append-only: the database refuses updates and deletes on it. The gateway log also records each remote tool call and who made it, without the arguments.
 
+### Monitor the Windows host
+
+Run `scripts/check-host-health.ps1` as the account that runs the local Lenses. Provide every distinct local volume that holds the database, documents, logs or backups by passing one existing directory per volume. Pass the published Pets and Health DLL paths for the Lenses you use. Supply the public HTTPS health URL to check Funnel reachability from the Windows host.
+
+```powershell
+.\scripts\check-host-health.ps1 -StoragePath C:\GuardianEye\documents,D:\GuardianEye\backups `
+  -MinimumFreeGiB 10 -PetsLensDll C:\GuardianEye\pets\GuardianEye.Lens.Pets.dll `
+  -HealthLensDll C:\GuardianEye\health\GuardianEye.Lens.Health.dll `
+  -PublicHealthUrl 'https://example.invalid/healthz'
+```
+
+Replace the example paths and public address. Set `-PgIsReady` and `-PostgresPort` if PostgreSQL uses a different installation or port. The Lens checks use each installed Lens's DB configuration and require the same Bitwarden access as the corresponding local Lens. They check migrations without applying them. The local Gateway health endpoint checks the running process. Pair this with a periodic authorized read-only MCP check for any in-process Lens you use.
+
+When a Gateway request fails without an HTTP response, read `%LOCALAPPDATA%\GuardianEye\Logs\host-health.log` under the monitor account for details such as DNS, TLS, or timeout errors. Use `-DiagnosticLogPath` to put the log in a different private location writable by that account. Keep its contents private. The output and Application event refer to the log without including the underlying exception.
+
+For unattended checks, register the Application event source once in elevated Windows PowerShell using `New-EventLog -LogName Application -Source GuardianEyeHealth`. In Task Scheduler, run the script with Windows PowerShell and the verified arguments plus `-EventLog`, every five minutes. Use the Lens account and choose **Do not start a new instance** if a check is already running. Failures exit with code 1 and produce Application event **4601** under source **GuardianEyeHealth**. Set up your event-log monitor to notify on that source and ID. Verify one failure in a staging run by passing an unrealistically high free-space threshold, then repeat with the real threshold and check for exit code 0.
+
+Also configure an independent HTTPS monitor to check the public `/healthz` from outside the household and notify the operator on repeated failures. It should expect HTTP 200 with a JSON `status` of `ok`. The outside monitor covers outages that prevent Windows from running tasks or sending events.
+
 ## 8. Host replacement recovery
 
-Use this sequence to restore GuardianEye on a replacement host:
-
-1. Install PostgreSQL 17, the .NET SDK, Tailscale, rclone and Git. Clone the repository.
-2. `setup-pets-database.ps1` to create the database, the `guardianeye` role and empty tables.
-3. `rclone config`: recreate `gdrive` and `gdrive-crypt` with the saved crypt password and salt.
-4. Download the newest dump from `gdrive-crypt:<backup-folder>/db` and the folder `documents` into `<DocumentRoot>`.
-5. As `postgres`, restore the dump over the new database with `pg_restore --clean --if-exists -d guardianeye`. Do not use `--no-owner` here, so the `guardianeye` role keeps ownership.
-6. Re-enter Gateway User Secrets and set the `GuardianEye__Database__ConnectionStringSecretId` user environment variable; restore the shared connection string to Bitwarden.
-7. Run `install-gateway-service.ps1` (elevated), then re-enable Funnel.
-8. Run `restore-test.ps1`-style row counts against the restored data, and make an authorized request from a client.
-
-If the host name or public URL changes, update the Auth0 API identifier, `Gateway:Audience` and `Gateway:PublicUrl` to match, then reconnect each account.
+Follow the [disaster recovery runbook](disaster-recovery.md) after host loss or a Windows reinstall. For a planned move, see the [mini-PC migration runbook](mini-pc-migration.md).
 
 ## 9. Open items
 

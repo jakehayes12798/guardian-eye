@@ -143,4 +143,16 @@ public class VersionTests
         Assert.True(GatewayPolicy.Allows("write", "complete_health_reminder"));
         Assert.True(GatewayPolicy.Allows("write", "dismiss_health_reminder"));
     }
+
+    [Fact]
+    public void Credit_report_tools_follow_the_gateway_read_and_write_scopes()
+    {
+        Assert.True(GatewayPolicy.Allows("read", "list_credit_reports"));
+        Assert.True(GatewayPolicy.Allows("read", "get_credit_report_data"));
+        Assert.True(GatewayPolicy.Allows("read", "search_credit_report_data"));
+        Assert.False(GatewayPolicy.Allows("read", "start_credit_report_import"));
+        Assert.False(GatewayPolicy.Allows("read", "delete_credit_report"));
+        Assert.True(GatewayPolicy.Allows("write", "start_credit_report_import"));
+        Assert.True(GatewayPolicy.Allows("write", "delete_credit_report"));
+    }
 }

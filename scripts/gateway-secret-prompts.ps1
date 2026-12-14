@@ -3,6 +3,7 @@
 # adds, renames, or removes a Gateway BWS secret/project ID requirement.
 $script:GatewayBwsIdentifierManifest = @{
     Database = 'GuardianEye:Database:ConnectionStringSecretId'
+    Documents = 'GuardianEye:Documents:EncryptionKeySecretId'
     Epic = @{
         ClientIdSecretId = 'GuardianEye:Epic:ClientIdSecretId'
         ClientSecretId = 'GuardianEye:Epic:ClientSecretId'
@@ -74,6 +75,10 @@ function Get-GatewayBwsIdentifierRequirements {
 
     & $add $script:GatewayBwsIdentifierManifest.Database 'database connection secret'
 
+    # Document encryption is enabled by its key reference and can be reprompted when configured.
+    if (-not [string]::IsNullOrWhiteSpace($Secrets[$script:GatewayBwsIdentifierManifest.Documents])) {
+        & $add $script:GatewayBwsIdentifierManifest.Documents 'document encryption key reference'
+    }
     # Plaid is configured when any of its direct client ID or required BWS references is present.
     # Prompt for the complete set so a partial setup cannot reach the installer.
     $plaidConfigured = @(

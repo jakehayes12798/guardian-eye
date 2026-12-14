@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Import;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Models;
 using Microsoft.EntityFrameworkCore;
@@ -8,8 +9,13 @@ using Microsoft.EntityFrameworkCore;
 namespace GuardianEye.Lens.Pets.Services;
 
 /// <summary>Imports filenames from the configured Pending folder into the private content-addressed store.</summary>
-public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string root)
+public class DocumentStore(
+    IDbContextFactory<PetsDbContext> dbFactory,
+    string root,
+    DocumentFiles? documentFiles = null
+)
 {
+    private readonly DocumentFiles _files = documentFiles ?? new();
     private static readonly Dictionary<string, string> AllowedTypes = new(
         StringComparer.OrdinalIgnoreCase
     )
@@ -153,7 +159,10 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
             bytes,
             notes
         );
-        MoveToProcessed(sourcePath, processedRoot, fileName);
+        if (_files.EncryptionEnabled)
+            File.Delete(sourcePath);
+        else
+            MoveToProcessed(sourcePath, processedRoot, fileName);
         return (doc, alreadyImported);
     }
 
@@ -179,6 +188,8 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
         );
         if (existing is not null)
         {
+            if (_files.EncryptionEnabled)
+                await _files.VerifyOrRestoreAsync(root, existing.StoragePath, bytes, hash);
             var before = new
             {
                 existing.Id,
@@ -223,36 +234,7 @@ public class DocumentStore(IDbContextFactory<PetsDbContext> dbFactory, string ro
                 $"The stored file path '{destination}' escaped the private '{domain}' document folder."
             );
 
-        if (File.Exists(destination))
-        {
-            var destinationInfo = new FileInfo(destination);
-            if (
-                (destinationInfo.Attributes & FileAttributes.ReparsePoint) != 0
-                || destinationInfo.ResolveLinkTarget(returnFinalTarget: true) is not null
-            )
-                throw new InvalidOperationException(
-                    $"Stored file '{destination}' must not be a symbolic link or reparse point. Inspect the private document store before retrying."
-                );
-            var existingHash = Convert
-                .ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(destination)))
-                .ToLowerInvariant();
-            if (!string.Equals(hash, existingHash, StringComparison.Ordinal))
-                throw new IOException(
-                    $"The stored file '{destination}' already exists with different content; inspect the document store before retrying."
-                );
-        }
-        else
-        {
-            await using var output = new FileStream(
-                destination,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                81920,
-                useAsync: true
-            );
-            await output.WriteAsync(bytes);
-        }
+        await _files.WriteAsync(destination, bytes, hash);
 
         var doc = new SourceDocument
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,6 +6,7 @@ using System.Threading.RateLimiting;
 using GuardianEye.Core;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Import;
 using GuardianEye.Core.Logging;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
@@ -24,6 +26,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -33,6 +36,13 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Serilog;
 using Serilog.Events;
+
+static void LoadServiceConfiguration(IConfigurationBuilder configuration)
+{
+    // The installer points the Gateway at its locked-down settings file.
+    if (Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is { Length: > 0 } path)
+        configuration.AddJsonFile(path, optional: false, reloadOnChange: false);
+}
 
 // --== Dev helper: mint a local test token (Development only, loopback only) ==-- //
 if (args.Contains("--mint-dev-token"))
@@ -46,6 +56,85 @@ if (args.Contains("--mint-dev-token"))
         args.SkipWhile(a => a != "--mint-dev-token").Skip(1).FirstOrDefault() ?? "dev-user";
     Console.WriteLine(DevTokens.Mint(opts, subject));
     return;
+}
+
+if (args.Contains("--encrypt-document-store") || args.Contains("--verify-document-store"))
+{
+    var documentBuilder = Host.CreateApplicationBuilder();
+    documentBuilder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+    LoadServiceConfiguration(documentBuilder.Configuration);
+    var root =
+        documentBuilder.Configuration["GuardianEye:Documents:Root"]
+        ?? "C:/Dev/guardianeye-documents";
+    var files = DocumentFiles.FromConfiguration(documentBuilder.Configuration);
+    var encrypt = args.Contains("--encrypt-document-store");
+    if (encrypt && !files.EncryptionEnabled)
+        throw new InvalidOperationException(
+            "Set GuardianEye:Documents:EncryptionKeySecretId before running --encrypt-document-store."
+        );
+    var connection = DatabaseConnection.Resolve(
+        documentBuilder.Configuration,
+        "GuardianEye.Gateway"
+    );
+    documentBuilder.Services.AddPetsLens(connection, root, files);
+    documentBuilder.Services.AddHealthLens(connection, root, files);
+    using var documentHost = documentBuilder.Build();
+    await using var pets = await documentHost
+        .Services.GetRequiredService<IDbContextFactory<PetsDbContext>>()
+        .CreateDbContextAsync();
+    await using var health = await documentHost
+        .Services.GetRequiredService<IDbContextFactory<HealthDbContext>>()
+        .CreateDbContextAsync();
+    var completed = 0;
+    var failed = 0;
+    await ProcessDocumentsAsync(pets.SourceDocuments.AsNoTracking());
+    await ProcessDocumentsAsync(health.SourceDocuments.AsNoTracking());
+    Console.WriteLine($"Document store: {completed} verified, {failed} failed.");
+    Environment.ExitCode = failed == 0 ? 0 : 1;
+    return;
+
+    async Task ProcessDocumentsAsync(IQueryable<SourceDocument> documents)
+    {
+        await foreach (var doc in documents.AsAsyncEnumerable())
+        {
+            try
+            {
+                var path = DocumentFiles.ResolveStoredPath(root, doc.StoragePath);
+                if (encrypt)
+                    await files.UpgradeAsync(path, doc.Sha256);
+                else
+                    await files.ReadAsync(path, doc.Sha256);
+                completed++;
+            }
+            catch (Exception ex)
+                when (ex
+                        is IOException
+                            or InvalidOperationException
+                            or UnauthorizedAccessException
+                            or FormatException
+                )
+            {
+                failed++;
+                var remedy = ex switch
+                {
+                    DocumentFileException safe => safe.Message,
+                    FileNotFoundException or DirectoryNotFoundException =>
+                        "The referenced payload is missing. Restore it from backup or reimport the original file.",
+                    UnauthorizedAccessException =>
+                        "The document file is inaccessible. Check the document store folder permissions and run verification again.",
+                    InvalidOperationException =>
+                        "The document key is unavailable. Configure the original Bitwarden document key and retry.",
+                    FormatException =>
+                        "The document digest is malformed. Check the database reference against the source backup.",
+                    _ =>
+                        $"The file read or replacement failed (I/O error 0x{ex.HResult:X8}). Check the document volume and permissions, then retry.",
+                };
+                Console.Error.WriteLine(
+                    $"Stored document {doc.Id} could not be verified. {remedy}"
+                );
+            }
+        }
+    }
 }
 
 // --== Administrative: bring every schema up to date (run on the PC, like the Lenses' own --migrate) ==-- //
@@ -100,12 +189,7 @@ builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
 // Run as a Windows service when installed as one (a no-op when run from a console).
 builder.Host.UseWindowsService();
 
-// The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
-if (
-    Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is
-    { Length: > 0 } serviceConfigPath
-)
-    builder.Configuration.AddJsonFile(serviceConfigPath, optional: false, reloadOnChange: false);
+LoadServiceConfiguration(builder.Configuration);
 
 var options = GatewayOptions.From(builder.Configuration);
 if (args.Contains("--verify-setup"))
@@ -188,8 +272,9 @@ builder.WebHost.UseUrls(options.ListenUrl);
 var connectionString = DatabaseConnection.Resolve(builder.Configuration, "GuardianEye.Gateway");
 var documentRoot =
     builder.Configuration["GuardianEye:Documents:Root"] ?? "C:/Dev/guardianeye-documents";
-builder.Services.AddPetsLens(connectionString, documentRoot);
-builder.Services.AddHealthLens(connectionString, documentRoot);
+var documentFiles = DocumentFiles.FromConfiguration(builder.Configuration);
+builder.Services.AddPetsLens(connectionString, documentRoot, documentFiles);
+builder.Services.AddHealthLens(connectionString, documentRoot, documentFiles);
 builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
 builder.Services.AddFinanceLens(connectionString, builder.Configuration);
 var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
@@ -302,6 +387,19 @@ builder.Services.AddRateLimiter(o =>
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }
+            )
+    );
+    o.AddPolicy(
+        "credit-report-import",
+        context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                CallerPartition(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }
@@ -638,6 +736,149 @@ app.MapPost(
     )
     .AllowAnonymous()
     .RequireRateLimiting("plaid-webhook");
+
+app.MapGet(
+        "/finance/credit-report/import",
+        (HttpContext c) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            return Results.Content(
+                CreditReportImportPage.Upload((string)c.Items[cspNonceKey]!),
+                "text/html; charset=utf-8"
+            );
+        }
+    )
+    .AllowAnonymous()
+    .RequireRateLimiting("credit-report-import");
+app.MapPost(
+        "/finance/credit-report/preview",
+        async (HttpContext c, CreditReportImportFlow flow) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            try
+            {
+                var (state, pdf) = await CreditReportUploadReader.ReadAsync(
+                    c.Request,
+                    c.RequestAborted
+                );
+                var preview = await flow.PreviewAsync(state, pdf);
+                return Results.Content(
+                    CreditReportImportPage.Preview(preview),
+                    "text/html; charset=utf-8"
+                );
+            }
+            catch (CreditReportImportException exception)
+            {
+                return Results.Content(
+                    CreditReportImportPage.Message("Report not imported", exception.Message),
+                    "text/html; charset=utf-8",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+            }
+        }
+    )
+    .AllowAnonymous()
+    .WithMetadata(
+        new RequestSizeLimitAttribute(CreditReportImportFlow.MaximumPdfBytes + 256 * 1024)
+    )
+    .RequireRateLimiting("credit-report-import");
+app.MapPost(
+        "/finance/credit-report/confirm",
+        async (HttpContext c, CreditReportImportFlow flow) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            try
+            {
+                var form = await CreditReportConfirmationForm.ReadAsync(
+                    c.Request,
+                    c.RequestAborted
+                );
+                if (
+                    !string.Equals(
+                        form["reviewed"].FirstOrDefault(),
+                        "true",
+                        StringComparison.Ordinal
+                    )
+                )
+                    return Results.Content(
+                        CreditReportImportPage.Message(
+                            "Report not saved",
+                            "Confirm that you reviewed the extracted text before saving."
+                        ),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status400BadRequest
+                    );
+                if (
+                    !DateOnly.TryParseExact(
+                        form["reportDate"].FirstOrDefault(),
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var reportDate
+                    )
+                )
+                    return Results.Content(
+                        CreditReportImportPage.Message(
+                            "Report not saved",
+                            "Enter the report's as-of date in the date field, then try again."
+                        ),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status400BadRequest
+                    );
+
+                if (
+                    !int.TryParse(
+                        form["pageCount"].FirstOrDefault(),
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out var pageCount
+                    ) || pageCount is < 1 or > CreditReportPdfParser.MaximumPages
+                )
+                    throw new CreditReportImportException(
+                        $"The review form must include between 1 and {CreditReportPdfParser.MaximumPages} report pages."
+                    );
+                var pages = Enumerable
+                    .Range(0, pageCount)
+                    .Select(index => form[$"page_{index}"].FirstOrDefault() ?? "")
+                    .ToArray();
+                var result = await flow.ConfirmAsync(
+                    form["draftToken"].FirstOrDefault(),
+                    form["bureau"].FirstOrDefault(),
+                    reportDate,
+                    pages
+                );
+                var message = result.WasDuplicate
+                    ? $"This report was already saved. No duplicate was created (report id: {result.ReportId})."
+                    : $"The reviewed report was saved (report id: {result.ReportId}). The source PDF was not retained.";
+                return Results.Content(
+                    CreditReportImportPage.Message("Report saved", message),
+                    "text/html; charset=utf-8"
+                );
+            }
+            catch (CreditReportImportException exception)
+            {
+                return Results.Content(
+                    CreditReportImportPage.Message("Report not saved", exception.Message),
+                    "text/html; charset=utf-8",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+            }
+        }
+    )
+    .AllowAnonymous()
+    .WithMetadata(
+        new RequestSizeLimitAttribute(16 * 1024 * 1024),
+        new RequestFormLimitsAttribute
+        {
+            ValueLengthLimit = CreditReportPdfParser.MaximumTextCharacters,
+            ValueCountLimit = CreditReportPdfParser.MaximumPages + 8,
+        }
+    )
+    .RequireRateLimiting("credit-report-import");
+
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser).RequireRateLimiting("mcp");
 

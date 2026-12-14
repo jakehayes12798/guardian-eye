@@ -33,3 +33,4 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0020 | Mobile tracker summaries in the Health Lens | Proposed (review before Android import) |
 | 0021 | Self-reported health facts and claims | Accepted |
 | 0022 | Named health-system definitions | Proposed |
+| 0023 | Student-loan liability ingestion and provider boundary | Proposed (provider access and institution coverage unverified) |

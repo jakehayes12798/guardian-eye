@@ -87,7 +87,7 @@ public sealed class PlaidSyncRetryService(
                     id,
                     failures,
                     wait,
-                    ex.Message
+                    PlaidWebLink.GetSafeSyncFailure(ex)
                 );
             }
         }
@@ -109,7 +109,10 @@ public sealed class PlaidSyncRetryService(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    Log.Warning("Scheduled Plaid sync pass failed: {Reason}", ex.Message);
+                    Log.Warning(
+                        "Scheduled Plaid sync pass failed: {Reason}",
+                        PlaidWebLink.GetSafeSyncFailure(ex)
+                    );
                 }
                 await Task.Delay(Interval, stoppingToken);
             }
