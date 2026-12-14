@@ -51,4 +51,4 @@ Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehay
 
 If project access prevents a status update, report the issue number and the needed status change in the handoff.
 
-When working on GuardianEye, do not use HRM tools for any reason.
+When working on GuardianEye, use the `gh` CLI - do not use HRM tools for any reason.
