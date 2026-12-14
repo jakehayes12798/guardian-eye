@@ -10,7 +10,11 @@ namespace GuardianEye.Tests;
 [Collection("db")]
 public sealed class MobileDeviceTests(DbFixture fx)
 {
-    private async Task<MobileSession?> Check(string login, string? session)
+    private async Task<MobileSession?> Check(
+        string login,
+        string? session,
+        Action<string>? reject = null
+    )
     {
         var parts = login.Split('|', 2);
         var identity = new ClaimsIdentity(
@@ -25,7 +29,8 @@ public sealed class MobileDeviceTests(DbFixture fx)
             new ClaimsPrincipal(identity),
             "sid",
             "android",
-            default
+            default,
+            reject
         );
     }
 
@@ -39,14 +44,41 @@ public sealed class MobileDeviceTests(DbFixture fx)
         );
     }
 
+    /// <summary>Removing a login invalidates its sessions even after the same login is linked again.</summary>
+    [DbFact]
+    public async Task Unlink_preserves_session_tombstones()
+    {
+        var owner = fx.NewPerson();
+        var session = Assert.IsType<MobileSession>(await Check(owner.Login, "first"));
+        Assert.NotNull(await Check(owner.Login, "second"));
+        await For(session).RevokeDevice(session.Id, default);
+        await using var db = fx.Core();
+        await db.PersonAccounts.Where(a => a.Id == session.AccountId).ExecuteDeleteAsync();
+        Assert.Null(await Check(owner.Login, "second"));
+        db.PersonAccounts.Add(
+            new PersonAccount
+            {
+                PersonId = owner.Id,
+                Login = owner.Login,
+                HouseholdId = fx.HouseholdId,
+            }
+        );
+        await db.SaveChangesAsync();
+        Assert.Null(await Check(owner.Login, "first"));
+        Assert.Null(await Check(owner.Login, "second"));
+        Assert.NotNull(await Check(owner.Login, "fresh"));
+    }
+
     /// <summary>Registration is idempotent, login-specific and permanently rejects a revoked session.</summary>
     [DbFact]
     public async Task Revocation_survives_renewal_and_cannot_target_another_member()
     {
         var a = fx.NewPerson();
         var b = fx.NewPerson();
-        Assert.Null(await Check(a.Login, null));
-        Assert.Null(await Check("https://example.invalid/|unknown", "session"));
+        var causes = new List<string>();
+        Assert.Null(await Check(a.Login, null, causes.Add));
+        Assert.Null(await Check("https://example.invalid/|unknown", "session", causes.Add));
+        Assert.Equal(["missing-session-claim", "unlinked-login"], causes);
         var first = Assert.IsType<MobileSession>(await Check(a.Login, "session-one"));
         Assert.Equal(first, await Check(a.Login, "session-one"));
         var second = Assert.IsType<MobileSession>(await Check(a.Login, "session-two"));
@@ -69,7 +101,8 @@ public sealed class MobileDeviceTests(DbFixture fx)
         await tools.RenameDevice(second.Id, "Tablet", default);
         Assert.Contains("Tablet", await tools.ListDevices(default));
         await tools.RevokeDevice(second.Id, default);
-        Assert.Null(await Check(a.Login, "session-two"));
+        Assert.Null(await Check(a.Login, "session-two", causes.Add));
+        Assert.Equal("revoked-or-relinked-session", causes.Last());
         Assert.DoesNotContain("Tablet", await tools.ListDevices(default));
         Assert.Equal(first, await Check(a.Login, "session-one"));
         Assert.Equal(other, await Check(b.Login, "session-one"));
