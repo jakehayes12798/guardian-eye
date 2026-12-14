@@ -433,11 +433,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
 
                 original.IsCurrent = false;
                 original.SupersededAt = DateTimeOffset.UtcNow;
-                var otherProvider = new GuardianEye.Lens.Health.Models.Provider
-                {
-                    HouseholdId = fixture.HouseholdId,
-                    Name = "Synthetic other provider",
-                };
+                var otherProvider = fixture.NewHealthProvider("Synthetic other provider");
                 health.Providers.Add(otherProvider);
                 health.Resources.Add(
                     new GuardianEye.Lens.Health.Models.HealthResource
@@ -518,11 +514,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
                 var healthRecord = await health.Resources.SingleAsync(r => r.Id == recordId);
                 healthRecord.Sensitivity = GuardianEye.Lens.Health.Models.Sensitivity.Sensitive;
                 healthRecord.IsCurrent = false;
-                var provider = new GuardianEye.Lens.Health.Models.Provider
-                {
-                    HouseholdId = fixture.HouseholdId,
-                    Name = "Synthetic updated provider",
-                };
+                var provider = fixture.NewHealthProvider("Synthetic updated provider");
                 health.Providers.Add(provider);
                 health.Resources.Add(
                     new GuardianEye.Lens.Health.Models.HealthResource

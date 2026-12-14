@@ -556,11 +556,7 @@ public sealed class CareReminderTests(DbFixture fx)
     {
         var owner = fx.NewPerson("LongReminderIdentity");
         var fhirId = new string('f', 200);
-        var provider = new Provider
-        {
-            HouseholdId = fx.HouseholdId,
-            Name = "Synthetic long identity provider " + Guid.NewGuid().ToString("N"),
-        };
+        var provider = fx.NewHealthProvider("Synthetic long identity provider");
         await using (var health = fx.Health())
         {
             health.Providers.Add(provider);

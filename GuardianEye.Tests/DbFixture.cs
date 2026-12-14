@@ -107,6 +107,10 @@ public sealed class DbFixture : IDisposable
 
     public PetsDbContext Pets() => Get<IDbContextFactory<PetsDbContext>>().CreateDbContext();
 
+    /// <summary>Builds a provider that can be saved repeatedly in a reusable scratch household.</summary>
+    internal GuardianEye.Lens.Health.Models.Provider NewHealthProvider(string label) =>
+        new() { HouseholdId = HouseholdId, Name = label + " " + Guid.NewGuid().ToString("N") };
+
     /// <summary>Creates a person and a login for them; returns both.</summary>
     public (Guid Id, string Login, string Name) NewPerson(string prefix = "P")
     {

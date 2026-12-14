@@ -54,8 +54,15 @@ public static class FhirR4
         }
     }
 
-    public static OperationOutcome Validate(Resource resource) =>
-        Validator.Value.Validate(resource);
+    // Firely builds and caches schemas lazily, including profiles shared by different resources.
+    private static readonly Lock ValidationLock = new();
+
+    /// <summary>Validates a resource without overlapping access to the shared R4 schema cache.</summary>
+    public static OperationOutcome Validate(Resource resource)
+    {
+        lock (ValidationLock)
+            return Validator.Value.Validate(resource);
+    }
 
     private static Validator CreateValidator()
     {
