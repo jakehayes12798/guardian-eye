@@ -18,17 +18,13 @@ public static class VaultSecrets
         if (secretId is not { Length: > 0 })
             return null;
 
-        return ReadValue(
-            secretId,
-            what,
-            id =>
-            {
-                var fromVault = new ConfigurationBuilder()
-                    .AddSecretsManager([new SecretMapping(id, "Secret")])
-                    .Build();
-                return fromVault["Secret"];
-            }
-        );
+        return ReadValue(secretId, what, id =>
+        {
+            var fromVault = new ConfigurationBuilder()
+                .AddSecretsManager([new SecretMapping(id, "Secret")])
+                .Build();
+            return fromVault["Secret"];
+        });
     }
 
     internal static string? ReadValue(
