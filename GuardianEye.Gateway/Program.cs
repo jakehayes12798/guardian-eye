@@ -35,6 +35,13 @@ using ModelContextProtocol.Server;
 using Serilog;
 using Serilog.Events;
 
+static void LoadServiceConfiguration(IConfigurationBuilder configuration)
+{
+    // The installer points the Gateway at its locked-down settings file.
+    if (Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is { Length: > 0 } path)
+        configuration.AddJsonFile(path, optional: false, reloadOnChange: false);
+}
+
 // --== Dev helper: mint a local test token (Development only, loopback only) ==-- //
 if (args.Contains("--mint-dev-token"))
 {
@@ -53,6 +60,7 @@ if (args.Contains("--encrypt-document-store") || args.Contains("--verify-documen
 {
     var documentBuilder = Host.CreateApplicationBuilder();
     documentBuilder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
+    LoadServiceConfiguration(documentBuilder.Configuration);
     var root =
         documentBuilder.Configuration["GuardianEye:Documents:Root"]
         ?? "C:/Dev/guardianeye-documents";
@@ -179,12 +187,7 @@ builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
 // Run as a Windows service when installed as one (a no-op when run from a console).
 builder.Host.UseWindowsService();
 
-// The service has no User Secrets; scripts/install-gateway-service.ps1 writes a locked-down settings file and points this variable at it.
-if (
-    Environment.GetEnvironmentVariable("GUARDIANEYE_GATEWAY_CONFIG") is
-    { Length: > 0 } serviceConfigPath
-)
-    builder.Configuration.AddJsonFile(serviceConfigPath, optional: false, reloadOnChange: false);
+LoadServiceConfiguration(builder.Configuration);
 
 var minimumLevel = builder.Environment.IsProduction()
     ? LogEventLevel.Information

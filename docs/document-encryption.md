@@ -14,7 +14,7 @@ protection. Pending files are plaintext staging inputs until a successful import
    protected settings file. The key value stays in Bitwarden.
 3. With the normal database connection, document root, and BWS machine credential available, run
    `dotnet run --project GuardianEye.Gateway -- --encrypt-document-store`. This verifies each database
-   reference and replaces matching legacy plaintext files in place. It can be resumed with the same
+   reference and replaces matching legacy plaintext files in place. When running against an installed Gateway, set the existing GUARDIANEYE_GATEWAY_CONFIG environment variable to its protected settings file so the command uses the installed database, root, and key reference. It can be resumed with the same
    key after an interruption. If a file fails verification, restore it from backup before retrying.
 4. Run `dotnet run --project GuardianEye.Gateway -- --verify-document-store` and check that no files
    failed. Reinstall the Gateway with the configured reference, republish or restart the Lenses, and
