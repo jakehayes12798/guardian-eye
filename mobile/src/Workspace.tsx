@@ -1,3 +1,4 @@
+import { Household } from "./Household";
 import { Activity } from "./Activity";
 import { Home } from "./Home";
 import { Lenses } from "./Lenses";
@@ -34,6 +35,7 @@ export type Screen = {
   open: (tab: Tab, detail?: string) => void;
 };
 function Content(screen: Screen) {
+  if (screen.tab === "Household") return <Household {...screen} />;
   if (screen.tab === "Activity") return <Activity {...screen} />;
   if (screen.tab === "Home") return <Home {...screen} />;
   if (screen.tab === "Lenses") return <Lenses {...screen} />;
