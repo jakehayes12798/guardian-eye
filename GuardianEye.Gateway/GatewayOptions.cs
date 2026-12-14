@@ -282,9 +282,7 @@ public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformati
             if (!scopes.Contains(GatewayPolicy.WriteScope))
                 access = "read";
         }
-        ((ClaimsIdentity)clone.Identity!).AddClaim(
-            new Claim(GatewayPolicy.AccessClaim, access)
-        );
+        ((ClaimsIdentity)clone.Identity!).AddClaim(new Claim(GatewayPolicy.AccessClaim, access));
         return Task.FromResult(clone);
     }
 }
