@@ -39,10 +39,10 @@ public static class HealthServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers connecting an Epic record from chat (ADR-0019). Only the gateway calls this: it serves the /epic/callback route the
+    /// Registers connecting an Epic record from chat (ADR-0019). Only the gateway calls this: it serves the /health-systems/callback route the
     /// sign-in returns to, so a process without that route must not offer the tool. Needs <c>bws</c> and <c>BWS_ACCESS_TOKEN</c>.
     /// </summary>
-    public static IServiceCollection AddEpicWebSignIn(
+    public static IServiceCollection AddHealthSystemSignIn(
         this IServiceCollection services,
         IConfiguration config,
         string documentRoot,
@@ -51,33 +51,33 @@ public static class HealthServiceCollectionExtensions
     {
         // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.
         if (
-            config["GuardianEye:Epic:BwsAccessToken"] is { Length: > 0 } token
+            config["GuardianEye:HealthSystems:BwsAccessToken"] is { Length: > 0 } token
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN"))
         )
             Environment.SetEnvironmentVariable("BWS_ACCESS_TOKEN", token);
-        var options = EpicWebOptions.From(config);
+        var options = HealthSystemOptions.From(config);
         services.AddSingleton(options);
-        services.AddSingleton<EpicSignInStore>();
-        services.AddSingleton<EpicSyncGate>();
-        services.AddSingleton(sp => new EpicConnector(
+        services.AddSingleton<HealthSignInStore>();
+        services.AddSingleton<HealthSyncGate>();
+        services.AddSingleton(sp => new HealthSystemConnector(
             sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
             sp.GetRequiredService<HealthImporter>(),
             documentRoot,
             new BwsRefreshTokenStore(options.TokenProjectId ?? "")
         ));
-        services.AddSingleton(sp => new EpicWebSignIn(
+        services.AddSingleton(sp => new HealthSystemSignIn(
             options,
-            sp.GetRequiredService<EpicSignInStore>(),
+            sp.GetRequiredService<HealthSignInStore>(),
             sp.GetRequiredService<AccessService>(),
             sp.GetRequiredService<IDbContextFactory<HealthDbContext>>(),
             sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
-            sp.GetRequiredService<EpicConnector>(),
+            sp.GetRequiredService<HealthSystemConnector>(),
             new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
             {
                 Timeout = TimeSpan.FromSeconds(60),
             },
             VaultSecrets.ReadAsync,
-            sp.GetRequiredService<EpicSyncGate>()
+            sp.GetRequiredService<HealthSyncGate>()
         ));
         return services;
     }

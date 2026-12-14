@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace GuardianEye.Lens.Health.Services;
 
-/// <summary>Where the rotating Epic refresh tokens live. Each token is a bearer credential for one person's record, so it is never kept in the database.</summary>
+/// <summary>Where the rotating health portal refresh tokens live. Each token is a bearer credential for one person's record, so it is never kept in the database.</summary>
 public interface IRefreshTokenStore
 {
     /// <summary>Stores a new secret and returns its id.</summary>

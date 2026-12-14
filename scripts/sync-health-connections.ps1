@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-  Refreshes every connected Epic record with no sign-in (Health Lens --epic-sync-all), or registers that as a daily task.
+  Refreshes every connected health record with no sign-in (Health Lens --health-sync-all), or registers that as a daily task.
 
 .DESCRIPTION
   Run this after the Health Lens has been published (publish-health-lens.ps1) and a record has been connected once with
-  --epic-connect. The task runs as the current user, so it sees that user's User Secrets and the BWS_ACCESS_TOKEN
+  --health-connect. The task runs as the current user, so it sees that user's User Secrets and the BWS_ACCESS_TOKEN
   user environment variable that Secrets Manager needs (docs/adr/0005-secrets-via-bitwarden-on-host.md).
   The script exits 1 when any connection failed, so Task Scheduler's "Last Run Result" turns non-zero. Check it, or run
-  `dotnet GuardianEye.Lens.Health.dll --epic-status`, to see which connection needs a new sign-in.
+  `dotnet GuardianEye.Lens.Health.dll --health-status`, to see which connection needs a new sign-in.
 
 .PARAMETER Register    Register a daily scheduled task (06:00, runs when the PC is next on if a run was missed) and exit.
 .PARAMETER Unregister  Remove the scheduled task and exit.
@@ -19,7 +19,7 @@ param(
     [switch]$Unregister
 )
 $ErrorActionPreference = 'Stop'
-$taskName = 'GuardianEye Epic sync'
+$taskName = 'GuardianEye Health Sync'
 
 if ($Unregister) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -35,10 +35,10 @@ if ($Register) {
     $trigger = New-ScheduledTaskTrigger -Daily -At 6:00AM
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
-        -Description 'Refresh connected Epic health records without a sign-in' -Force | Out-Null
+        -Description 'Refresh connected health records without a sign-in' -Force | Out-Null
     Write-Host "Registered '$taskName' (daily 06:00, runs as the current user; a missed run starts when the PC is next on)."
     return
 }
 
-& dotnet (Join-Path $LensDir 'GuardianEye.Lens.Health.dll') --epic-sync-all
+& dotnet (Join-Path $LensDir 'GuardianEye.Lens.Health.dll') --health-sync-all
 exit $LASTEXITCODE
