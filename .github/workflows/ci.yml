@@ -27,6 +27,32 @@ jobs:
       - name: Check CSharpier formatting
         run: dotnet csharpier check .
 
+  mobile:
+    runs-on: ubuntu-latest
+    container: node:24-bookworm
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        run: npm install --global pnpm@11.25.0
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check mobile app
+        working-directory: mobile
+        run: pnpm check
+
+      - name: Test mobile authentication and lifecycle
+        working-directory: mobile
+        run: pnpm test
+
+      - name: Export Android bundle
+        working-directory: mobile
+        run: pnpm bundle
+
   github-forms:
     runs-on: ubuntu-latest
     steps:

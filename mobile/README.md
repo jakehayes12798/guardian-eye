@@ -2,7 +2,7 @@
 
 See [ADR 0024](../docs/adr/0024-mobile.md). Use Node 24 and pnpm 11.25.0 in this directory. Run `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm test` and `pnpm bundle`. Without configuration a development build shows setup instructions and makes no gateway requests.
 
-For Android, install Android Studio, the Android SDK and a compatible JDK. Set ANDROID_HOME and JAVA_HOME, enable USB debugging on a test phone, check `adb devices`, then run `pnpm android --device`. Restart Metro with `pnpm start`. Rebuild after changing native dependencies or callback settings. Generated android and ios folders are local build outputs. Regenerate from a clean checkout with `pnpm exec expo prebuild --platform android --no-install`. On macOS with Xcode and the correct signing team, use `pnpm ios --device` for the iOS path.
+Use Android 8.0 (API 26) or newer for the native Auth0 SDK. For Android, install Android Studio, the Android SDK and a compatible JDK. Set ANDROID_HOME and JAVA_HOME, enable USB debugging on a test phone, check `adb devices`, then run `pnpm android --device`. Restart Metro with `pnpm start`. Rebuild after changing native dependencies or callback settings. Generated android and ios folders are local build outputs. Regenerate from a clean checkout with `pnpm exec expo prebuild --platform android --no-install`. On macOS with Xcode and the correct signing team, use `pnpm ios --device` for the iOS path.
 
 Copy .env.example to .env and replace the examples with public settings only. Keep credentials, signing material, tenant configuration files and private data out of source control and build logs. Use separate Auth0 native clients and origins for development and production.
 
@@ -20,6 +20,10 @@ In Auth0 allow **both** callback and logout URLs for each platform. Replace ID w
 Use the Auth0 Universal Login recovery flow for a forgotten password. Cold starts require interactive sign-in. The native credentials manager handles renewal during use. Sign out before handing off a device. Local credentials are cleared before browser logout. If browser logout is interrupted, close the browser session too. Revoke lost-device refresh tokens in Auth0. Access tokens may remain valid until expiry, so remove gateway access immediately for compromised accounts.
 
 Test with two synthetic members. Confirm tools/list and tools/call are limited by scopes and local policy, switch accounts during a slow request, then revoke access and check that returning to the foreground reloads protected data. Never include tokens or request bodies in diagnostics.
+
+## Safe diagnostics
+
+Auth0 sign-in failures retain a sanitized stage and error code in the device diagnostic log (visible through Metro or Android `adb logcat`). The app never logs access tokens, refresh tokens, authorization responses or raw exception messages. Use the stage and code to check callback registration, tenant/API configuration or device secure storage.
 
 ## Shell
 

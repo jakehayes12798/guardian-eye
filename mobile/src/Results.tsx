@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, TextInput, View } from "react-native";
-import { message, type Arguments, type Gateway } from "./gateway";
+import { loadQuery, type Snapshot } from "./query";
+import { type Arguments, type Gateway } from "./gateway";
 import { Action, Card, Label, usePalette } from "./ui";
 
 export type Item = {
@@ -35,29 +36,13 @@ function Query({
 }: Props) {
   const c = usePalette();
   const [filter, setFilter] = useState("");
-  const [items, setItems] = useState<Item[]>();
-  const [error, setError] = useState("");
+  const [{ items, error }, publish] = useState<Snapshot<Item>>({ error: "" });
   const [refresh, setRefresh] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    let live = true;
-    function load() {
-      setError("");
-      setItems(undefined);
-      gateway
-        .call(tool, args)
-        .then((data) => {
-          if (live) setItems(project(data));
-        })
-        .catch((reason) => {
-          if (live) setError(message(reason));
-        });
-    }
-    load();
-    return () => {
-      live = false;
-    };
-  }, [gateway, refresh]);
+  useEffect(
+    () => loadQuery(() => gateway.call(tool, args), project, publish),
+    [gateway, refresh],
+  );
   const matching = items?.filter((item) =>
     (item.title + " " + item.detail)
       .toLowerCase()
