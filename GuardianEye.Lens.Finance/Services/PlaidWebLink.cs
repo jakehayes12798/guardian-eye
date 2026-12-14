@@ -6,6 +6,7 @@ using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 using Serilog;
 
 namespace GuardianEye.Lens.Finance.Services;
@@ -411,7 +412,15 @@ public sealed class PlaidWebLink(
                 : loginRequired
                     ? "Plaid reported ITEM_LOGIN_REQUIRED. Reconnect this bank to resume sync."
                 : $"Transaction sync failed ({ex.GetType().Name}). Check provider and database availability, then retry from the last committed cursor.";
-            Log.Warning("Plaid sync failed: {SafeReason}", reason);
+            var attemptId = Guid.NewGuid();
+            reason += $" Reference {attemptId:D} in the Gateway log.";
+            ex.Data[SyncFailureMessageKey] = reason;
+            Log.Warning(
+                "Plaid sync attempt {SyncAttemptId} failed: {Reason}. Diagnostic: {Diagnostic}",
+                attemptId,
+                reason,
+                DescribeSyncFailure(ex)
+            );
             try
             {
                 await using var failureDb = await financeFactory.CreateDbContextAsync();
@@ -434,6 +443,7 @@ public sealed class PlaidWebLink(
                     failureDb.IngestRuns.Add(
                         new IngestRun
                         {
+                            Id = attemptId,
                             HouseholdId = current.HouseholdId,
                             SubjectId = current.SubjectId,
                             PlaidItemId = current.Id,
@@ -441,7 +451,9 @@ public sealed class PlaidWebLink(
                             StartedAt = startedAt,
                             FinishedAt = DateTimeOffset.UtcNow,
                             Outcome = cancelled ? "cancelled" : "failed",
-                            Warnings = JsonSerializer.Serialize(new[] { reason }),
+                            Warnings = JsonSerializer.Serialize(
+                                new[] { reason, DescribeSyncFailure(ex) }
+                            ),
                         }
                     );
                     await failureDb.SaveChangesAsync();
@@ -451,12 +463,40 @@ public sealed class PlaidWebLink(
             catch (Exception historyError)
             {
                 Log.Warning(
-                    "Plaid sync failure history could not be saved ({ErrorType}). Check database connectivity and access.",
-                    historyError.GetType().Name
+                    "Plaid sync attempt {SyncAttemptId} could not save failure history ({Diagnostic}). Check database connectivity and access.",
+                    attemptId,
+                    DescribeSyncFailure(historyError)
                 );
             }
             throw;
         }
+    }
+
+    private const string SyncFailureMessageKey = "GuardianEye.Plaid.SyncFailureMessage";
+
+    internal static bool HasRecordedSyncFailure(Exception ex) =>
+        ex is not OperationCanceledException && ex.Data.Contains(SyncFailureMessageKey);
+
+    internal static string GetSafeSyncFailure(Exception ex) =>
+        ex.Data[SyncFailureMessageKey] as string
+        ?? $"Transaction sync could not start ({DescribeSyncFailure(ex)}). Check the Gateway log and database access before retrying.";
+
+    private static string DescribeSyncFailure(Exception ex)
+    {
+        if ((ex as PostgresException ?? ex.GetBaseException() as PostgresException) is { } pg)
+        {
+            var constraint = pg.ConstraintName;
+            return SafeIdentifier(constraint)
+                ? $"PostgreSQL {pg.SqlState} constraint {constraint}"
+                : $"PostgreSQL {pg.SqlState}";
+        }
+        if (ex is FinanceSourceException source && SafeIdentifier(source.ErrorCode))
+            return $"Plaid {source.ErrorCode}";
+        return ex.GetType().Name;
+
+        static bool SafeIdentifier(string? value) =>
+            value is { Length: > 0 and <= 63 }
+            && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
     }
 
     private static async Task<PlaidItem?> LockItemAsync(
@@ -560,8 +600,8 @@ public sealed class PlaidWebLink(
                         // The webhook is already acknowledged. The failure is on the item (LastError) and PlaidSyncRetryService retries it.
                         Log.Warning(
                             "Webhook-triggered sync failed for item {ItemId}: {Reason}",
-                            itemId,
-                            ex.Message
+                            id,
+                            GetSafeSyncFailure(ex)
                         );
                     }
                 });

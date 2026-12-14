@@ -578,10 +578,11 @@ public class FinanceTests(DbFixture fx)
             Assert.Null(
                 (await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id)).Cursor
             );
-            Assert.Equal(
-                "failed",
-                (await db.IngestRuns.SingleAsync(r => r.PlaidItemId == item.Id)).Outcome
-            );
+            var failed = await db.IngestRuns.SingleAsync(r => r.PlaidItemId == item.Id);
+            Assert.Equal("failed", failed.Outcome);
+            Assert.Contains("PostgreSQL 23514 constraint " + rejected, failed.Warnings);
+            var savedItem = await db.PlaidItems.AsNoTracking().SingleAsync(i => i.Id == item.Id);
+            Assert.Contains(failed.Id.ToString("D"), savedItem.LastError);
             await using var core = fx.Core();
             Assert.False(
                 await core.FactClaims.AnyAsync(c =>
