@@ -7,3 +7,16 @@ For Android, install Android Studio, the Android SDK and a compatible JDK. Set A
 Copy .env.example to .env and replace the examples with public settings only. Keep credentials, signing material, tenant configuration files and private data out of source control and build logs. Use separate Auth0 native clients and origins for development and production.
 
 For an authorized EAS project, configure the corresponding environment for each profile in eas.json. Use `eas build --platform android --profile development` for a native dev client, `--profile preview` for an internal APK or `--profile production` for a signed Android App Bundle. Manage signing credentials in the release environment. An exported JavaScript bundle alone does not validate an APK, installation or a real session.
+
+## Native sign-in
+
+Register a separate Auth0 Native application per environment. Use Authorization Code with PKCE, no client secret, refresh token rotation, offline access and the existing API audience. Grant the API permissions guardianeye:read and, for authorized writers, guardianeye:write. Set Gateway:MobileClientIds on the server to the public native client IDs before enabling them. Verify the validated JWT includes azp or client_id matching that list. Other clients retain existing policy. Each person still needs a gateway allow-list entry and a linked person account.
+
+In Auth0 allow **both** callback and logout URLs for each platform. Replace ID with app.guardianeye.mobile.dev for development and preview or app.guardianeye.mobile for production. Replace DOMAIN with AUTH0_DOMAIN.
+
+- Android uses `ID.auth0://DOMAIN/android/ID/callback`.
+- iOS uses `ID.auth0://DOMAIN/ios/ID/callback`.
+
+Use the Auth0 Universal Login recovery flow for a forgotten password. Cold starts require interactive sign-in. The native credentials manager handles renewal during use. Sign out before handing off a device. Local credentials are cleared before browser logout. If browser logout is interrupted, close the browser session too. Revoke lost-device refresh tokens in Auth0. Access tokens may remain valid until expiry, so remove gateway access immediately for compromised accounts.
+
+Test with two synthetic members. Confirm tools/list and tools/call are limited by scopes and local policy, switch accounts during a slow request, then revoke access and check that returning to the foreground reloads protected data. Never include tokens or request bodies in diagnostics.

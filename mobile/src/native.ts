@@ -1,0 +1,29 @@
+import Auth0 from "react-native-auth0";
+import Constants from "expo-constants";
+import { fetch } from "expo/fetch";
+import { Gateway } from "./gateway";
+import { session } from "./session";
+
+type Config = {
+  domain: string;
+  clientId: string;
+  audience: string;
+  origin: string;
+  customScheme: string;
+};
+function createClient(config: Config) {
+  const auth = new Auth0({ domain: config.domain, clientId: config.clientId });
+  const account = session(
+    auth.credentialsManager,
+    auth.webAuth,
+    config.audience,
+    config.customScheme,
+  );
+  return {
+    ...account,
+    gateway: (expired: () => void) =>
+      new Gateway(config.origin, account.token, fetch, expired),
+  };
+}
+const config = Constants.expoConfig?.extra?.gateway as Config | undefined;
+export const client = config ? createClient(config) : null;

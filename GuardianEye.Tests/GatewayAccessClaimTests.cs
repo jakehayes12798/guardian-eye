@@ -13,6 +13,7 @@ public class GatewayAccessClaimTests
         new(
             new GatewayOptions
             {
+                MobileClientIds = ["mobile"],
                 Users =
                 [
                     new GatewayUser
@@ -36,6 +37,31 @@ public class GatewayAccessClaimTests
 
     private static string[] AccessClaims(ClaimsPrincipal p) =>
         p.Claims.Where(c => c.Type == GatewayPolicy.AccessClaim).Select(c => c.Value).ToArray();
+
+    /// <summary>A mobile token can only narrow the access granted by the local allow-list.</summary>
+    [Theory]
+    [InlineData("write", "openid", null)]
+    [InlineData("write", "guardianeye:write", null)]
+    [InlineData("write", "guardianeye:read", "read")]
+    [InlineData("read", "guardianeye:read guardianeye:write", "read")]
+    [InlineData("write", "guardianeye:read guardianeye:write", "write")]
+    public async Task Native_tokens_require_matching_scopes(
+        string access,
+        string scopes,
+        string? expected
+    )
+    {
+        foreach (var name in new[] { "azp", "client_id" })
+        {
+            var principal = Principal(
+                "user-1",
+                new Claim(name, "mobile"),
+                new Claim("scope", scopes)
+            );
+            var transformed = await Transformer(access).TransformAsync(principal);
+            Assert.Equal(expected, GatewayPolicy.AccessOf(transformed));
+        }
+    }
 
     [Fact]
     public async Task A_forged_access_claim_is_removed_for_a_person_not_on_the_allow_list()
