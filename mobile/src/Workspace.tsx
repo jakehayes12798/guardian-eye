@@ -1,4 +1,5 @@
 import { Activity } from "./Activity";
+import { SharingOverview } from "./SharingOverview";
 import { Home } from "./Home";
 import { Lenses } from "./Lenses";
 import React, { useEffect, useState } from "react";
@@ -7,10 +8,8 @@ import {
   Image,
   Pressable,
   ScrollView,
-  StatusBar,
   Text,
   View,
-  useColorScheme,
   useWindowDimensions,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -38,6 +37,7 @@ function Content(screen: Screen) {
   if (screen.tab === "Home") return <Home {...screen} />;
   if (screen.tab === "Lenses") return <Lenses {...screen} />;
   const { tab } = screen;
+  if (tab === "Household") return <SharingOverview gateway={screen.gateway} />;
   return (
     <Card>
       <Label kind="heading">{tab}</Label>
@@ -48,7 +48,6 @@ function Content(screen: Screen) {
 export function Workspace({ gateway, logout }: WorkspaceProps) {
   const [state, setState] = useState(initial);
   const c = usePalette();
-  const dark = useColorScheme() === "dark";
   const { width, fontScale } = useWindowDimensions();
   const { tab } = state;
   const detail = state.detail[tab];
@@ -65,7 +64,6 @@ export function Workspace({ gateway, logout }: WorkspaceProps) {
   }, [state]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <ScrollView
         key={tab + ":" + detail}
         contentContainerStyle={{

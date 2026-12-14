@@ -220,7 +220,10 @@ GRANT USAGE ON SCHEMA core, pets, health, finance TO __ROLE__;
 DO $$ DECLARE t record; BEGIN
   FOR t IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('core', 'pets', 'health', 'finance') LOOP
     EXECUTE format('REVOKE ALL ON %I.%I FROM __ROLE__', t.schemaname, t.tablename);
-    IF t.tablename LIKE '\_\_ef\_migrations%' THEN CONTINUE; END IF;
+    IF t.tablename LIKE '\_\_ef\_migrations%' THEN
+      EXECUTE format('GRANT SELECT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
+      CONTINUE;
+    END IF;
     IF t.tablename IN ('change_log', 'grant_event', 'access_log') THEN
       EXECUTE format('GRANT SELECT, INSERT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
     ELSE
