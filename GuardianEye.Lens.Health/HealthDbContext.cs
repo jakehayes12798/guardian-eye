@@ -13,7 +13,7 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
     public DbSet<DataSubject> DataSubjects => Set<DataSubject>();
     public DbSet<SourceDocument> SourceDocuments => Set<SourceDocument>();
     public DbSet<Provider> Providers => Set<Provider>();
-    public DbSet<EpicConnection> EpicConnections => Set<EpicConnection>();
+    public DbSet<HealthConnection> HealthConnections => Set<HealthConnection>();
     public DbSet<HealthResource> Resources => Set<HealthResource>();
     public DbSet<IngestRun> IngestRuns => Set<IngestRun>();
     public DbSet<HealthChangeLogEntry> ChangeLog => Set<HealthChangeLogEntry>();
@@ -41,9 +41,9 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
-        b.Entity<EpicConnection>(e =>
+        b.Entity<HealthConnection>(e =>
         {
-            e.ToTable("epic_connection", Schema);
+            e.ToTable("health_connection", Schema);
             e.HasKey(x => x.Id);
             e.Property(x => x.FhirBase).IsRequired().HasMaxLength(500);
             e.Property(x => x.PatientFhirId).IsRequired().HasMaxLength(200);
@@ -54,7 +54,7 @@ public class HealthDbContext(DbContextOptions<HealthDbContext> options) : DbCont
             e.Property(x => x.Status)
                 .IsRequired()
                 .HasMaxLength(20)
-                .HasDefaultValue(EpicConnection.Active);
+                .HasDefaultValue(HealthConnection.Active);
             e.Property(x => x.LastError).HasMaxLength(1000);
             e.HasOne<Household>()
                 .WithMany()

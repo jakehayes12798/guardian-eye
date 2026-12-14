@@ -92,6 +92,10 @@ foreach ($line in (& $dotnet user-secrets list --project $Project)) {
 }
 if ($secrets.Count -eq 0) { throw 'No User Secrets found. Run this as the same Windows user that set them (elevated), not a different admin account.' }
 
+if ($secrets.Keys | Where-Object { $_ -like 'GuardianEye:Epic:*' }) {
+    throw 'Gateway User Secrets still contain positional portal settings. Run scripts/convert-health-system-secrets.ps1 before installing.'
+}
+
 $connectionStringSecretId = $secrets['GuardianEye:Database:ConnectionStringSecretId']
 if (-not $connectionStringSecretId) { $connectionStringSecretId = $env:GuardianEye__Database__ConnectionStringSecretId }
 if (-not $connectionStringSecretId) {
@@ -128,11 +132,11 @@ function Set-Nested($root, [string]$path, $value) {
     }
     $node[$parts[-1]] = $value
 }
-# Which User Secrets the service receives. The Epic keys let the gateway finish a sign-in started from chat (ADR-0019): ids and addresses only, never a secret's value.
-$EpicKeys = 'GuardianEye:Epic:ClientId', 'GuardianEye:Epic:ClientIdSecretId', 'GuardianEye:Epic:ClientSecretId', 'GuardianEye:Epic:RedirectUri', 'GuardianEye:Epic:TokenProjectId'
+# Which User Secrets the service receives. The health system keys let the gateway finish a sign-in started from chat (ADR-0019): ids and addresses only, never a secret's value.
+$HealthSystemKeys = 'GuardianEye:HealthSystems:ClientId', 'GuardianEye:HealthSystems:ClientIdSecretId', 'GuardianEye:HealthSystems:ClientSecretId', 'GuardianEye:HealthSystems:RedirectUri', 'GuardianEye:HealthSystems:TokenProjectId'
 function Test-Copied([string]$key) {
     $key -like 'Gateway:*' -or $key -like 'GuardianEye:Media:Immich:*' -or $key -in 'GuardianEye:Documents:Root', 'GuardianEye:Documents:EncryptionKeySecretId', 'GuardianEye:HouseholdName', 'GuardianEye:Logging:MinimumLevel', 'GuardianEye:Logging:FilePath' -or
-        $key -in $EpicKeys -or $key -like 'GuardianEye:Epic:Systems:*' -or
+        $key -in $HealthSystemKeys -or $key -like 'GuardianEye:HealthSystems:Systems:*' -or
         $key -like 'GuardianEye:Plaid:*' -or $key -like 'GuardianEye:Oracle:*'
 }
 $pwBytes = New-Object byte[] 32
@@ -150,15 +154,20 @@ if ($secrets['GuardianEye:Documents:EncryptionKeySecretId']) {
     if (-not $bwsToken) { throw 'Document encryption requires BWS_ACCESS_TOKEN. Set it in the installer session, then rerun.' }
     Set-Nested $settings 'GuardianEye:Documents:BwsAccessToken' $bwsToken
 }
-$hasEpicDefaultClient = $secrets.ContainsKey('GuardianEye:Epic:ClientId') -or $secrets.ContainsKey('GuardianEye:Epic:ClientIdSecretId')
-$hasSystemClient = $secrets.Keys | Where-Object { $_ -match '^GuardianEye:Epic:Systems:\d+:(ClientId|ClientIdSecretId)$' } | Select-Object -First 1
-$epicOn = ($hasEpicDefaultClient -or $hasSystemClient) -and $secrets.ContainsKey('GuardianEye:Epic:TokenProjectId')
+$hasHealthDefaultClient = $secrets.ContainsKey('GuardianEye:HealthSystems:ClientId') -or $secrets.ContainsKey('GuardianEye:HealthSystems:ClientIdSecretId')
+. (Join-Path $PSScriptRoot 'gateway-secret-prompts.ps1')
+$hasSystemClient = @(Get-ConfiguredHealthSystemSlugs -Secrets $secrets | Where-Object {
+    $secrets["GuardianEye:HealthSystems:Systems:$($_):ClientId"] -or
+        $secrets["GuardianEye:HealthSystems:Systems:$($_):ClientIdSecretId"]
+}).Count -gt 0
+$healthSystemsOn = (Test-GatewayHealthSystemsConfigured -Secrets $secrets) -and
+    ($hasHealthDefaultClient -or $hasSystemClient) -and $secrets.ContainsKey('GuardianEye:HealthSystems:TokenProjectId')
 $hasPlaidClient = $secrets.ContainsKey('GuardianEye:Plaid:ClientId') -or $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId')
 $plaidOn = $hasPlaidClient -and $secrets.ContainsKey('GuardianEye:Plaid:ClientSecretSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
 if ($plaidOn -and $bwsToken) { Set-Nested $settings 'GuardianEye:Plaid:BwsAccessToken' $bwsToken }
 if ($plaidOn -and -not $bwsToken) { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Plaid keys: linking a bank from chat will fail until you set it and re-run with -SkipPublish.' }
-if ($epicOn) {
-    if ($bwsToken) { Set-Nested $settings 'GuardianEye:Epic:BwsAccessToken' $bwsToken }
+if ($healthSystemsOn) {
+    if ($bwsToken) { Set-Nested $settings 'GuardianEye:HealthSystems:BwsAccessToken' $bwsToken }
     else { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot save health-portal refresh tokens: connecting from chat will fail until you set it and re-run with -SkipPublish.' }
     if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { Write-Warning 'bws.exe is not on PATH. The service needs it on the machine PATH (not only your user PATH).' }
 }
@@ -177,7 +186,7 @@ if ($DryRun) {
             Write-Host "  $key = $v"
         }
     }
-    if ($epicOn) { Write-Host ('  GuardianEye:Epic:BwsAccessToken = ' + $(if ($bwsToken) { '(from BWS_ACCESS_TOKEN)' } else { '(NOT SET)' })) }
+    if ($healthSystemsOn) { Write-Host ('  GuardianEye:HealthSystems:BwsAccessToken = ' + $(if ($bwsToken) { '(from BWS_ACCESS_TOKEN)' } else { '(NOT SET)' })) }
     Write-Host "  GuardianEye:Database:ConnectionString = Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=(new random)"
     $json = $settings | ConvertTo-Json -Depth 10
     Write-Host "JSON shape OK ($($json.Length) characters). Nothing was changed."
@@ -271,8 +280,8 @@ New-Item -ItemType Directory -Force $LogDir | Out-Null
 Set-GuardianEyePrivateFolderAcl -Path $ConfigDir -ServiceAccount $ServiceAcct -ServiceAccess R
 Set-GuardianEyePrivateFolderAcl -Path $InstallDir -InteractiveAccount $InteractiveAcct -InteractiveAccess R -ServiceAccount $ServiceAcct -ServiceAccess RX
 Set-GuardianEyePrivateFolderAcl -Path $LogDir -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
-if ($epicOn -and (Test-Path $docRoot)) {
-    # An Epic sign-in finished by the gateway imports the record: it writes the file to Pending, stores the original under health, and moves it to Processed.
+if ($healthSystemsOn -and (Test-Path $docRoot)) {
+    # A portal sign-in finished by the gateway imports the record: it writes the file to Pending, stores the original under health, and moves it to Processed.
     foreach ($sub in 'Pending', 'Processed', 'health') {
         $dir = Join-Path $docRoot $sub
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -280,7 +289,7 @@ if ($epicOn -and (Test-Path $docRoot)) {
 }
 if (Test-Path $docRoot) {
     Set-GuardianEyePrivateFolderAcl -Path $docRoot -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess R
-    if ($epicOn) {
+    if ($healthSystemsOn) {
         foreach ($sub in 'Pending', 'Processed', 'health') {
             $dir = Join-Path $docRoot $sub
             Set-GuardianEyePrivateFolderAcl -Path $dir -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
