@@ -47,11 +47,8 @@ public class EpicImportTests(DbFixture fx)
         );
         var condition = Assert.Single(records, r => r.ResourceType == "Condition");
         Assert.Contains("Hypertension", condition.Resource);
-        var provenance = Assert.Single(
-            records,
-            r =>
-                r.ResourceType == "Provenance"
-                && r.Resource.Contains("Condition/" + condition.FhirId)
+        var provenance = Assert.Single(records, r =>
+            r.ResourceType == "Provenance" && r.Resource.Contains("Condition/" + condition.FhirId)
         );
         Assert.Contains("DocumentReference/", provenance.Resource);
     }
@@ -245,22 +242,19 @@ public class EpicImportTests(DbFixture fx)
         var claims = await core.FactClaims.Where(c => c.SubjectId == owner.Id).ToListAsync();
         Assert.Equal(2, claims.Count);
         Assert.Empty(await core.FactConflicts.Where(c => c.SubjectId == owner.Id).ToListAsync());
-        Assert.All(
-            claims,
-            claim =>
-            {
-                Assert.DoesNotContain("subject", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("asserter", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("recordedDate", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain(repeatedId, claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("patient-a", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("patient-b", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("patient-c", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("provider-a", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("provider-b", claim.Value, StringComparison.Ordinal);
-                Assert.DoesNotContain("provider-c", claim.Value, StringComparison.Ordinal);
-            }
-        );
+        Assert.All(claims, claim =>
+        {
+            Assert.DoesNotContain("subject", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("asserter", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("recordedDate", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain(repeatedId, claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("patient-a", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("patient-b", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("patient-c", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("provider-a", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("provider-b", claim.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("provider-c", claim.Value, StringComparison.Ordinal);
+        });
         using (DbFixture.As(owner.Login))
         using (
             var currentList = JsonDocument.Parse(
@@ -321,9 +315,8 @@ public class EpicImportTests(DbFixture fx)
             )
             .ToListAsync();
         Assert.Equal(3, claims.Count);
-        var oldClaim = Assert.Single(
-            claims,
-            c => c.FactKey.Contains("synthetic-old-condition") && c.ClaimStatus == "active"
+        var oldClaim = Assert.Single(claims, c =>
+            c.FactKey.Contains("synthetic-old-condition") && c.ClaimStatus == "active"
         );
         var newClaim = Assert.Single(claims, c => c.FactKey.Contains("synthetic-new-condition"));
         Assert.False(oldClaim.IsEffective);
@@ -459,9 +452,8 @@ public class EpicImportTests(DbFixture fx)
         );
         var first = await ImportBundle(owner.Id, prov, "epic-sample-1.json", resources);
         Assert.True(first.Added > 0);
-        Assert.DoesNotContain(
-            first.Warnings,
-            w => w.Contains("fail", StringComparison.OrdinalIgnoreCase)
+        Assert.DoesNotContain(first.Warnings, w =>
+            w.Contains("fail", StringComparison.OrdinalIgnoreCase)
         );
         var second = await ImportBundle(owner.Id, prov, "epic-sample-2.json", resources);
         Assert.Equal(0, second.Added);

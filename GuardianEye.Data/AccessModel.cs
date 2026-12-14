@@ -11,16 +11,11 @@ public static class AccessModel
             Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e,
             string name
         )
-            where T : class =>
-            e.ToTable(
-                name,
-                CoreModel.Schema,
-                t =>
-                {
-                    if (excludeFromMigrations)
-                        t.ExcludeFromMigrations();
-                }
-            );
+            where T : class => e.ToTable(name, CoreModel.Schema, t =>
+            {
+                if (excludeFromMigrations)
+                    t.ExcludeFromMigrations();
+            });
 
         b.Entity<PersonAccount>(e =>
         {

@@ -80,14 +80,11 @@ public sealed class EpicSyncCompatibilityTests
         );
 
         Assert.True(fetched.SearchesRun > 0);
-        Assert.Contains(
-            server.Requests,
-            request =>
-                request.AbsolutePath.EndsWith("/AllergyIntolerance", StringComparison.Ordinal)
+        Assert.Contains(server.Requests, request =>
+            request.AbsolutePath.EndsWith("/AllergyIntolerance", StringComparison.Ordinal)
         );
-        Assert.Contains(
-            server.Requests,
-            request => request.AbsolutePath.EndsWith("/DocumentReference", StringComparison.Ordinal)
+        Assert.Contains(server.Requests, request =>
+            request.AbsolutePath.EndsWith("/DocumentReference", StringComparison.Ordinal)
         );
     }
 
@@ -131,13 +128,11 @@ public sealed class EpicSyncCompatibilityTests
         );
 
         Assert.Equal(3, fetched.SearchesRun);
-        Assert.Contains(
-            server.Requests,
-            request => request.AbsolutePath.EndsWith("/MedicationRequest", StringComparison.Ordinal)
+        Assert.Contains(server.Requests, request =>
+            request.AbsolutePath.EndsWith("/MedicationRequest", StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(
-            server.Requests,
-            request => request.AbsolutePath.EndsWith("/Condition", StringComparison.Ordinal)
+        Assert.DoesNotContain(server.Requests, request =>
+            request.AbsolutePath.EndsWith("/Condition", StringComparison.Ordinal)
         );
     }
 
@@ -163,17 +158,14 @@ public sealed class EpicSyncCompatibilityTests
         );
 
         Assert.Equal(2, fetched.SearchesRun);
-        Assert.Contains(
-            fetched.Resources,
-            r => r.GetRawText().Contains("epic-current-medications", StringComparison.Ordinal)
+        Assert.Contains(fetched.Resources, r =>
+            r.GetRawText().Contains("epic-current-medications", StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(
-            fetched.Resources,
-            r => r.GetRawText().Contains("epic-current-problems", StringComparison.Ordinal)
+        Assert.DoesNotContain(fetched.Resources, r =>
+            r.GetRawText().Contains("epic-current-problems", StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(
-            fetched.Resources,
-            r => r.GetRawText().Contains("epic-current-allergies", StringComparison.Ordinal)
+        Assert.DoesNotContain(fetched.Resources, r =>
+            r.GetRawText().Contains("epic-current-allergies", StringComparison.Ordinal)
         );
     }
 

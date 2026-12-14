@@ -87,8 +87,9 @@ public partial class HealthTools
             r.OptedIn
             && r.Status == CareReminder.Active
             && current.TryGetValue(r.EventKey, out var source)
-            && (r.DueDateIsManual ? r.DueOn : ExplicitDueDate(source.Resource)) is { } due
+            && r.DueOn is { } due
             && due <= today
+            && (r.DueDateIsManual || ExplicitDueDate(source.Resource) == due)
         );
         await access.LogReadAsync(caller, subject.Id, "run_mobile_monitor", sources.Count);
         return count;

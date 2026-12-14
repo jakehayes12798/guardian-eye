@@ -151,10 +151,9 @@ public sealed class EpicConnector(
     )
     {
         fhirBase = fhirBase.TrimEnd('/');
-        var patient =
-            tokens.Patient ?? throw new InvalidOperationException("The response had no 'patient'.");
-        var refresh =
-            tokens.Refresh
+        var patient = tokens.Patient
+            ?? throw new InvalidOperationException("The response had no 'patient'.");
+        var refresh = tokens.Refresh
             ?? throw new InvalidOperationException(
                 "The health system issued no refresh token, so this record cannot be refreshed without signing in. It may not allow persistent access to personal apps."
             );

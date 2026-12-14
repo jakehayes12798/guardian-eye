@@ -15,30 +15,22 @@ public static class CoreModel
     {
         b.Entity<Household>(e =>
         {
-            e.ToTable(
-                "household",
-                Schema,
-                t =>
-                {
-                    if (excludeFromMigrations)
-                        t.ExcludeFromMigrations();
-                }
-            );
+            e.ToTable("household", Schema, t =>
+            {
+                if (excludeFromMigrations)
+                    t.ExcludeFromMigrations();
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).IsRequired().HasMaxLength(200);
         });
 
         b.Entity<DataSubject>(e =>
         {
-            e.ToTable(
-                "data_subject",
-                Schema,
-                t =>
-                {
-                    if (excludeFromMigrations)
-                        t.ExcludeFromMigrations();
-                }
-            );
+            e.ToTable("data_subject", Schema, t =>
+            {
+                if (excludeFromMigrations)
+                    t.ExcludeFromMigrations();
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.DisplayName).IsRequired().HasMaxLength(200);
@@ -57,15 +49,11 @@ public static class CoreModel
 
         b.Entity<SourceDocument>(e =>
         {
-            e.ToTable(
-                "source_document",
-                Schema,
-                t =>
-                {
-                    if (excludeFromMigrations)
-                        t.ExcludeFromMigrations();
-                }
-            );
+            e.ToTable("source_document", Schema, t =>
+            {
+                if (excludeFromMigrations)
+                    t.ExcludeFromMigrations();
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Domain).IsRequired().HasMaxLength(50);
             e.Property(x => x.FileName).IsRequired().HasMaxLength(500);
@@ -85,15 +73,11 @@ public static class CoreModel
 
         b.Entity<CareReminder>(e =>
         {
-            e.ToTable(
-                "care_reminder",
-                Schema,
-                t =>
-                {
-                    if (excludeFromMigrations)
-                        t.ExcludeFromMigrations();
-                }
-            );
+            e.ToTable("care_reminder", Schema, t =>
+            {
+                if (excludeFromMigrations)
+                    t.ExcludeFromMigrations();
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Domain).IsRequired().HasMaxLength(30);
             e.Property(x => x.EventKey).IsRequired().HasMaxLength(500);

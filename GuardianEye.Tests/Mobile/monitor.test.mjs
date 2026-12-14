@@ -53,7 +53,15 @@ test("review binds the frequency and exact consent version", async () => {
 });
 test("foreground result omits source details, distinguishes a pause and rejects bad counts", () => {
   assert.deepEqual(signal([]), []);
-  assert.match(signal([{ state: "paused", due: null }])[0], /paused/);
+  const reference = "0123456789abcdef0123456789abcdef";
+  assert.match(
+    signal([{ state: "paused", due: null, reference }])[0],
+    /paused.*operator.*01234567/,
+  );
+  assert.doesNotMatch(
+    signal([{ state: "paused", due: null, reference: "private" }])[0],
+    /private/,
+  );
   assert.deepEqual(signal([{ state: "active", due: 2, item: "synthetic" }]), [
     "2 opted-in Health reminders due today or overdue.",
   ]);

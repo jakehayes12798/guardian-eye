@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { requireOptionalNativeModule } from "expo";
-import { describe, type CapabilityState } from "./deviceStatus";
+import { inspectCapabilities, type CapabilityState } from "./deviceStatus";
 import { Card, Label } from "./ui";
 const adapter = requireOptionalNativeModule<{
   inspect(): Promise<CapabilityState>;
@@ -11,16 +11,10 @@ export function Capabilities() {
   useEffect(() => {
     let active = true;
     async function check() {
-      try {
-        if (!adapter) throw Error();
-        const result = await adapter.inspect();
-        if (active) setStatus(describe(result));
-      } catch {
-        if (active)
-          setStatus([
-            "Android could not report capability status. Update the native build and reopen Household.",
-          ]);
-      }
+      const statuses = await inspectCapabilities(adapter, (stage, code) =>
+        console.warn("GuardianEye Android diagnostic", { stage, code }),
+      );
+      if (active) setStatus(statuses);
     }
     void check();
     return () => {

@@ -21,6 +21,7 @@ Use the Auth0 Universal Login recovery flow for a forgotten password. Cold start
 
 Test with two synthetic members. Confirm tools/list and tools/call are limited by scopes and local policy, switch accounts during a slow request, then revoke access and check that returning to the foreground reloads protected data. Never include tokens or request bodies in diagnostics.
 
+
 ## Safe diagnostics
 
 Auth0 sign-in failures retain a sanitized stage and error code in the device diagnostic log (visible through Metro or Android `adb logcat`). The app never logs access tokens, refresh tokens, authorization responses or raw exception messages. Use the stage and code to check callback registration, tenant/API configuration or device secure storage.
@@ -41,7 +42,7 @@ A registration represents a login session on a device. Reinstalling or starting 
 | --- | --- | --- |
 | Native sign-in and session renewal | Auth0 native client | Separate Auth0 callback and Keychain |
 | Screen privacy | Capture prevention | Capture prevention and app switcher overlay |
-| OS inspection | Health Connect availability, Usage Access and notification status | No HealthKit or Screen Time requests |
+| OS inspection | Health Connect availability and notification status. Usage Access is disabled | No HealthKit or Screen Time requests |
 | Background collection and push | Awaiting ingestion and delivery contracts | Requires separate entitlements and APNs |
 | Device sessions | Signed session claim | Same claim and gateway checks |
 

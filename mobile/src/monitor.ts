@@ -78,7 +78,8 @@ export function authority(value: unknown) {
       detail:
         timestamp(row.at) +
         " · " +
-        (row.intervalDays === 7 ? "weekly" : "daily"),
+        (row.intervalDays === 7 ? "weekly" : "daily") +
+        referenceHint(row.reference),
     })),
   };
 }
@@ -99,12 +100,20 @@ export async function decide(
     invalid();
 }
 export const emergencyVersion = empty;
+function referenceHint(value: unknown) {
+  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value)
+    ? " Give the gateway operator reference " + value + "."
+    : "";
+}
 export function signal(data: unknown) {
   const list = rows(data);
   if (list.length > 1) invalid();
-  return list.map(({ state, due }) => {
+  return list.map(({ state, due, reference }) => {
     if (state === "paused")
-      return "Check paused. Review Health access and reminder sources before approving again.";
+      return (
+        "Check paused. Review Health access and reminder sources before approving again." +
+        referenceHint(reference)
+      );
     if (
       state !== "active" ||
       typeof due !== "number" ||
