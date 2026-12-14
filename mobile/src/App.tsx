@@ -10,7 +10,8 @@ import {
   Text,
   View,
 } from "react-native";
-import { usePreventScreenCapture } from "expo-screen-capture";
+import { protect } from "./protection";
+import { enforcePrivacy } from "./privacy";
 import { useNetworkState } from "expo-network";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Gateway, message } from "./gateway";
@@ -20,7 +21,18 @@ import { Workspace } from "./Workspace";
 import { shouldReconnectOnResume } from "./lifecycle";
 
 export default function App() {
-  usePreventScreenCapture();
+  const [privacy, setPrivacy] = useState<"checking" | "ready" | "blocked">(
+    "checking",
+  );
+  useEffect(() => {
+    let active = true;
+    void enforcePrivacy(protect).then((state) => {
+      if (active) setPrivacy(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const network = useNetworkState();
   const [active, setActive] = useState(AppState.currentState === "active");
   const [gateway, setGateway] = useState<Gateway>();
@@ -91,6 +103,29 @@ export default function App() {
     active && !!gateway && !offline,
     useColorScheme() === "dark",
   );
+  if (privacy !== "ready")
+    return (
+      <View
+        style={{
+          backgroundColor: "#101f32",
+          flex: 1,
+          justifyContent: "center",
+          padding: 30,
+        }}
+      >
+        {privacy === "checking" ? (
+          <ActivityIndicator color="white" />
+        ) : (
+          <Text
+            accessibilityRole="alert"
+            style={{ fontSize: 18, color: "white" }}
+          >
+            Screen protection failed. Check the device log for GuardianEye
+            privacy diagnostics, then restart the app before signing in.
+          </Text>
+        )}
+      </View>
+    );
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}>
