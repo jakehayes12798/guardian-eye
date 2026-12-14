@@ -84,14 +84,15 @@ public class PetFhirExporterTests
                 "Condition",
                 "Observation",
             ],
-            bundle.Entry.Select(e => e.Resource.TypeName)
+            bundle.Entry.Select(e => Assert.IsAssignableFrom<Resource>(e.Resource).TypeName)
         );
         foreach (var entry in bundle.Entry)
         {
-            var outcome = FhirR4.Validate(entry.Resource);
+            var resource = Assert.IsAssignableFrom<Resource>(entry.Resource);
+            var outcome = FhirR4.Validate(resource);
             Assert.True(
                 outcome.Success,
-                $"{entry.Resource.TypeName}: {string.Join("; ", outcome.Issue.Select(i => i.Details?.Text ?? i.Diagnostics))}"
+                $"{resource.TypeName}: {string.Join("; ", outcome.Issue.Select(i => i.Details?.Text ?? i.Diagnostics))}"
             );
         }
     }
@@ -110,7 +111,11 @@ public class PetFhirExporterTests
         Assert.Equal(urls.Count, bundle.Entry.Count);
         Assert.Equal(
             "urn:uuid:" + patient.Id,
-            Assert.IsType<Observation>(bundle.Entry[5].Resource).Subject.Reference
+            Assert
+                .IsType<ResourceReference>(
+                    Assert.IsType<Observation>(bundle.Entry[5].Resource).Subject
+                )
+                .Reference
         );
         Assert.Contains("urn:uuid:" + patient.Id, urls);
     }

@@ -1,3 +1,4 @@
+import { Handoff } from "./Handoff";
 import React from "react";
 import { available } from "./lensViews";
 import { Results } from "./Results";
@@ -34,6 +35,21 @@ export function Lenses({ gateway, detail, open }: Screen) {
   return (
     <>
       <Label kind="heading">{detail}</Label>
+      {detail === "Finance" && gateway.has("start_credit_report_import") && (
+        <Card>
+          <Label kind="heading">Capture a credit report</Label>
+          <Label>
+            Select a text-based credit report PDF in the browser. Review the
+            extracted text, then confirm or discard it. The link expires after
+            15 minutes.
+          </Label>
+          <Handoff
+            gateway={gateway}
+            kind="report"
+            title="Import a credit report"
+          />
+        </Card>
+      )}
       {options
         .filter((v) => v.lens === detail)
         .map((view) => (

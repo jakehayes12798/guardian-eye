@@ -1,4 +1,5 @@
-import { SharingOverview } from "./SharingOverview";
+import { Household } from "./Household";
+import { Activity } from "./Activity";
 import { Home } from "./Home";
 import { Lenses } from "./Lenses";
 import React, { useEffect, useState } from "react";
@@ -32,10 +33,11 @@ export type Screen = {
   open: (tab: Tab, detail?: string) => void;
 };
 function Content(screen: Screen) {
+  if (screen.tab === "Household") return <Household {...screen} />;
+  if (screen.tab === "Activity") return <Activity {...screen} />;
   if (screen.tab === "Home") return <Home {...screen} />;
   if (screen.tab === "Lenses") return <Lenses {...screen} />;
   const { tab } = screen;
-  if (tab === "Household") return <SharingOverview gateway={screen.gateway} />;
   return (
     <Card>
       <Label kind="heading">{tab}</Label>

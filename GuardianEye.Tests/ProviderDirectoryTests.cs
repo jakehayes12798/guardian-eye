@@ -86,6 +86,9 @@ public class ProviderDirectoryTests(DbFixture fx)
         Assert.Contains("start_epic_connection", lastError);
         var partialSync = Assert.Single(overview.Connections, c => c.Provider == partial.Name);
         Assert.False(partialSync.NeedsSignIn);
+        Assert.True(partialSync.PartialSync);
+        Assert.False(reconnect.PartialSync);
+        Assert.False(mineRow.PartialSync);
         var partialError = Assert.IsType<string>(partialSync.LastError);
         Assert.Contains("imported available data", partialError);
         Assert.Contains(

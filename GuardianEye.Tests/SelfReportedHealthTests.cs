@@ -276,7 +276,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
         Assert.Equal(recordId, resource.Id);
         Assert.True(resource.IsCurrent);
         await using var core = fixture.Core();
-        Assert.Single(await core.FactClaims.Where(c => c.SubjectId == person.Id).ToListAsync());
+        Assert.Single(await core.FactClaims.ToListAsync(), c => c.SubjectId == person.Id);
     }
 
     /// <summary>A correction can return to a historical clinical value without colliding with its retained resource hash.</summary>
