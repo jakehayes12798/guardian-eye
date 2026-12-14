@@ -6,6 +6,20 @@ namespace GuardianEye.Tests;
 /// <summary>Access is decided only by the allow-list: a token that already carries an access claim gets no credit for it.</summary>
 public class GatewayAccessClaimTests
 {
+    /// <summary>Only the category and a server-generated reference may leave the diagnostic boundary.</summary>
+    [Theory]
+    [InlineData("'private' is not a valid yyyy-MM-dd date.", "invalid-date")]
+    [InlineData("Not permitted: private", "access")]
+    [InlineData("private", "tool-failure")]
+    [InlineData("Invalid argument: private", "input")]
+    public void Mobile_tool_diagnostics_are_bounded(string raw, string expected)
+    {
+        var failure = MobileToolError.Redact([raw]);
+        Assert.Equal(expected, failure.Category);
+        Assert.True(Guid.TryParseExact(failure.Reference, "N", out _));
+        Assert.DoesNotContain("private", failure.ToString());
+    }
+
     private const string Issuer = "https://issuer.example/";
     private const string Allowed = Issuer + "|user-1";
 
@@ -13,6 +27,7 @@ public class GatewayAccessClaimTests
         new(
             new GatewayOptions
             {
+                MobileClientIds = ["mobile"],
                 Users =
                 [
                     new GatewayUser
@@ -84,5 +99,30 @@ public class GatewayAccessClaimTests
         var result = await Transformer().TransformAsync(anonymous);
 
         Assert.Same(anonymous, result);
+    }
+
+    /// <summary>A native token must carry the corresponding API scope and cannot exceed local access.</summary>
+    [Theory]
+    [InlineData("write", "openid", null)]
+    [InlineData("write", "guardianeye:write", null)]
+    [InlineData("write", "guardianeye:read", "read")]
+    [InlineData("read", "guardianeye:read guardianeye:write", "read")]
+    [InlineData("write", "guardianeye:read guardianeye:write", "write")]
+    public async Task Native_tokens_require_matching_scopes(
+        string access,
+        string scopes,
+        string? expected
+    )
+    {
+        foreach (var name in new[] { "azp", "client_id" })
+        {
+            var principal = Principal(
+                "user-1",
+                new Claim(name, "mobile"),
+                new Claim("scope", scopes)
+            );
+            var transformed = await Transformer(access).TransformAsync(principal);
+            Assert.Equal(expected, GatewayPolicy.AccessOf(transformed));
+        }
     }
 }

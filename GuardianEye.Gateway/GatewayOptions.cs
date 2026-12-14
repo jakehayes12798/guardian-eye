@@ -35,6 +35,15 @@ public class GatewayOptions
     public string? DevSigningKey { get; set; }
     public List<GatewayUser> Users { get; set; } = [];
 
+    /// <summary>Auth0 native client IDs whose access also requires explicit GuardianEye scopes.</summary>
+    public string[] MobileClientIds { get; set; } = [];
+
+    internal bool IsMobile(ClaimsPrincipal principal) =>
+        principal
+            .FindAll("azp")
+            .Concat(principal.FindAll("client_id"))
+            .Any(c => MobileClientIds.Contains(c.Value, StringComparer.Ordinal));
+
     public static GatewayOptions From(IConfiguration config)
     {
         var o = new GatewayOptions();
@@ -263,9 +272,19 @@ public class HouseholdAccessClaims(GatewayOptions options) : IClaimsTransformati
         if (user is null)
             return Task.FromResult(clone);
 
-        ((ClaimsIdentity)clone.Identity!).AddClaim(
-            new Claim(GatewayPolicy.AccessClaim, user.Access)
-        );
+        var access = user.Access;
+        if (options.IsMobile(clone))
+        {
+            var scopes = clone
+                .FindAll("scope")
+                .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .ToHashSet(StringComparer.Ordinal);
+            if (!scopes.Contains(GatewayPolicy.ReadScope))
+                return Task.FromResult(clone);
+            if (!scopes.Contains(GatewayPolicy.WriteScope))
+                access = "read";
+        }
+        ((ClaimsIdentity)clone.Identity!).AddClaim(new Claim(GatewayPolicy.AccessClaim, access));
         return Task.FromResult(clone);
     }
 }
