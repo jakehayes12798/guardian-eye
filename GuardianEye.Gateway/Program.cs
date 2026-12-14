@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,6 +25,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -254,6 +256,19 @@ builder.Services.AddRateLimiter(o =>
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }
+            )
+    );
+    o.AddPolicy(
+        "credit-report-import",
+        context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                CallerPartition(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                 }
@@ -589,6 +604,149 @@ app.MapPost(
     )
     .AllowAnonymous()
     .RequireRateLimiting("plaid-webhook");
+
+app.MapGet(
+        "/finance/credit-report/import",
+        (HttpContext c) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            return Results.Content(
+                CreditReportImportPage.Upload((string)c.Items[cspNonceKey]!),
+                "text/html; charset=utf-8"
+            );
+        }
+    )
+    .AllowAnonymous()
+    .RequireRateLimiting("credit-report-import");
+app.MapPost(
+        "/finance/credit-report/preview",
+        async (HttpContext c, CreditReportImportFlow flow) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            try
+            {
+                var (state, pdf) = await CreditReportUploadReader.ReadAsync(
+                    c.Request,
+                    c.RequestAborted
+                );
+                var preview = await flow.PreviewAsync(state, pdf);
+                return Results.Content(
+                    CreditReportImportPage.Preview(preview),
+                    "text/html; charset=utf-8"
+                );
+            }
+            catch (CreditReportImportException exception)
+            {
+                return Results.Content(
+                    CreditReportImportPage.Message("Report not imported", exception.Message),
+                    "text/html; charset=utf-8",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+            }
+        }
+    )
+    .AllowAnonymous()
+    .WithMetadata(
+        new RequestSizeLimitAttribute(CreditReportImportFlow.MaximumPdfBytes + 256 * 1024)
+    )
+    .RequireRateLimiting("credit-report-import");
+app.MapPost(
+        "/finance/credit-report/confirm",
+        async (HttpContext c, CreditReportImportFlow flow) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            try
+            {
+                var form = await CreditReportConfirmationForm.ReadAsync(
+                    c.Request,
+                    c.RequestAborted
+                );
+                if (
+                    !string.Equals(
+                        form["reviewed"].FirstOrDefault(),
+                        "true",
+                        StringComparison.Ordinal
+                    )
+                )
+                    return Results.Content(
+                        CreditReportImportPage.Message(
+                            "Report not saved",
+                            "Confirm that you reviewed the extracted text before saving."
+                        ),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status400BadRequest
+                    );
+                if (
+                    !DateOnly.TryParseExact(
+                        form["reportDate"].FirstOrDefault(),
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var reportDate
+                    )
+                )
+                    return Results.Content(
+                        CreditReportImportPage.Message(
+                            "Report not saved",
+                            "Enter the report's as-of date in the date field, then try again."
+                        ),
+                        "text/html; charset=utf-8",
+                        statusCode: StatusCodes.Status400BadRequest
+                    );
+
+                if (
+                    !int.TryParse(
+                        form["pageCount"].FirstOrDefault(),
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out var pageCount
+                    ) || pageCount is < 1 or > CreditReportPdfParser.MaximumPages
+                )
+                    throw new CreditReportImportException(
+                        $"The review form must include between 1 and {CreditReportPdfParser.MaximumPages} report pages."
+                    );
+                var pages = Enumerable
+                    .Range(0, pageCount)
+                    .Select(index => form[$"page_{index}"].FirstOrDefault() ?? "")
+                    .ToArray();
+                var result = await flow.ConfirmAsync(
+                    form["draftToken"].FirstOrDefault(),
+                    form["bureau"].FirstOrDefault(),
+                    reportDate,
+                    pages
+                );
+                var message = result.WasDuplicate
+                    ? $"This report was already saved. No duplicate was created (report id: {result.ReportId})."
+                    : $"The reviewed report was saved (report id: {result.ReportId}). The source PDF was not retained.";
+                return Results.Content(
+                    CreditReportImportPage.Message("Report saved", message),
+                    "text/html; charset=utf-8"
+                );
+            }
+            catch (CreditReportImportException exception)
+            {
+                return Results.Content(
+                    CreditReportImportPage.Message("Report not saved", exception.Message),
+                    "text/html; charset=utf-8",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+            }
+        }
+    )
+    .AllowAnonymous()
+    .WithMetadata(
+        new RequestSizeLimitAttribute(16 * 1024 * 1024),
+        new RequestFormLimitsAttribute
+        {
+            ValueLengthLimit = CreditReportPdfParser.MaximumTextCharacters,
+            ValueCountLimit = CreditReportPdfParser.MaximumPages + 8,
+        }
+    )
+    .RequireRateLimiting("credit-report-import");
+
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser).RequireRateLimiting("mcp");
 

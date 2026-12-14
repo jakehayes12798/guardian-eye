@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209164055_InitialFinance";
+    public override string LastMigrationId => "20261213012335_AddCreditReportSnapshots";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,74 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("GuardianEye.Data.CareReminder", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Domain")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<bool>("DueDateIsManual")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
+                b.Property<DateOnly?>("DueOn")
+                    .HasColumnType("date");
+
+                b.Property<string>("EventKey")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ItemDisplay")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<string>("ItemKind")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<bool>("OptedIn")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasDefaultValue("active");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SubjectId");
+
+                b.HasIndex("Domain", "SubjectId", "DueOn");
+
+                b.HasIndex("HouseholdId", "Domain", "EventKey")
+                    .IsUnique();
+
+                b.ToTable("care_reminder", "core", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
 
         modelBuilder.Entity("GuardianEye.Data.DataSubject", b =>
             {
@@ -141,6 +209,57 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("GuardianEye.Lens.Finance.Models.CreditReport", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Bureau")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ContentHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("ExtractedPages")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("StructuredSections")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("ImportedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateOnly>("ReportDate")
+                    .HasColumnType("date");
+
+                b.Property<int>("PageCount")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("HouseholdId");
+
+                b.HasIndex("SubjectId", "ContentHash")
+                    .IsUnique();
+
+                b.HasIndex("SubjectId", "ReportDate");
+
+                b.ToTable("credit_report", "finance");
+            });
+
         modelBuilder.Entity("GuardianEye.Lens.Finance.Models.FinanceAccount", b =>
             {
                 b.Property<Guid>("Id")
@@ -216,11 +335,6 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
-                b.Property<Guid>("HouseholdId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasDefaultValueSql("core.current_household_id()");
-
                 b.Property<string>("Action")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -239,6 +353,11 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Before")
                     .HasColumnType("jsonb");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasDefaultValueSql("core.current_household_id()");
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -463,6 +582,21 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("plaid_item", "finance");
             });
 
+        modelBuilder.Entity("GuardianEye.Data.CareReminder", b =>
+            {
+                b.HasOne("GuardianEye.Data.Household", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("GuardianEye.Data.DataSubject", null)
+                    .WithMany()
+                    .HasForeignKey("SubjectId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("GuardianEye.Data.DataSubject", b =>
             {
                 b.HasOne("GuardianEye.Data.Household", "Household")
@@ -486,6 +620,21 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("SubjectId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("GuardianEye.Lens.Finance.Models.CreditReport", b =>
+            {
+                b.HasOne("GuardianEye.Data.Household", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("GuardianEye.Data.DataSubject", null)
+                    .WithMany()
+                    .HasForeignKey("SubjectId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("GuardianEye.Lens.Finance.Models.FinanceAccount", b =>

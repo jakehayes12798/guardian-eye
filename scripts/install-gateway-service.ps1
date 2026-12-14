@@ -225,6 +225,7 @@ DO $$ DECLARE t record; BEGIN
   END LOOP;
 END $$;
 GRANT DELETE ON pets.pet_alias TO __ROLE__;
+GRANT DELETE ON finance.credit_report TO __ROLE__;
 '@
 $sql = $sql.Replace('__ROLE__', $DbRole).Replace('__PASSWORD__', $newPassword).Replace('__DB__', $dbName)
 $adminPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminSecure))
