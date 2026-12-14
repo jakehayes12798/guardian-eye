@@ -23,13 +23,13 @@ export default function App() {
   const [gateway, setGateway] = useState<Gateway>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const offline =
+    network.isConnected === false || network.isInternetReachable === false;
   const current = useRef<Gateway | undefined>(undefined);
   const busyRef = useRef(false);
   const runRef = useRef<(action: "login" | "logout" | "retry") => Promise<void>>(async () => {});
   const offlineRef = useRef(offline);
   offlineRef.current = offline;
-  const offline =
-    network.isConnected === false || network.isInternetReachable === false;
   const reset = () => {
     current.current?.close();
     current.current = undefined;
