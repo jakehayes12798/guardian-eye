@@ -21,9 +21,8 @@ public static class DatabaseConfig
         where T : DbContext
     {
         options
-            .UseNpgsql(
-                connectionString,
-                o => o.MigrationsHistoryTable("__ef_migrations_history", historySchema)
+            .UseNpgsql(connectionString, o =>
+                o.MigrationsHistoryTable("__ef_migrations_history", historySchema)
             )
             .AddInterceptors(HouseholdSessionInterceptor.Instance);
         return options;
@@ -57,9 +56,8 @@ public static class DatabaseConfigNonGeneric
     )
     {
         options
-            .UseNpgsql(
-                connectionString,
-                o => o.MigrationsHistoryTable("__ef_migrations_history", historySchema)
+            .UseNpgsql(connectionString, o =>
+                o.MigrationsHistoryTable("__ef_migrations_history", historySchema)
             )
             .AddInterceptors(HouseholdSessionInterceptor.Instance);
         return options;

@@ -35,3 +35,68 @@ test("only the selected share can be revoked and the response must match", async
     /did not confirm/,
   );
 });
+
+import { trackResults, act, mount, screen } from "./screen.mjs";
+import { GatewayError } from "../../mobile/src/gateway.ts";
+test("Household cancels without a write, guards double taps and reloads after a rejected revocation", async () => {
+  let mounts = 0;
+  const Household = screen("Household", {
+    "./Devices": { Devices: "Devices" },
+    "./Integrations": { Integrations: "Integrations" },
+    "./SharingOverview": { SharingOverview: "Overview" },
+    "./Results": { Results: trackResults(() => mounts++) },
+  });
+  const calls = [];
+  let reject;
+  const gateway = {
+    has: () => true,
+    call: (...args) => {
+      calls.push(args);
+      return new Promise((_, fail) => {
+        reject = fail;
+      });
+    },
+  };
+  const view = await mount(Household, { gateway });
+  const select = async () =>
+    act(async () =>
+      view
+        .find("Results")[0]
+        .project({
+          sharedByYouOrYourChildren: [{ shareId: id }],
+          sharedWithYou: [],
+        })[0]
+        .action.props.onPress(),
+    );
+  try {
+    assert.equal(mounts, 1);
+    await select();
+    await view.press("Cancel");
+    assert.equal(calls.length, 0);
+    await select();
+    const confirm = view
+      .find("Action")
+      .find((action) => action.title === "Revoke this share").onPress;
+    let pending;
+    await act(async () => {
+      pending = confirm();
+      await confirm();
+    });
+    assert.deepEqual(calls, [["revoke_health_share", { shareId: id }]]);
+    assert.ok(view.find("Action").every((action) => action.disabled));
+    await act(async () => {
+      reject(new GatewayError("Request timed out. Refresh the grants."));
+      await pending;
+    });
+    assert.ok(
+      view
+        .find("Label")
+        .some((row) => String(row.children).includes("timed out")),
+    );
+    assert.equal(mounts, 3);
+    await select();
+    assert.ok(view.find("Action").every((action) => !action.disabled));
+  } finally {
+    await view.close();
+  }
+});
