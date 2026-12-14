@@ -8,7 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GuardianEye.Tests;
 
-public class SetupVerificationTests
+[Collection("db")]
+public class SetupVerificationTests(DbFixture fixture)
 {
     [Fact]
     public void MissingDatabaseSettingNamesNextStepAndConfiguredReportRedactsValue()
@@ -72,7 +73,6 @@ public class SetupVerificationTests
     [DbFact]
     public async Task UnlinkedGatewayLoginIsReportedWithoutReturningIdentity()
     {
-        using var fixture = new DbFixture();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(
                 new Dictionary<string, string?>
@@ -101,7 +101,6 @@ public class SetupVerificationTests
     [DbFact]
     public async Task GuardianManagedChildWithoutLoginDoesNotFailConfiguredLoginCheck()
     {
-        using var fixture = new DbFixture();
         var guardian = fixture.NewPerson();
         await using (var db = fixture.Core())
         {
