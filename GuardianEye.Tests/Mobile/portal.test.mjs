@@ -98,22 +98,33 @@ test("the integration screen offers only discovered portal choices and sends the
       { name: "Unsafe", fhirBase: "http://records.example.test" },
     ]);
     assert.equal(entries.length, 1);
-    const choice = await mount(Handoff, entries[0].action.props);
+    const selector = await mount(
+      entries[0].action.type,
+      entries[0].action.props,
+    );
+    await selector.press("Choose provider for " + portal.title);
+    const provider = "Synthetic Health Group";
+    const options = selector
+      .find("Results")[0]
+      .project({ providers: [{ name: provider }] });
+    assert.equal(options.length, 1);
+    const choice = await mount(Handoff, options[0].action.props);
     try {
-      await choice.press("Sign in to " + portal.title);
+      await choice.press("Sign in for " + provider);
       await choice.press("Cancel");
       assert.deepEqual(calls, []);
-      await choice.press("Sign in to " + portal.title);
+      await choice.press("Sign in for " + provider);
       await choice.press("Continue in browser");
       assert.deepEqual(calls, [
         [
           "start_epic_connection",
-          { person: "me", provider: portal.title, fhirBase: portal.fhirBase },
+          { person: "me", provider, fhirBase: portal.fhirBase },
         ],
       ]);
       assert.deepEqual(opened, [url.href]);
     } finally {
       await choice.close();
+      await selector.close();
     }
   } finally {
     await view.close();

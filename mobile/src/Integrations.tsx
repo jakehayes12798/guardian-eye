@@ -1,9 +1,61 @@
-import React from "react";
-import type { Gateway } from "./gateway";
-import { connections, healthPortals } from "./handoffs";
+import React, { useState } from "react";
+import { object, rows, type Gateway } from "./gateway";
+import { connections, healthPortals, type HealthPortal } from "./handoffs";
 import { Handoff } from "./Handoff";
 import { Results } from "./Results";
-import { Label } from "./ui";
+import { Action, Label } from "./ui";
+
+function ChooseProvider({
+  gateway,
+  portal,
+}: {
+  gateway: Gateway;
+  portal: HealthPortal;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  if (!choosing)
+    return (
+      <Action
+        title={"Choose provider for " + portal.title}
+        onPress={() => setChoosing(true)}
+      />
+    );
+  return (
+    <>
+      <Results
+        gateway={gateway}
+        tool="list_health_providers"
+        title={"Choose a household provider for " + portal.title}
+        project={(data) =>
+          rows(object(data).providers).flatMap((row) => {
+            if (typeof row.name !== "string" || !row.name.trim()) return [];
+            return [
+              {
+                title: row.name,
+                detail: "Connect only if this provider matches your portal.",
+                action: (
+                  <Handoff
+                    gateway={gateway}
+                    kind="portal"
+                    portal={portal}
+                    provider={row.name}
+                    title={"Sign in for " + row.name}
+                  />
+                ),
+              },
+            ];
+          })
+        }
+      >
+        <Label>
+          Ask the home server operator to register your provider if it is
+          missing.
+        </Label>
+      </Results>
+      <Action title="Back to portal" onPress={() => setChoosing(false)} />
+    </>
+  );
+}
 
 export function Integrations({ gateway }: { gateway: Gateway }) {
   return (
@@ -43,32 +95,26 @@ export function Integrations({ gateway }: { gateway: Gateway }) {
           )
         }
       />
-      {gateway.has("start_epic_connection") && (
-        <Results
-          gateway={gateway}
-          tool="list_connectable_health_systems"
-          title="My patient portal sign-in"
-          project={(data) =>
-            healthPortals(data).map((portal) => ({
-              ...portal,
-              detail: "Review the requested access with your health system.",
-              action: (
-                <Handoff
-                  gateway={gateway}
-                  kind="portal"
-                  portal={portal}
-                  title={"Sign in to " + portal.title}
-                />
-              ),
-            }))
-          }
-        >
-          <Label>
-            After signing in, refresh your Health connections above. Ask the
-            home server operator to add a missing system.
-          </Label>
-        </Results>
-      )}
+      {gateway.has("start_epic_connection") &&
+        gateway.has("list_health_providers") && (
+          <Results
+            gateway={gateway}
+            tool="list_connectable_health_systems"
+            title="My patient portal sign-in"
+            project={(data) =>
+              healthPortals(data).map((portal) => ({
+                ...portal,
+                detail: "Review the requested access with your health system.",
+                action: <ChooseProvider gateway={gateway} portal={portal} />,
+              }))
+            }
+          >
+            <Label>
+              After signing in, refresh your Health connections above. Ask the
+              home server operator to add a missing system.
+            </Label>
+          </Results>
+        )}
     </>
   );
 }

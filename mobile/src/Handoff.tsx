@@ -9,13 +9,14 @@ export function Handoff({
   kind,
   item,
   portal,
+  provider,
 }: {
   gateway: Gateway;
   title: string;
 } & (
-  | { kind: "bank"; item?: string; portal?: never }
-  | { kind: "report"; item?: never; portal?: never }
-  | { kind: "portal"; portal: HealthPortal; item?: never }
+  | { kind: "bank"; item?: string; portal?: never; provider?: never }
+  | { kind: "report"; item?: never; portal?: never; provider?: never }
+  | { kind: "portal"; portal: HealthPortal; provider: string; item?: never }
 )) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -44,7 +45,7 @@ export function Handoff({
       const result = await gateway.call(tool, {
         person: "me",
         ...(portal
-          ? { provider: portal.title, fhirBase: portal.fhirBase }
+          ? { provider, fhirBase: portal.fhirBase }
           : item
             ? { reconnectItemId: item }
             : {}),
