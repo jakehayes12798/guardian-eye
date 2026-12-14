@@ -13,6 +13,7 @@ public class GatewayAccessClaimTests
         new(
             new GatewayOptions
             {
+                MobileClientIds = ["mobile"],
                 Users =
                 [
                     new GatewayUser
@@ -84,5 +85,29 @@ public class GatewayAccessClaimTests
         var result = await Transformer().TransformAsync(anonymous);
 
         Assert.Same(anonymous, result);
+    }
+    /// <summary>A native token must carry the corresponding API scope and cannot exceed local access.</summary>
+    [Theory]
+    [InlineData("write", "openid", null)]
+    [InlineData("write", "guardianeye:write", null)]
+    [InlineData("write", "guardianeye:read", "read")]
+    [InlineData("read", "guardianeye:read guardianeye:write", "read")]
+    [InlineData("write", "guardianeye:read guardianeye:write", "write")]
+    public async Task Native_tokens_require_matching_scopes(
+        string access,
+        string scopes,
+        string? expected
+    )
+    {
+        foreach (var name in new[] { "azp", "client_id" })
+        {
+            var principal = Principal(
+                "user-1",
+                new Claim(name, "mobile"),
+                new Claim("scope", scopes)
+            );
+            var transformed = await Transformer(access).TransformAsync(principal);
+            Assert.Equal(expected, GatewayPolicy.AccessOf(transformed));
+        }
     }
 }
