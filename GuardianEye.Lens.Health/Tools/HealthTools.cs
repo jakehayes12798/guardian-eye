@@ -1242,8 +1242,8 @@ public partial class HealthTools(
         var names = await core
             .DataSubjects.AsNoTracking()
             .ToDictionaryAsync(s => s.Id, s => s.DisplayName);
-        var children = await core
-            .Guardianships.AsNoTracking()
+        var children = await AccessService
+            .ActiveGuardianships(core)
             .Where(g => g.GuardianId == me)
             .Select(g => g.ChildId)
             .ToListAsync();
@@ -1260,16 +1260,14 @@ public partial class HealthTools(
         )
             .Where(g => g.IsActive(now))
             .ToList();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var guardianships = await core
-            .Guardianships.AsNoTracking()
+        var guardianships = await AccessService
+            .ActiveGuardianships(core)
             .Where(g => g.GuardianId == me || g.ChildId == me)
             .ToListAsync();
         return Ser(
             new
             {
                 sharedByYouOrYourChildren = grants
-                    .Where(g => g.SubjectId != me || true)
                     .Where(g => mine.Contains(g.SubjectId))
                     .Select(g => new
                     {
@@ -1293,7 +1291,7 @@ public partial class HealthTools(
                 {
                     guardian = names[g.GuardianId],
                     child = names[g.ChildId],
-                    active = g.StartsOn <= today && (g.EndsOn == null || g.EndsOn >= today),
+                    active = true,
                 }),
             }
         );
@@ -1326,8 +1324,8 @@ public partial class HealthTools(
         if (caller.PersonId is not { } me)
             throw new UnauthorizedAccessException("This login is not linked to a person.");
         await using var core = await coreFactory.CreateDbContextAsync();
-        var children = await core
-            .Guardianships.AsNoTracking()
+        var children = await AccessService
+            .ActiveGuardianships(core)
             .Where(g => g.GuardianId == me)
             .Select(g => g.ChildId)
             .ToListAsync();
