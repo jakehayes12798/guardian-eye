@@ -1,3 +1,4 @@
+import { Capabilities } from "./Capabilities";
 import { Devices } from "./Devices";
 import { Integrations } from "./Integrations";
 import React, { useRef, useState } from "react";
@@ -87,6 +88,7 @@ export function Household({ gateway, open }: Screen) {
         onPress={() => open("Activity", "")}
       />
       <Devices gateway={gateway} />
+      <Capabilities />
       <Integrations gateway={gateway} />
     </>
   );
