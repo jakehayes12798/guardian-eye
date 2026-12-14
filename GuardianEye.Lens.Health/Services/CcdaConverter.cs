@@ -141,8 +141,7 @@ public static class CcdaConverter
 
     private static void Problem(Ctx c, XElement act)
     {
-        var obs =
-            act.Elements(H + "entryRelationship").Elements(H + "observation").FirstOrDefault()
+        var obs = act.Elements(H + "entryRelationship").Elements(H + "observation").FirstOrDefault()
             ?? (act.Name == H + "observation" ? act : null);
         if (obs is null || (string?)obs.Attribute("negationInd") == "true")
             return;
@@ -222,11 +221,10 @@ public static class CcdaConverter
         if (concept is null)
             return;
         var status = (string?)sa.Element(H + "statusCode")?.Attribute("code");
-        var effective =
-            sa.Elements(H + "effectiveTime")
-                .FirstOrDefault(e =>
-                    (string?)e.Attribute(Xsi + "type") == "IVL_TS" || e.Element(H + "low") != null
-                )
+        var effective = sa.Elements(H + "effectiveTime")
+            .FirstOrDefault(e =>
+                (string?)e.Attribute(Xsi + "type") == "IVL_TS" || e.Element(H + "low") != null
+            )
             ?? sa.Element(H + "effectiveTime");
         var (low, high) = Period(effective);
         var o = new Obj { ["resourceType"] = type, ["id"] = c.Id(sa, concept.Text + low + high) };
@@ -709,8 +707,7 @@ public static class CcdaConverter
                 first ??= display;
                 codings.Add(co);
             }
-            var text =
-                (string?)e.Attribute("displayName")
+            var text = (string?)e.Attribute("displayName")
                 ?? NarrativeText(e.Element(H + "originalText"))
                 ?? first;
             if (codings.Count == 0 && text is null)
