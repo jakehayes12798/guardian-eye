@@ -18,6 +18,7 @@ function createClient(config: Config) {
     auth.webAuth,
     config.audience,
     config.customScheme,
+    (diagnostic) => console.warn("GuardianEye Auth0 diagnostic", diagnostic),
   );
   return {
     ...account,

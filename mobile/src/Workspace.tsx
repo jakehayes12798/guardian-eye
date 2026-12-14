@@ -5,10 +5,8 @@ import {
   Image,
   Pressable,
   ScrollView,
-  StatusBar,
   Text,
   View,
-  useColorScheme,
   useWindowDimensions,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -44,7 +42,6 @@ function Content(screen: Screen) {
 export function Workspace({ gateway, logout }: WorkspaceProps) {
   const [state, setState] = useState(initial);
   const c = usePalette();
-  const dark = useColorScheme() === "dark";
   const { width, fontScale } = useWindowDimensions();
   const { tab } = state;
   const detail = state.detail[tab];
@@ -61,7 +58,6 @@ export function Workspace({ gateway, logout }: WorkspaceProps) {
   }, [state]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <ScrollView
         key={tab + ":" + detail}
         contentContainerStyle={{

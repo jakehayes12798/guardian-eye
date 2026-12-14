@@ -45,6 +45,8 @@ test("native callbacks are isolated by variant and platform identifiers match", 
       app.android.package + ".auth0",
     );
     assert.equal(app.android.allowBackup, false);
+    const build = app.plugins.find(([name]) => name === "expo-build-properties");
+    assert.equal(build?.[1].android.minSdkVersion, 26);
     assert.ok(!JSON.stringify(app).includes("private-example"));
   }
 });
