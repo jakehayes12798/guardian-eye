@@ -224,7 +224,7 @@ DO $$ DECLARE t record; BEGIN
       EXECUTE format('GRANT SELECT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
       CONTINUE;
     END IF;
-    IF t.tablename IN ('change_log', 'grant_event', 'access_log') THEN
+    IF t.tablename IN ('change_log', 'grant_event', 'access_log', 'monitor_event') THEN
       EXECUTE format('GRANT SELECT, INSERT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
     ELSE
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I.%I TO __ROLE__', t.schemaname, t.tablename);

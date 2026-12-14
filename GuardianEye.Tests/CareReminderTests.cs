@@ -208,13 +208,22 @@ public sealed class CareReminderTests(DbFixture fx)
             );
             var reminderId = reminder.GetProperty("id").GetGuid().ToString();
             var overdueReminderId = overdue.GetProperty("id").GetGuid().ToString();
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            Assert.Equal(0, await tools.CountPersonalRemindersDue(owner.Id, today));
+            await tools.SetHealthReminderOptIn(overdueReminderId, true, "me");
             await tools.SetHealthReminderOptIn(reminderId, true, "me");
+            Assert.Equal(1, await tools.CountPersonalRemindersDue(owner.Id, today));
+            Assert.Equal(2, await tools.CountPersonalRemindersDue(owner.Id, due));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                tools.CountPersonalRemindersDue(Guid.NewGuid(), today)
+            );
             using var completed = JsonDocument.Parse(
                 await tools.CompleteHealthReminder(reminderId, "me")
             );
             using var dismissed = JsonDocument.Parse(
                 await tools.DismissHealthReminder(overdueReminderId, "me")
             );
+            Assert.Equal(0, await tools.CountPersonalRemindersDue(owner.Id, due));
             Assert.Equal(
                 CareReminder.Completed,
                 completed.RootElement.GetProperty("status").GetString()
@@ -550,7 +559,7 @@ public sealed class CareReminderTests(DbFixture fx)
         var provider = new Provider
         {
             HouseholdId = fx.HouseholdId,
-            Name = "Synthetic long identity provider",
+            Name = "Synthetic long identity provider " + Guid.NewGuid().ToString("N"),
         };
         await using (var health = fx.Health())
         {

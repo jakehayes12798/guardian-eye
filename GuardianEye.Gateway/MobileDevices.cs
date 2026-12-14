@@ -12,6 +12,12 @@ namespace GuardianEye.Gateway;
 /// <summary>Identifies the native session by a signed claim, never a client-supplied device ID.</summary>
 public sealed record MobileSession(Guid AccountId, Guid PersonId, Guid Id)
 {
+    internal static MobileSession Require(HttpContext? context) =>
+        context?.Features.Get<MobileSession>()
+        ?? throw new UnauthorizedAccessException(
+            "Mobile controls require an active native session. Sign in again on the phone."
+        );
+
     /// <summary>Registers a new session or checks the current revocation state on every request.</summary>
     public static async Task<MobileSession?> CheckAsync(
         CoreDbContext db,
@@ -77,14 +83,18 @@ public sealed class MobileDevices(
 )
 {
     internal static bool Available(HttpContext? context, string name) =>
-        name is not ("list_mobile_devices" or "rename_mobile_device" or "revoke_mobile_device")
+        name
+            is not (
+                "list_mobile_devices"
+                or "rename_mobile_device"
+                or "revoke_mobile_device"
+                or "get_mobile_authority"
+                or "change_mobile_monitor"
+                or "run_mobile_monitor"
+            )
         || context?.Features.Get<MobileSession>() is not null;
 
-    private MobileSession Session =>
-        http.HttpContext?.Features.Get<MobileSession>()
-        ?? throw new UnauthorizedAccessException(
-            "Device management requires an active native session. Sign in again on the phone."
-        );
+    private MobileSession Session => MobileSession.Require(http.HttpContext);
 
     /// <summary>Returns only this login's active sessions and their last contact.</summary>
     [
