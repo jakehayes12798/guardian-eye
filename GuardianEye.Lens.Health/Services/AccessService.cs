@@ -50,16 +50,7 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
 
     public static async Task<Reach> ReachAsync(CoreDbContext core, Guid caller, Guid subject)
     {
-        if (caller == subject)
-            return Reach.All;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var guardian = await core.Guardianships.AnyAsync(g =>
-            g.GuardianId == caller
-            && g.ChildId == subject
-            && g.StartsOn <= today
-            && (g.EndsOn == null || g.EndsOn >= today)
-        );
-        if (guardian)
+        if (await CanManageAsync(core, caller, subject))
             return Reach.All;
         var now = DateTimeOffset.UtcNow;
         var grants = await core
@@ -83,7 +74,6 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             .OrderBy(s => s.DisplayName)
             .ToListAsync();
         var result = new List<AccessibleSubject>();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         foreach (var p in people)
         {
             var reach = await ReachAsync(core, me, p.Id);
@@ -91,13 +81,7 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
                 continue;
             var relationship =
                 p.Id == me ? "you"
-                : await core.Guardianships.AnyAsync(g =>
-                    g.GuardianId == me
-                    && g.ChildId == p.Id
-                    && g.StartsOn <= today
-                    && (g.EndsOn == null || g.EndsOn >= today)
-                )
-                    ? "your child (guardian)"
+                : await CanManageAsync(core, me, p.Id) ? "your child (guardian)"
                 : "shared with you";
             result.Add(new AccessibleSubject(p.Id, p.DisplayName, relationship, reach));
         }
@@ -251,13 +235,16 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
     {
         if (caller == subject)
             return true;
+        return await ActiveGuardianships(core)
+            .AnyAsync(g => g.GuardianId == caller && g.ChildId == subject);
+    }
+
+    internal static IQueryable<Guardianship> ActiveGuardianships(CoreDbContext core)
+    {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        return await core.Guardianships.AnyAsync(g =>
-            g.GuardianId == caller
-            && g.ChildId == subject
-            && g.StartsOn <= today
-            && (g.EndsOn == null || g.EndsOn >= today)
-        );
+        return core
+            .Guardianships.AsNoTracking()
+            .Where(g => g.StartsOn <= today && (g.EndsOn == null || g.EndsOn >= today));
     }
 
     private static GrantEvent Event(
