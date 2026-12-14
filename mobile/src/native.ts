@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import Auth0 from "react-native-auth0";
 import Constants from "expo-constants";
 import { fetch } from "expo/fetch";
@@ -22,7 +23,19 @@ function createClient(config: Config) {
   return {
     ...account,
     gateway: (expired: () => void) =>
-      new Gateway(config.origin, account.token, fetch, expired),
+      new Gateway(
+        config.origin,
+        account.token,
+        (url, options) =>
+          fetch(url, {
+            ...options,
+            headers: {
+              ...options.headers,
+              "GuardianEye-Platform": Platform.OS,
+            },
+          }),
+        expired,
+      ),
   };
 }
 const config = Constants.expoConfig?.extra?.gateway as Config | undefined;

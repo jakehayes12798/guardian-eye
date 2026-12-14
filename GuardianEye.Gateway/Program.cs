@@ -443,17 +443,20 @@ var mcpServer = builder
     .WithTools<HealthTools>()
     .WithTools<FinanceTools>()
     .WithTools<VersionTools>()
+    .WithTools<MobileDevices>()
     .WithRequestFilters(f =>
     {
         f.AddListToolsFilter(next =>
             async (ctx, ct) =>
             {
                 var result = await next(ctx, ct);
-                var access = GatewayPolicy.AccessOf(
-                    ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext?.User
-                );
+                var http = ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext;
+                var access = GatewayPolicy.AccessOf(http?.User);
                 result.Tools = result
-                    .Tools.Where(t => GatewayPolicy.Allows(access, t.Name))
+                    .Tools.Where(t =>
+                        GatewayPolicy.Allows(access, t.Name)
+                        && MobileDevices.Available(http, t.Name)
+                    )
                     .ToList();
                 return result;
             }
@@ -470,7 +473,7 @@ var mcpServer = builder
                     !string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject)
                         ? $"{issuer}|{subject}"
                         : "unknown";
-                if (!GatewayPolicy.Allows(access, tool))
+                if (!GatewayPolicy.Allows(access, tool) || !MobileDevices.Available(http, tool))
                 {
                     Log.Warning(
                         "DENIED tool {Tool} for {Subject} (access {Access})",
@@ -534,6 +537,37 @@ app.UseForwardedHeaders();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+
+app.Use(
+    async (http, next) =>
+    {
+        if (
+            GatewayRateLimit.RouteName(http) == "mcp"
+            && options.IsMobile(http.User)
+            && options.MobileSessionClaim is { Length: > 0 } claim
+        )
+        {
+            var factory = http.RequestServices.GetRequiredService<
+                IDbContextFactory<CoreDbContext>
+            >();
+            await using var db = await factory.CreateDbContextAsync(http.RequestAborted);
+            var session = await MobileSession.CheckAsync(
+                db,
+                http.User,
+                claim,
+                http.Request.Headers["GuardianEye-Platform"].FirstOrDefault(),
+                http.RequestAborted
+            );
+            if (session is null)
+            {
+                http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            http.Features.Set(session);
+        }
+        await next();
+    }
+);
 
 const string cspNonceKey = "GuardianEye.CspNonce";
 app.Use(
