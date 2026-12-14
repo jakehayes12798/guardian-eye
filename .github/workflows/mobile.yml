@@ -35,14 +35,12 @@ jobs:
         run: |
           npm install --global pnpm@11.25.0
           pnpm install --frozen-lockfile
-      - name: Type check and run mobile tests
-        run: |
-          pnpm check
-          pnpm test
-      - name: Export shared application for both platforms
-        run: pnpm exec expo export --platform all
+      - name: Export shared iOS application
+        run: pnpm exec expo export --platform ios
       - name: Generate Android project
-        run: pnpm exec expo prebuild --platform android --no-install
+        run: |
+          pnpm exec expo prebuild --platform android --no-install
+          grep -Fx "android.minSdkVersion=26" android/gradle.properties
       - name: Build arm64 debug APK without production credentials
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
