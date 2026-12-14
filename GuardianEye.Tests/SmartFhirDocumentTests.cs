@@ -6,7 +6,7 @@ using Xunit;
 
 namespace GuardianEye.Tests;
 
-public class EpicDocumentTests
+public class SmartFhirDocumentTests
 {
     private sealed class Stub(Func<Uri, HttpResponseMessage> reply) : HttpMessageHandler
     {
@@ -50,7 +50,7 @@ public class EpicDocumentTests
                 : new HttpResponseMessage(HttpStatusCode.NotFound)
         );
         var notes = new List<string>();
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -73,7 +73,7 @@ public class EpicDocumentTests
     {
         var stub = new Stub(_ => Xml("<html/>"));
         var notes = new List<string>();
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -95,7 +95,7 @@ public class EpicDocumentTests
                 : Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>")
         );
         var notes = new List<string>();
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -123,7 +123,7 @@ public class EpicDocumentTests
     public async Task A_root_relative_link_resolves_against_the_host_without_repeating_the_endpoint_path()
     {
         var stub = new Stub(_ => Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>"));
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -146,7 +146,7 @@ public class EpicDocumentTests
                     + "\"/></ClinicalDocument>"
             )
         );
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -185,7 +185,7 @@ public class EpicDocumentTests
             Content = new ChunkedBody(11 * 1024 * 1024),
         });
         var notes = new List<string>();
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -243,7 +243,7 @@ public class EpicDocumentTests
                 : Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>")
         );
         var notes = new List<string>();
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
@@ -266,7 +266,7 @@ public class EpicDocumentTests
         });
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            EpicSync.DownloadDocumentsAsync(
+            SmartFhirSync.DownloadDocumentsAsync(
                 new HttpClient(stub),
                 Base,
                 new Uri(Base),
@@ -319,7 +319,7 @@ public class EpicDocumentTests
                 : Xml("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"/>")
         );
         var notes = new List<string>();
-        var docs = await EpicSync.DownloadDocumentsAsync(
+        var docs = await SmartFhirSync.DownloadDocumentsAsync(
             new HttpClient(stub),
             Base,
             new Uri(Base),
