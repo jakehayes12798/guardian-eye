@@ -1,0 +1,3 @@
+nodeLinker: hoisted
+allowBuilds:
+  browser-tabs-lock: false
