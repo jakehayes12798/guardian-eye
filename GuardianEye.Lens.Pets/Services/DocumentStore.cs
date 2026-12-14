@@ -188,6 +188,8 @@ public class DocumentStore(
         );
         if (existing is not null)
         {
+            if (_files.EncryptionEnabled)
+                await _files.VerifyOrRestoreAsync(root, existing.StoragePath, bytes, hash);
             var before = new
             {
                 existing.Id,

@@ -70,7 +70,7 @@ public sealed class DocumentFiles
                 .Split('/', '\\')
                 .Any(part => part is ".." or "." or "" || part.Contains(':'))
         )
-            throw new IOException(
+            throw new DocumentFileException(
                 "The document storage path is invalid. Check its database reference and recover the original path before retrying."
             );
         return Path.GetFullPath(relativePath, fullRoot);
@@ -115,10 +115,24 @@ public sealed class DocumentFiles
             await PublishAsync(path, Encode(contents, expectedHash), overwrite: true);
     }
 
+    /// <summary>Verifies a duplicate's retained payload or restores a missing copy from the new input.</summary>
+    public async Task VerifyOrRestoreAsync(
+        string root,
+        string relativePath,
+        byte[] contents,
+        string expectedHash
+    )
+    {
+        var path = ResolveStoredPath(root, relativePath);
+        RejectLink(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await WriteAsync(path, contents, expectedHash);
+    }
+
     private byte[] Encode(byte[] contents, string expectedHash)
     {
         if (!HasHash(contents, expectedHash))
-            throw new IOException(
+            throw new DocumentFileException(
                 "The document bytes do not match their expected SHA-256. Check the source file and retry."
             );
         if (_key is null)
@@ -145,7 +159,7 @@ public sealed class DocumentFiles
             return payload;
         var header = Magic.Length + NonceSize + TagSize;
         if (!payload.AsSpan().StartsWith(Magic) || payload.Length < header)
-            throw new IOException(
+            throw new DocumentFileException(
                 "The stored document digest does not match. Check the document store or recover it from backup."
             );
         if (_key is null)
@@ -163,11 +177,15 @@ public sealed class DocumentFiles
                 plaintext,
                 Convert.FromHexString(expectedHash)
             );
+            if (!HasHash(plaintext, expectedHash))
+                throw new DocumentFileException(
+                    "The decrypted document digest does not match its database reference. Recover the original file from backup."
+                );
             return plaintext;
         }
         catch (AuthenticationTagMismatchException ex)
         {
-            throw new IOException(
+            throw new DocumentFileException(
                 "The stored document failed authentication. Check that the original encryption key is configured or recover the file from backup.",
                 ex
             );
@@ -198,7 +216,7 @@ public sealed class DocumentFiles
                 entry.LinkTarget is not null
                 || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
             )
-                throw new IOException(
+                throw new DocumentFileException(
                     "The document path contains a symbolic link or reparse point. Use an ordinary document store folder."
                 );
         }
@@ -232,3 +250,7 @@ public sealed class DocumentFiles
         }
     }
 }
+
+/// <summary>A document-store failure with an operator-safe cause and remediation message.</summary>
+public sealed class DocumentFileException(string message, Exception? innerException = null)
+    : IOException(message, innerException);

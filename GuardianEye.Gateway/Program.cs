@@ -105,8 +105,22 @@ if (args.Contains("--encrypt-document-store") || args.Contains("--verify-documen
                 )
             {
                 failed++;
+                var remedy = ex switch
+                {
+                    DocumentFileException safe => safe.Message,
+                    FileNotFoundException or DirectoryNotFoundException =>
+                        "The referenced payload is missing. Restore it from backup or reimport the original file.",
+                    UnauthorizedAccessException =>
+                        "The document file is inaccessible. Check the document store folder permissions and run verification again.",
+                    InvalidOperationException =>
+                        "The document key is unavailable. Configure the original Bitwarden document key and retry.",
+                    FormatException =>
+                        "The document digest is malformed. Check the database reference against the source backup.",
+                    _ =>
+                        $"The file read or replacement failed (I/O error 0x{ex.HResult:X8}). Check the document volume and permissions, then retry.",
+                };
                 Console.Error.WriteLine(
-                    $"Stored document {doc.Id} could not be verified ({ex.GetType().Name}). Check its stored file and permissions, confirm the original key, or recover the file from backup before retrying."
+                    $"Stored document {doc.Id} could not be verified. {remedy}"
                 );
             }
         }

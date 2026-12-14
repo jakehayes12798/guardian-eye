@@ -229,6 +229,8 @@ public class HealthImporter(
             throw new InvalidOperationException(
                 "This exact file was already imported for a different person. It was not imported again."
             );
+        if (doc is not null && _files.EncryptionEnabled)
+            await _files.VerifyOrRestoreAsync(root, doc.StoragePath, file.Bytes, file.Sha256);
         if (doc is null)
         {
             var relative = Path.Combine("health", file.Sha256[..2], file.Sha256 + file.Extension);

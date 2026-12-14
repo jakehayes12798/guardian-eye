@@ -26,13 +26,15 @@ public class DocumentFilesTests
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 new DocumentFiles().ReadAsync(path, hash)
             );
-            await Assert.ThrowsAsync<IOException>(() =>
+            await Assert.ThrowsAsync<DocumentFileException>(() =>
                 new DocumentFiles(RandomNumberGenerator.GetBytes(32)).ReadAsync(path, hash)
             );
             encrypted[^1] ^= 1;
             await File.WriteAllBytesAsync(path, encrypted);
-            await Assert.ThrowsAsync<IOException>(() => store.ReadAsync(path, hash));
-            await Assert.ThrowsAsync<IOException>(() => store.WriteAsync(path, contents, hash));
+            await Assert.ThrowsAsync<DocumentFileException>(() => store.ReadAsync(path, hash));
+            await Assert.ThrowsAsync<DocumentFileException>(() =>
+                store.WriteAsync(path, contents, hash)
+            );
             Assert.Equal(encrypted, await File.ReadAllBytesAsync(path));
         }
         finally
