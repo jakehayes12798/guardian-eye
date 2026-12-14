@@ -21,7 +21,7 @@ public sealed record PendingPlaidLink(
 /// <summary>
 /// Plaid Link sessions waiting to be opened, held in memory (lost on a restart, which only means asking for a new link).
 /// A state is good for one use: <see cref="Take"/> removes it, so a second fetch with the same value finds nothing.
-/// Mirrors Health's <c>EpicSignInStore</c>.
+/// Mirrors Health's <c>HealthSignInStore</c>.
 /// </summary>
 public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50)
 {

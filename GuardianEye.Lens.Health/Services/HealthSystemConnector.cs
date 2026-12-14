@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GuardianEye.Lens.Health.Services;
 
 /// <summary>What one import of a fetched patient-portal record did.</summary>
-public sealed record EpicImportSummary(
+public sealed record HealthImportSummary(
     int Added,
     int Updated,
     int Skipped,
@@ -13,7 +13,7 @@ public sealed record EpicImportSummary(
 );
 
 /// <summary>The outcome of refreshing one connection.</summary>
-public sealed record EpicSyncResult(
+public sealed record SmartFhirSyncResult(
     Guid ConnectionId,
     string Person,
     string Provider,
@@ -26,7 +26,7 @@ public sealed record EpicSyncResult(
 /// and <see cref="SyncAllAsync"/> later trades each saved token for a fresh access token and imports what changed. The server may rotate
 /// the refresh token on every use, so the new one is saved before anything is fetched; losing it would force a new sign-in.
 /// </summary>
-public sealed class EpicConnector(
+public sealed class HealthSystemConnector(
     IDbContextFactory<HealthDbContext> healthFactory,
     HealthImporter importer,
     string documentRoot,
@@ -36,11 +36,11 @@ public sealed class EpicConnector(
     public const int MaxErrorLength = 1000;
 
     /// <summary>Writes the fetched record (and any C-CDA documents) to the Pending folder and imports it, as one person's data from one provider.</summary>
-    public async Task<EpicImportSummary> ImportAsync(
+    public async Task<HealthImportSummary> ImportAsync(
         Guid householdId,
         Guid subjectId,
         Provider provider,
-        EpicFetch fetched
+        SmartFhirFetch fetched
     )
     {
         var stamp = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
@@ -48,7 +48,7 @@ public sealed class EpicConnector(
         var name = $"health-portal-{stamp}.json";
         await File.WriteAllTextAsync(
             Path.Combine(pending, name),
-            EpicSync.ToBundle(fetched.Resources)
+            SmartFhirSync.ToBundle(fetched.Resources)
         );
         var result = await importer.ImportAsync(
             householdId,
@@ -82,14 +82,14 @@ public sealed class EpicConnector(
             skipped += dr.Skipped;
             warnings.AddRange(dr.Warnings);
         }
-        return new EpicImportSummary(added, updated, skipped, documents.Count, warnings);
+        return new HealthImportSummary(added, updated, skipped, documents.Count, warnings);
     }
 
     /// <summary>Signs the person in once, saves the refresh token, records the connection and imports their record.</summary>
     /// <param name="clientId">OAuth client id to store for this connection and reuse on refresh.</param>
     /// <param name="publicClient">Whether this system uses a public PKCE client that must not send a secret.</param>
     /// <param name="trustedAuthorizationHost">Optional separate HTTPS authorization host explicitly trusted for this FHIR system.</param>
-    public async Task<EpicImportSummary> ConnectAsync(
+    public async Task<HealthImportSummary> ConnectAsync(
         HttpClient http,
         string fhirBase,
         string clientId,
@@ -106,7 +106,7 @@ public sealed class EpicConnector(
         string? trustedAuthorizationHost = null
     )
     {
-        var tokens = await EpicSync.SignInAsync(
+        var tokens = await SmartFhirSync.SignInAsync(
             http,
             fhirBase.TrimEnd('/'),
             clientId,
@@ -136,10 +136,10 @@ public sealed class EpicConnector(
     /// <param name="clientId">OAuth client id used for this connection and subsequent refreshes.</param>
     /// <param name="publicClient">Whether this connection uses public PKCE and has no client secret.</param>
     /// <param name="trustedAuthorizationHost">Optional separate HTTPS authorization host explicitly trusted for this FHIR system.</param>
-    public async Task<EpicImportSummary> CompleteConnectionAsync(
+    public async Task<HealthImportSummary> CompleteConnectionAsync(
         HttpClient http,
         string fhirBase,
-        EpicSync.EpicTokens tokens,
+        SmartFhirSync.SmartTokens tokens,
         Guid householdId,
         Guid subjectId,
         Provider provider,
@@ -161,16 +161,20 @@ public sealed class EpicConnector(
         Guid connectionId;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
         {
-            var existing = await db.EpicConnections.FirstOrDefaultAsync(
+            var existing = await db.HealthConnections.FirstOrDefaultAsync(
                 c => c.SubjectId == subjectId && c.ProviderId == provider.Id,
                 ct
             );
             if (existing is null)
             {
                 var id = Guid.NewGuid();
-                var secretId = await store.CreateAsync($"Epic:RefreshToken:{id:N}", refresh, ct);
-                db.EpicConnections.Add(
-                    new EpicConnection
+                var secretId = await store.CreateAsync(
+                    $"HealthConnection:RefreshToken:{id:N}",
+                    refresh,
+                    ct
+                );
+                db.HealthConnections.Add(
+                    new HealthConnection
                     {
                         Id = id,
                         HouseholdId = householdId,
@@ -192,7 +196,7 @@ public sealed class EpicConnector(
                 await store.WriteAsync(existing.RefreshTokenSecretId, refresh, ct);
                 existing.FhirBase = fhirBase;
                 existing.PatientFhirId = patient;
-                existing.Status = EpicConnection.Active;
+                existing.Status = HealthConnection.Active;
                 existing.LastError = null;
                 existing.ClientSecretId = clientSecretId; // what this sign-in used; null means the configured default
                 existing.ClientId = clientId;
@@ -206,20 +210,20 @@ public sealed class EpicConnector(
         async Task Record(string? error, bool synced)
         {
             await using var db = await healthFactory.CreateDbContextAsync(ct);
-            var row = await db.EpicConnections.FirstAsync(c => c.Id == connectionId, ct);
+            var row = await db.HealthConnections.FirstAsync(c => c.Id == connectionId, ct);
             row.LastError = Clip(error);
             if (synced)
                 row.LastSyncedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
         }
 
-        var smart = await EpicSync.DiscoverDetailsAsync(
+        var smart = await SmartFhirSync.DiscoverDetailsAsync(
             http,
             fhirBase,
             ct,
             trustedAuthorizationHost
         );
-        var fetched = await EpicSync.FetchAsync(
+        var fetched = await SmartFhirSync.FetchAsync(
             http,
             fhirBase,
             tokens.Access,
@@ -234,7 +238,7 @@ public sealed class EpicConnector(
                 + Summarize(fetched.Notes);
             await Record(why, synced: false);
             throw new InvalidOperationException(
-                why + " The connection is saved; run --epic-sync-all to try again."
+                why + " The connection is saved; run --health-sync-all to try again."
             );
         }
         var summary = await ImportAsync(householdId, subjectId, provider, fetched);
@@ -252,7 +256,7 @@ public sealed class EpicConnector(
     /// Refreshes every connection that is still active. A failure on one never stops the others; each is recorded on its own row.
     /// When <paramref name="secretFor"/> is given, each connection's secret is read through it (given the connection's own secret id, or null for the configured default), so nothing is read until a connection needs it; otherwise <paramref name="clientSecret"/> is used. Public PKCE clients never read or send a client secret.
     /// </summary>
-    public async Task<IReadOnlyList<EpicSyncResult>> SyncAllAsync(
+    public async Task<IReadOnlyList<SmartFhirSyncResult>> SyncAllAsync(
         HttpClient http,
         string clientId,
         string? clientSecret,
@@ -263,12 +267,12 @@ public sealed class EpicConnector(
         List<Guid> ids;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
             ids = await db
-                .EpicConnections.Where(c => c.Status == EpicConnection.Active)
+                .HealthConnections.Where(c => c.Status == HealthConnection.Active)
                 .OrderBy(c => c.ConnectedAt)
                 .Select(c => c.Id)
                 .ToListAsync(ct);
 
-        var results = new List<EpicSyncResult>();
+        var results = new List<SmartFhirSyncResult>();
         foreach (var id in ids)
             results.Add(await SyncOneAsync(http, id, clientId, clientSecret, secretFor, ct));
         return results;
@@ -282,7 +286,7 @@ public sealed class EpicConnector(
     private static string Summarize(IReadOnlyList<string> notes) =>
         string.Join("; ", notes.Take(3)) + (notes.Count > 3 ? $" (+{notes.Count - 3} more)" : "");
 
-    private async Task<EpicSyncResult> SyncOneAsync(
+    private async Task<SmartFhirSyncResult> SyncOneAsync(
         HttpClient http,
         Guid id,
         string clientId,
@@ -291,13 +295,13 @@ public sealed class EpicConnector(
         CancellationToken ct
     )
     {
-        EpicConnection conn;
+        HealthConnection conn;
         string person,
             providerName;
         Provider provider;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
         {
-            conn = await db.EpicConnections.AsNoTracking().FirstAsync(c => c.Id == id, ct);
+            conn = await db.HealthConnections.AsNoTracking().FirstAsync(c => c.Id == id, ct);
             provider = await db
                 .Providers.AsNoTracking()
                 .FirstAsync(p => p.Id == conn.ProviderId, ct);
@@ -314,7 +318,7 @@ public sealed class EpicConnector(
         async Task Record(string status, string? error, bool synced)
         {
             await using var db = await healthFactory.CreateDbContextAsync(ct);
-            var row = await db.EpicConnections.FirstAsync(c => c.Id == id, ct);
+            var row = await db.HealthConnections.FirstAsync(c => c.Id == id, ct);
             row.Status = status;
             row.LastError = Clip(error);
             if (synced)
@@ -324,7 +328,7 @@ public sealed class EpicConnector(
 
         try
         {
-            var smart = await EpicSync.DiscoverDetailsAsync(
+            var smart = await SmartFhirSync.DiscoverDetailsAsync(
                 http,
                 conn.FhirBase,
                 ct,
@@ -337,10 +341,10 @@ public sealed class EpicConnector(
             var connectionClientId = conn.ClientId ?? clientId;
             if (string.IsNullOrWhiteSpace(connectionClientId))
                 throw new InvalidOperationException(
-                    $"No OAuth client id is configured for {providerName}; set it on the connection's health system or configure the default GuardianEye:Epic:ClientId."
+                    $"No OAuth client id is configured for {providerName}; set it on the connection's health system or configure the default GuardianEye:HealthSystems:ClientId."
                 );
             var saved = await store.ReadAsync(conn.RefreshTokenSecretId, ct);
-            var tokens = await EpicSync.RefreshAsync(
+            var tokens = await SmartFhirSync.RefreshAsync(
                 http,
                 smart.TokenEndpoint,
                 connectionClientId,
@@ -357,13 +361,13 @@ public sealed class EpicConnector(
                 catch (Exception ex)
                 {
                     // Some servers retire the old token when rotating it, so a token that cannot be saved means signing in again.
-                    throw new EpicSync.EpicReconnectRequiredException(
+                    throw new SmartFhirSync.HealthReconnectRequiredException(
                         $"The new sign-in could not be saved ({ex.Message}); connect again."
                     );
                 }
             }
 
-            var fetched = await EpicSync.FetchAsync(
+            var fetched = await SmartFhirSync.FetchAsync(
                 http,
                 conn.FhirBase,
                 tokens.Access,
@@ -381,8 +385,8 @@ public sealed class EpicConnector(
             var summary = await ImportAsync(conn.HouseholdId, conn.SubjectId, provider, fetched);
             var partial =
                 fetched.Notes.Count > 0 ? "Partial sync: " + Summarize(fetched.Notes) : null;
-            await Record(EpicConnection.Active, partial, synced: true);
-            return new EpicSyncResult(
+            await Record(HealthConnection.Active, partial, synced: true);
+            return new SmartFhirSyncResult(
                 id,
                 person,
                 providerName,
@@ -395,15 +399,15 @@ public sealed class EpicConnector(
                     )
             );
         }
-        catch (EpicSync.EpicReconnectRequiredException ex)
+        catch (SmartFhirSync.HealthReconnectRequiredException ex)
         {
-            await Record(EpicConnection.NeedsReconnect, ex.Message, synced: false);
-            return new EpicSyncResult(
+            await Record(HealthConnection.NeedsReconnect, ex.Message, synced: false);
+            return new SmartFhirSyncResult(
                 id,
                 person,
                 providerName,
                 false,
-                ex.Message + " Run --epic-connect again."
+                ex.Message + " Run --health-connect again."
             );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -412,8 +416,8 @@ public sealed class EpicConnector(
         } // a timeout is an ordinary failure of this connection
         catch (Exception ex)
         {
-            await Record(EpicConnection.Active, ex.Message, synced: false);
-            return new EpicSyncResult(id, person, providerName, false, ex.Message);
+            await Record(HealthConnection.Active, ex.Message, synced: false);
+            return new SmartFhirSyncResult(id, person, providerName, false, ex.Message);
         }
     }
 }

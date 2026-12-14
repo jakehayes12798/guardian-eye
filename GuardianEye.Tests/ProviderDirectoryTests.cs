@@ -31,13 +31,13 @@ public class ProviderDirectoryTests(DbFixture fx)
     private async Task Connect(
         Guid person,
         Provider provider,
-        string status = EpicConnection.Active,
+        string status = HealthConnection.Active,
         string? lastError = null
     )
     {
         await using var db = fx.Health();
-        db.EpicConnections.Add(
-            new EpicConnection
+        db.HealthConnections.Add(
+            new HealthConnection
             {
                 HouseholdId = fx.HouseholdId,
                 SubjectId = person,
@@ -63,7 +63,7 @@ public class ProviderDirectoryTests(DbFixture fx)
         var theirs = await NewProvider();
         var partial = await NewProvider();
         await Connect(me.Id, mine);
-        await Connect(me.Id, theirs, EpicConnection.NeedsReconnect, "invalid_grant");
+        await Connect(me.Id, theirs, HealthConnection.NeedsReconnect, "invalid_grant");
         await Connect(
             me.Id,
             partial,
@@ -83,7 +83,7 @@ public class ProviderDirectoryTests(DbFixture fx)
         var lastError = Assert.IsType<string>(reconnect.LastError);
         Assert.Contains("saved sign-in needs to be renewed", lastError);
         Assert.Contains("invalid_grant", lastError);
-        Assert.Contains("start_epic_connection", lastError);
+        Assert.Contains("start_health_connection", lastError);
         var partialSync = Assert.Single(overview.Connections, c => c.Provider == partial.Name);
         Assert.False(partialSync.NeedsSignIn);
         Assert.True(partialSync.PartialSync);
@@ -96,7 +96,7 @@ public class ProviderDirectoryTests(DbFixture fx)
             partialError
         );
         Assert.Contains("connection is still active", partialError);
-        Assert.DoesNotContain("start_epic_connection", partialError);
+        Assert.DoesNotContain("start_health_connection", partialError);
         Assert.DoesNotContain(overview.Connections, c => c.Person == other.Name); // someone else's connection is not shown
         Assert.Contains(overview.Providers, p => p.Name == mine.Name);
         var json = System.Text.Json.JsonSerializer.Serialize(overview);

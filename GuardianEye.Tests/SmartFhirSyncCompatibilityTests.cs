@@ -6,7 +6,7 @@ using GuardianEye.Lens.Health.Services;
 namespace GuardianEye.Tests;
 
 /// <summary>Regression coverage for SMART discovery scope compatibility and endpoint trust.</summary>
-public sealed class EpicSyncCompatibilityTests
+public sealed class SmartFhirSyncCompatibilityTests
 {
     private const string Base = "https://fhir.example.org/r4";
 
@@ -63,14 +63,14 @@ public sealed class EpicSyncCompatibilityTests
         );
         using var http = new HttpClient(server);
 
-        var smart = await EpicSync.DiscoverDetailsAsync(http, Base, default);
+        var smart = await SmartFhirSync.DiscoverDetailsAsync(http, Base, default);
 
         Assert.Null(smart.ScopesSupported);
         Assert.Equal(
-            EpicSync.Scopes.Append("offline_access"),
-            EpicSync.RequestedScopes(smart.ScopesSupported, offlineAccess: true)
+            SmartFhirSync.Scopes.Append("offline_access"),
+            SmartFhirSync.RequestedScopes(smart.ScopesSupported, offlineAccess: true)
         );
-        var fetched = await EpicSync.FetchAsync(
+        var fetched = await SmartFhirSync.FetchAsync(
             http,
             Base,
             "synthetic-access-token",
@@ -105,7 +105,7 @@ public sealed class EpicSyncCompatibilityTests
         );
         using var http = new HttpClient(server);
 
-        var smart = await EpicSync.DiscoverDetailsAsync(http, Base, default);
+        var smart = await SmartFhirSync.DiscoverDetailsAsync(http, Base, default);
 
         Assert.NotNull(smart.ScopesSupported);
         Assert.Equal(
@@ -116,9 +116,9 @@ public sealed class EpicSyncCompatibilityTests
                 "patient/DocumentReference.read",
                 "offline_access",
             ],
-            EpicSync.RequestedScopes(smart.ScopesSupported, offlineAccess: true)
+            SmartFhirSync.RequestedScopes(smart.ScopesSupported, offlineAccess: true)
         );
-        var fetched = await EpicSync.FetchAsync(
+        var fetched = await SmartFhirSync.FetchAsync(
             http,
             Base,
             "synthetic-access-token",
@@ -146,9 +146,9 @@ public sealed class EpicSyncCompatibilityTests
             ["offline_access", "patient/MedicationRequest.read", "patient/Procedure.read"]
         );
         using var http = new HttpClient(server);
-        var smart = await EpicSync.DiscoverDetailsAsync(http, Base, default);
+        var smart = await SmartFhirSync.DiscoverDetailsAsync(http, Base, default);
 
-        var fetched = await EpicSync.FetchAsync(
+        var fetched = await SmartFhirSync.FetchAsync(
             http,
             Base,
             "synthetic-access-token",
@@ -180,7 +180,7 @@ public sealed class EpicSyncCompatibilityTests
         );
         using var http = new HttpClient(server);
 
-        var smart = await EpicSync.DiscoverDetailsAsync(
+        var smart = await SmartFhirSync.DiscoverDetailsAsync(
             http,
             Base,
             default,
@@ -203,7 +203,7 @@ public sealed class EpicSyncCompatibilityTests
         using var http = new HttpClient(server);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            EpicSync.DiscoverDetailsAsync(
+            SmartFhirSync.DiscoverDetailsAsync(
                 http,
                 Base,
                 default,

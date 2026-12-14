@@ -273,7 +273,7 @@ var documentRoot = builder.Configuration["GuardianEye:Documents:Root"]
 var documentFiles = DocumentFiles.FromConfiguration(builder.Configuration);
 builder.Services.AddPetsLens(connectionString, documentRoot, documentFiles);
 builder.Services.AddHealthLens(connectionString, documentRoot, documentFiles);
-builder.Services.AddEpicWebSignIn(builder.Configuration, documentRoot);
+builder.Services.AddHealthSystemSignIn(builder.Configuration, documentRoot);
 builder.Services.AddFinanceLens(connectionString, builder.Configuration);
 var mediaEnabled = builder.Services.AddMediaLens(builder.Configuration);
 
@@ -322,7 +322,7 @@ builder.Services.AddRateLimiter(o =>
             return RateLimitPartition.GetNoLimiter("unlimited");
         var permits = route switch
         {
-            "epic-callback" => 300,
+            "health-systems-callback" => 300,
             "plaid-link" or "plaid-callback" => 120,
             "plaid-webhook" => 600,
             "mcp" => 600,
@@ -338,7 +338,7 @@ builder.Services.AddRateLimiter(o =>
             }
         );
     });
-    o.AddPolicy("epic-callback", context =>
+    o.AddPolicy("health-systems-callback", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             CallerPartition(context),
             _ => new FixedWindowRateLimiterOptions
@@ -476,6 +476,7 @@ var mcpServer = builder
     .WithTools<HealthTools>()
     .WithTools<FinanceTools>()
     .WithTools<VersionTools>()
+    .WithTools<MobileDevices>()
     .WithTools<SetupVerification>()
     .WithRequestFilters(f =>
     {
@@ -483,11 +484,13 @@ var mcpServer = builder
             async (ctx, ct) =>
             {
                 var result = await next(ctx, ct);
-                var access = GatewayPolicy.AccessOf(
-                    ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext?.User
-                );
+                var http = ctx.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext;
+                var access = GatewayPolicy.AccessOf(http?.User);
                 result.Tools = result
-                    .Tools.Where(t => GatewayPolicy.Allows(access, t.Name))
+                    .Tools.Where(t =>
+                        GatewayPolicy.Allows(access, t.Name)
+                        && MobileDevices.Available(http, t.Name)
+                    )
                     .ToList();
                 return result;
             }
@@ -504,7 +507,7 @@ var mcpServer = builder
                     !string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject)
                         ? $"{issuer}|{subject}"
                         : "unknown";
-                if (!GatewayPolicy.Allows(access, tool))
+                if (!GatewayPolicy.Allows(access, tool) || !MobileDevices.Available(http, tool))
                 {
                     Log.Warning(
                         "DENIED tool {Tool} for {Subject} (access {Access})",
@@ -594,6 +597,46 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 
+app.Use(
+    async (http, next) =>
+    {
+        if (
+            GatewayRateLimit.RouteName(http) == "mcp"
+            && options.IsMobile(http.User)
+            && options.MobileSessionClaim is { Length: > 0 } claim
+        )
+        {
+            var factory = http.RequestServices.GetRequiredService<
+                IDbContextFactory<CoreDbContext>
+            >();
+            await using var db = await factory.CreateDbContextAsync(http.RequestAborted);
+            var reason = "unavailable-session";
+            var session = await MobileSession.CheckAsync(
+                db,
+                http.User,
+                claim,
+                http.Request.Headers["GuardianEye-Platform"].FirstOrDefault(),
+                http.RequestAborted,
+                category => reason = category
+            );
+            if (session is null)
+            {
+                var reference = Guid.NewGuid().ToString("N");
+                Log.Warning(
+                    "Native session rejected {Reference} for {Category}. Check Gateway:MobileSessionClaim, issuer mapping and the login link. Revoked or relinked sessions require a fresh login.",
+                    reference,
+                    reason
+                );
+                http.Response.Headers["GuardianEye-Session-Reference"] = reference;
+                http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            http.Features.Set(session);
+        }
+        await next();
+    }
+);
+
 const string cspNonceKey = "GuardianEye.CspNonce";
 app.Use(
     async (context, next) =>
@@ -647,29 +690,29 @@ foreach (
         })
         .AllowAnonymous();
 
-// Epic's production apps need an https redirect. A sign-in started from chat (start_epic_connection) is finished here, and only when the
-// state is one the server issued, once, before it expires. Anything else is the local --epic-connect sign-in: the browser (on the same PC) is
+// The health system app registers an HTTPS redirect. A sign-in started from chat (start_health_connection) is finished here, and only when the
+// state is one the server issued, once, before it expires. Anything else is the local --health-connect sign-in: the browser (on the same PC) is
 // handed on to its listener. The target is fixed, so it cannot be used to redirect anywhere else; the code in the query is useless without the
 // sign-in's PKCE verifier. Pages carry no token, code or secret, and an unknown state gets the same answer as before.
-app.MapGet("/epic/callback", async (HttpContext c, EpicWebSignIn epic) =>
+app.MapGet("/health-systems/callback", async (HttpContext c, HealthSystemSignIn healthSignIn) =>
     {
-        var result = await epic.CompleteAsync(
+        var result = await healthSignIn.CompleteAsync(
             c.Request.Query["state"],
             c.Request.Query["code"],
             c.Request.Query["error"].FirstOrDefault()
         );
-        if (result.Kind == EpicCallbackKind.NotOurs)
+        if (result.Kind == HealthCallbackKind.NotOurs)
             return Results.Redirect("http://localhost:8765/callback" + c.Request.QueryString.Value);
         c.Response.Headers.CacheControl = "no-store";
         c.Response.Headers["Referrer-Policy"] = "no-referrer";
         return Results.Content(
             $"<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>GuardianEye</title><p style=\"font-family:sans-serif;font-size:1.1rem;margin:2rem\">{System.Net.WebUtility.HtmlEncode(result.Message)}</p>",
             "text/html; charset=utf-8",
-            statusCode: result.Kind == EpicCallbackKind.Connected ? 200 : 400
+            statusCode: result.Kind == HealthCallbackKind.Connected ? 200 : 400
         );
     })
     .AllowAnonymous()
-    .RequireRateLimiting("epic-callback");
+    .RequireRateLimiting("health-systems-callback");
 
 // Plaid Link: a link started from chat (start_plaid_link) is opened on this hosted page by a one-use state, and the page posts Plaid's
 // one-time public token back to /plaid/callback. /plaid/webhook is Plaid's own call, accepted only with a valid signed Plaid-Verification

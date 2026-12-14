@@ -17,14 +17,14 @@ const string DocumentRootKey = "GuardianEye:Documents:Root";
 //   --migrate                                   apply core and health migrations, create the import folders
 //   --reflag-medications                        raise existing psychiatric/ADHD/sleep medication records to sensitive
 //   --reimport-documents                        re-run stored XML documents through the current mapper
-//   --epic-sync [--epic-base <url>] [--dry-run] [--probe-refresh] [--person "Name" --provider "Name"]
-//                                               sign in to an Epic health system (SMART, PKCE) and import your own record;
+//   --health-sync [--health-base <url>] [--dry-run] [--probe-refresh] [--person "Name" --provider "Name"]
+//                                               sign in to a health system (SMART, PKCE) and import your own record;
 //                                               the default endpoint is Epic's sandbox, which only allows --dry-run
-//   --epic-connect --epic-base <url> --person "Name" --provider "Name" [--epic-secret-id <Secrets Manager id of this health system's client secret>]
+//   --health-connect --health-base <url> --person "Name" --provider "Name" [--health-secret-id <Secrets Manager id of this health system's client secret>]
 //                                               sign in once on this PC and save a refresh token (Secrets Manager) so the record can be refreshed
-//                                               (a person can also connect from chat with the start_epic_connection tool, served by the gateway)
-//   --epic-sync-all                             refresh every connected record with no sign-in (run this on a schedule; exits 1 if any fails)
-//   --epic-status                               list connections: last synced, and which need a new sign-in
+//                                               (a person can also connect from chat with the start_health_connection tool, served by the gateway)
+//   --health-sync-all                             refresh every connected record with no sign-in (run this on a schedule; exits 1 if any fails)
+//   --health-status                               list connections: last synced, and which need a new sign-in
 //   --add-person "Name"                         add a person
 //   --rename-person "Old name" --to "New name"  change how GuardianEye names a person (records follow the person, not the name)
 //   --link-account "<login>" --person "Name"    link a login (issuer|sub, or "local") to a person
@@ -43,18 +43,18 @@ var migrate = args.Contains("--migrate");
 var checkHealth = args.Contains("--check-health");
 var reflag = args.Contains("--reflag-medications");
 var reimport = args.Contains("--reimport-documents");
-var epic = args.Contains("--epic-sync");
-var epicConnect = args.Contains("--epic-connect");
-var epicSyncAll = args.Contains("--epic-sync-all");
-var epicStatus = args.Contains("--epic-status");
+var healthSync = args.Contains("--health-sync");
+var healthConnect = args.Contains("--health-connect");
+var healthSyncAll = args.Contains("--health-sync-all");
+var healthStatus = args.Contains("--health-status");
 var admin =
     migrate
     || reflag
     || reimport
-    || epic
-    || epicConnect
-    || epicSyncAll
-    || epicStatus
+    || healthSync
+    || healthConnect
+    || healthSyncAll
+    || healthStatus
     || args.Contains("--add-person")
     || args.Contains("--rename-person")
     || args.Contains("--link-account")
@@ -110,7 +110,7 @@ try
             return;
         }
 
-        if (epicStatus)
+        if (healthStatus)
         {
             await using var health = await host
                 .Services.GetRequiredService<
@@ -118,7 +118,7 @@ try
                 >()
                 .CreateDbContextAsync();
             var rows = await (
-                from c in health.EpicConnections
+                from c in health.HealthConnections
                 join p in health.Providers on c.ProviderId equals p.Id
                 select new
                 {
@@ -132,7 +132,7 @@ try
             ).ToListAsync();
             if (rows.Count == 0)
             {
-                Console.WriteLine("No Epic connections. Add one with --epic-connect.");
+                Console.WriteLine("No health connections. Add one with --health-connect.");
                 return;
             }
             await using var core = await coreFactory.CreateDbContextAsync();
@@ -149,24 +149,24 @@ try
             return;
         }
 
-        if (epicConnect || epicSyncAll)
+        if (healthConnect || healthSyncAll)
         {
             // Two runs at once would race on the rotating refresh token, so only one may run.
             using var gate =
-                await new GuardianEye.Lens.Health.Services.EpicSyncGate().TryEnterAsync(
+                await new GuardianEye.Lens.Health.Services.HealthSyncGate().TryEnterAsync(
                     TimeSpan.Zero
-                ) ?? throw new InvalidOperationException("Another Epic sync is already running.");
-            var clientId = builder.Configuration["GuardianEye:Epic:ClientId"] ?? "";
-            if (epicConnect && string.IsNullOrWhiteSpace(clientId))
+                ) ?? throw new InvalidOperationException("Another health sync is already running.");
+            var clientId = builder.Configuration["GuardianEye:HealthSystems:ClientId"] ?? "";
+            if (healthConnect && string.IsNullOrWhiteSpace(clientId))
                 throw new InvalidOperationException(
-                    "Missing 'GuardianEye:Epic:ClientId' in user secrets for --epic-connect."
+                    "Missing 'GuardianEye:HealthSystems:ClientId' in user secrets for --health-connect."
                 );
-            var defaultSecretId = builder.Configuration["GuardianEye:Epic:ClientSecretId"];
-            var projectId = builder.Configuration["GuardianEye:Epic:TokenProjectId"]
+            var defaultSecretId = builder.Configuration["GuardianEye:HealthSystems:ClientSecretId"];
+            var projectId = builder.Configuration["GuardianEye:HealthSystems:TokenProjectId"]
                 ?? throw new InvalidOperationException(
-                    "Missing 'GuardianEye:Epic:TokenProjectId' (the Secrets Manager project that holds refresh tokens)."
+                    "Missing 'GuardianEye:HealthSystems:TokenProjectId' (the Secrets Manager project that holds refresh tokens)."
                 );
-            var connector = new GuardianEye.Lens.Health.Services.EpicConnector(
+            var connector = new GuardianEye.Lens.Health.Services.HealthSystemConnector(
                 host.Services.GetRequiredService<
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>
                 >(),
@@ -179,7 +179,7 @@ try
                 Timeout = TimeSpan.FromSeconds(60),
             };
 
-            if (epicSyncAll)
+            if (healthSyncAll)
             {
                 var results = await connector.SyncAllAsync(
                     http,
@@ -188,7 +188,7 @@ try
                     CancellationToken.None,
                     (id, _) =>
                         Task.FromResult(
-                            ReadVaultSecret(id ?? defaultSecretId, "Epic client secret")
+                            ReadVaultSecret(id ?? defaultSecretId, "health portal client secret")
                         )
                 );
                 foreach (var r in results)
@@ -197,7 +197,7 @@ try
                     );
                 Console.WriteLine(
                     results.Count == 0
-                        ? "No active Epic connections."
+                        ? "No active health connections."
                         : $"{results.Count(r => r.Succeeded)} of {results.Count} refreshed."
                 );
                 if (results.Any(r => !r.Succeeded))
@@ -205,9 +205,9 @@ try
                 return;
             }
 
-            var fhirBase = Arg(args, "--epic-base")
+            var fhirBase = Arg(args, "--health-base")
                 ?? throw new ArgumentException(
-                    "--epic-base <url> is required (the health system's Epic FHIR R4 address)."
+                    "--health-base <url> is required (the health system's FHIR R4 address)."
                 );
             if (fhirBase.TrimEnd('/').Contains("fhir.epic.com", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(
@@ -235,8 +235,11 @@ try
                     $"Unknown provider '{providerName}'. Add it first with add_health_provider."
                 );
             var householdId = await core.Households.Select(h => h.Id).FirstAsync();
-            var secretId = Arg(args, "--epic-secret-id");
-            var clientSecret = ReadVaultSecret(secretId ?? defaultSecretId, "Epic client secret");
+            var secretId = Arg(args, "--health-secret-id");
+            var clientSecret = ReadVaultSecret(
+                secretId ?? defaultSecretId,
+                "health portal client secret"
+            );
             var summary = await connector.ConnectAsync(
                 http,
                 fhirBase,
@@ -248,21 +251,21 @@ try
                 who.Id,
                 provider,
                 CancellationToken.None,
-                builder.Configuration["GuardianEye:Epic:RedirectUri"],
+                builder.Configuration["GuardianEye:HealthSystems:RedirectUri"],
                 secretId
             );
             foreach (var w in summary.Warnings)
                 Console.WriteLine("Warning: " + w);
             Console.WriteLine(
-                $"Connected {who.DisplayName} to {provider.Name}. Imported {summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged ({summary.Documents} C-CDA documents). Later refreshes need no sign-in: --epic-sync-all."
+                $"Connected {who.DisplayName} to {provider.Name}. Imported {summary.Added} added, {summary.Updated} updated, {summary.Skipped} unchanged ({summary.Documents} C-CDA documents). Later refreshes need no sign-in: --health-sync-all."
             );
             return;
         }
 
-        if (epic)
+        if (healthSync)
         {
             var sandbox = "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4";
-            var fhirBase = Arg(args, "--epic-base") ?? sandbox;
+            var fhirBase = Arg(args, "--health-base") ?? sandbox;
             var isSandbox = fhirBase
                 .TrimEnd('/')
                 .Equals(sandbox, StringComparison.OrdinalIgnoreCase);
@@ -272,19 +275,21 @@ try
                     "The Epic sandbox holds made-up patients. Use --dry-run with it; nothing from it may be stored in a real person's record."
                 );
             var clientId = builder.Configuration[
-                isSandbox ? "GuardianEye:Epic:NonProdClientId" : "GuardianEye:Epic:ClientId"
+                isSandbox
+                    ? "GuardianEye:HealthSystems:NonProdClientId"
+                    : "GuardianEye:HealthSystems:ClientId"
             ]
                 ?? throw new InvalidOperationException(
-                    $"Missing 'GuardianEye:Epic:{(isSandbox ? "NonProdClientId" : "ClientId")}' in user secrets."
+                    $"Missing 'GuardianEye:HealthSystems:{(isSandbox ? "NonProdClientId" : "ClientId")}' in user secrets."
                 );
             // A confidential client's secret lives in Bitwarden Secrets Manager; the config holds only the secret's id.
             var clientSecret = ReadVaultSecret(
                 builder.Configuration[
                     isSandbox
-                        ? "GuardianEye:Epic:SandboxClientSecretId"
-                        : "GuardianEye:Epic:ClientSecretId"
+                        ? "GuardianEye:HealthSystems:SandboxClientSecretId"
+                        : "GuardianEye:HealthSystems:ClientSecretId"
                 ],
-                "Epic client secret"
+                "health portal client secret"
             );
             using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
             {
@@ -295,7 +300,7 @@ try
                 throw new InvalidOperationException(
                     "--probe-refresh is for the sandbox with --dry-run only."
                 );
-            var fetched = await GuardianEye.Lens.Health.Services.EpicSync.RunAsync(
+            var fetched = await GuardianEye.Lens.Health.Services.SmartFhirSync.RunAsync(
                 http,
                 fhirBase,
                 clientId,
@@ -331,7 +336,7 @@ try
                 {
                     await File.WriteAllTextAsync(
                         samplePath,
-                        GuardianEye.Lens.Health.Services.EpicSync.ToBundle(fetched.Resources)
+                        GuardianEye.Lens.Health.Services.SmartFhirSync.ToBundle(fetched.Resources)
                     );
                     Console.WriteLine("Saved the sandbox sample to " + samplePath);
                 }
@@ -361,7 +366,7 @@ try
                     $"Unknown provider '{providerName}'. Add it first with add_health_provider."
                 );
             var hh = await core.Households.Select(h => h.Id).FirstAsync();
-            var oneOff = new GuardianEye.Lens.Health.Services.EpicConnector(
+            var oneOff = new GuardianEye.Lens.Health.Services.HealthSystemConnector(
                 host.Services.GetRequiredService<
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>
                 >(),
@@ -418,7 +423,7 @@ try
                 Arg(args, "--to") ?? throw new ArgumentException("--to \"New name\" is required.")
             );
             Console.WriteLine(
-                $"Renamed '{oldName}' to '{renamed.DisplayName}'. Records, sign-in links and Epic connections follow the person."
+                $"Renamed '{oldName}' to '{renamed.DisplayName}'. Records, sign-in links and health connections follow the person."
             );
         }
         else if (Arg(args, "--link-account") is { } login)

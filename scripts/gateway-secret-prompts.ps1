@@ -4,12 +4,12 @@
 $script:GatewayBwsIdentifierManifest = @{
     Database = 'GuardianEye:Database:ConnectionStringSecretId'
     Documents = 'GuardianEye:Documents:EncryptionKeySecretId'
-    Epic = @{
-        ClientIdSecretId = 'GuardianEye:Epic:ClientIdSecretId'
-        ClientSecretId = 'GuardianEye:Epic:ClientSecretId'
-        TokenProjectId = 'GuardianEye:Epic:TokenProjectId'
-        SystemClientIdSecretId = 'GuardianEye:Epic:Systems:<n>:ClientIdSecretId'
-        SystemClientSecretId = 'GuardianEye:Epic:Systems:<n>:ClientSecretId'
+    HealthSystems = @{
+        ClientIdSecretId = 'GuardianEye:HealthSystems:ClientIdSecretId'
+        ClientSecretId = 'GuardianEye:HealthSystems:ClientSecretId'
+        TokenProjectId = 'GuardianEye:HealthSystems:TokenProjectId'
+        SystemClientIdSecretId = 'GuardianEye:HealthSystems:Systems:<slug>:ClientIdSecretId'
+        SystemClientSecretId = 'GuardianEye:HealthSystems:Systems:<slug>:ClientSecretId'
     }
     Plaid = @{
         ClientIdSecretId = 'GuardianEye:Plaid:ClientIdSecretId'
@@ -18,47 +18,47 @@ $script:GatewayBwsIdentifierManifest = @{
     }
 }
 
-function Get-ConfiguredEpicSystemIndexes {
-    # Indexes <n> of every GuardianEye:Epic:Systems:<n>:FhirBase that has a value.
+function Get-ConfiguredHealthSystemSlugs {
+    # Slugs <slug> of every GuardianEye:HealthSystems:Systems:<slug>:FhirBase that has a value.
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Secrets)
 
     return @(
         $Secrets.Keys | ForEach-Object {
-            if ($_ -match '^GuardianEye:Epic:Systems:(?<index>\d+):FhirBase$' -and -not [string]::IsNullOrWhiteSpace($Secrets[$_])) {
-                [int]$Matches.index
+            if ($_ -match '^GuardianEye:HealthSystems:Systems:(?<slug>[a-z0-9]+(?:-[a-z0-9]+)*):FhirBase$' -and -not [string]::IsNullOrWhiteSpace($Secrets[$_])) {
+                $Matches.slug
             }
         } | Sort-Object -Unique
     )
 }
 
-function Get-EpicSystemLabel {
-    # Names a configured Epic system by its Name and FHIR host so prompts do not just say "system 0".
+function Get-HealthSystemLabel {
+    # Show the configured display name and FHIR host in secret prompts.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][hashtable]$Secrets,
-        [Parameter(Mandatory)][int]$Index
+        [Parameter(Mandatory)][string]$Slug
     )
 
-    $name = [string]$Secrets["GuardianEye:Epic:Systems:${Index}:Name"]
-    $fhirBase = [string]$Secrets["GuardianEye:Epic:Systems:${Index}:FhirBase"]
+    $name = [string]$Secrets["GuardianEye:HealthSystems:Systems:${Slug}:Name"]
+    $fhirBase = [string]$Secrets["GuardianEye:HealthSystems:Systems:${Slug}:FhirBase"]
     $uri = $null
     $hostName = ''
     if ([Uri]::TryCreate($fhirBase, [UriKind]::Absolute, [ref]$uri)) { $hostName = $uri.Host }
 
-    $details = @($name.Trim(), $hostName) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    if ($details.Count -gt 0) { return "system $Index ($($details -join ', '))" }
-    return "system $Index"
+    if (-not $name.Trim()) { throw "Missing display name for health system '$Slug'. Set its Name in Gateway User Secrets before publishing." }
+    if ($hostName) { return "$($name.Trim()) ($hostName)" }
+    return $name.Trim()
 }
 
-function Test-GatewayEpicConfigured {
+function Test-GatewayHealthSystemsConfigured {
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Secrets)
 
-    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
-    return $systemIndexes.Count -gt 0 -and
-        $Secrets.ContainsKey('GuardianEye:Epic:RedirectUri') -and
-        $Secrets['GuardianEye:Epic:RedirectUri'] -match '^https://'
+    $systemSlugs = @(Get-ConfiguredHealthSystemSlugs -Secrets $Secrets)
+    return $systemSlugs.Count -gt 0 -and
+        $Secrets.ContainsKey('GuardianEye:HealthSystems:RedirectUri') -and
+        $Secrets['GuardianEye:HealthSystems:RedirectUri'] -match '^https://'
 }
 
 function Get-GatewayBwsIdentifierRequirements {
@@ -98,35 +98,35 @@ function Get-GatewayBwsIdentifierRequirements {
 
     # A configured chat connection has a callback and at least one FHIR system.
     # Public clients may use a direct client ID and do not need a client secret.
-    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
-    $epicConfigured = Test-GatewayEpicConfigured -Secrets $Secrets
-    if ($epicConfigured) {
-        & $add $script:GatewayBwsIdentifierManifest.Epic.TokenProjectId 'Epic refresh-token project'
+    $systemSlugs = @(Get-ConfiguredHealthSystemSlugs -Secrets $Secrets)
+    $healthSystemsConfigured = Test-GatewayHealthSystemsConfigured -Secrets $Secrets
+    if ($healthSystemsConfigured) {
+        & $add $script:GatewayBwsIdentifierManifest.HealthSystems.TokenProjectId 'Health portal refresh-token project'
 
-        $defaultClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.ClientIdSecretId
+        $defaultClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.HealthSystems.ClientIdSecretId
         if (-not [string]::IsNullOrWhiteSpace($Secrets[$defaultClientIdSecretIdKey])) {
-            & $add $defaultClientIdSecretIdKey 'Epic default client ID reference'
+            & $add $defaultClientIdSecretIdKey 'Health portal default client ID reference'
         }
 
-        $defaultClientSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.ClientSecretId
+        $defaultClientSecretIdKey = $script:GatewayBwsIdentifierManifest.HealthSystems.ClientSecretId
         $defaultClientSecretConfigured = -not [string]::IsNullOrWhiteSpace($Secrets[$defaultClientSecretIdKey])
-        foreach ($index in $systemIndexes) {
-            $prefix = "GuardianEye:Epic:Systems:${index}:"
-            $systemLabel = Get-EpicSystemLabel -Secrets $Secrets -Index $index
-            $systemClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.SystemClientIdSecretId -replace '<n>', [string]$index
+        foreach ($slug in $systemSlugs) {
+            $prefix = "GuardianEye:HealthSystems:Systems:${slug}:"
+            $systemLabel = Get-HealthSystemLabel -Secrets $Secrets -Slug $slug
+            $systemClientIdSecretIdKey = $script:GatewayBwsIdentifierManifest.HealthSystems.SystemClientIdSecretId -replace '<slug>', [string]$slug
             if (-not [string]::IsNullOrWhiteSpace($Secrets[$systemClientIdSecretIdKey])) {
-                & $add $systemClientIdSecretIdKey "Epic client ID reference for $systemLabel"
+                & $add $systemClientIdSecretIdKey "Health portal client ID reference for $systemLabel"
             }
 
-            $systemClientSecretIdKey = $script:GatewayBwsIdentifierManifest.Epic.SystemClientSecretId -replace '<n>', [string]$index
+            $systemClientSecretIdKey = $script:GatewayBwsIdentifierManifest.HealthSystems.SystemClientSecretId -replace '<slug>', [string]$slug
             $publicClient = [string]::Equals([string]$Secrets["${prefix}PublicClient"], 'true', [StringComparison]::OrdinalIgnoreCase)
             if (-not $publicClient) {
                 if (-not [string]::IsNullOrWhiteSpace($Secrets[$systemClientSecretIdKey])) {
-                    & $add $systemClientSecretIdKey "Epic client secret for $systemLabel"
+                    & $add $systemClientSecretIdKey "Health portal client secret for $systemLabel"
                 } elseif ($defaultClientSecretConfigured) {
-                    & $add $defaultClientSecretIdKey 'Epic default client secret'
+                    & $add $defaultClientSecretIdKey 'Health portal default client secret'
                 } else {
-                    & $add $systemClientSecretIdKey "Epic client secret for $systemLabel"
+                    & $add $systemClientSecretIdKey "Health portal client secret for $systemLabel"
                 }
             }
         }
@@ -211,65 +211,6 @@ function Set-GatewayBwsIdentifiers {
             throw "Could not save '$($requirement.Key)' to Gateway User Secrets. Cause: $cause Next: verify the Gateway project path and User Secrets configuration, then rerun scripts/republish-all.ps1. The BWS ID was not printed."
         }
         $Secrets[$requirement.Key] = ([string]$value).Trim()
-        Write-Host "  Set $($requirement.Key) in Gateway User Secrets."
-    }
-}
-
-function Get-GatewayEpicSystemNameRequirements {
-    # The display name of each configured Epic system. A plain, non-secret setting that is optional:
-    # it only makes prompts and list_connectable_health_systems easier to read.
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][hashtable]$Secrets)
-
-    $systemIndexes = @(Get-ConfiguredEpicSystemIndexes -Secrets $Secrets)
-    $epicConfigured = Test-GatewayEpicConfigured -Secrets $Secrets
-    if (-not $epicConfigured) { return @() }
-
-    return @(
-        foreach ($index in $systemIndexes) {
-            $label = Get-EpicSystemLabel -Secrets $Secrets -Index $index
-            [pscustomobject]@{
-                Key = "GuardianEye:Epic:Systems:${index}:Name"
-                Purpose = "display name of Epic $label"
-            }
-        }
-    )
-}
-
-function Read-GatewaySystemName {
-    param([string]$Key, [string]$Purpose, [string]$Current)
-    $keep = if ([string]::IsNullOrWhiteSpace($Current)) { 'blank skips' } else { "blank keeps '$Current'" }
-    return Read-Host "Enter the $Purpose, for example the hospital or clinic name [$Key] ($keep)"
-}
-
-function Set-GatewayEpicSystemNames {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)][hashtable]$Secrets,
-        [Parameter(Mandatory)][string]$Project,
-        [switch]$RepromptAll,
-        [scriptblock]$PromptForName = { param($key, $purpose, $current) Read-GatewaySystemName -Key $key -Purpose $purpose -Current $current },
-        [scriptblock]$SaveUserSecret
-    )
-
-    foreach ($requirement in (Get-GatewayEpicSystemNameRequirements -Secrets $Secrets)) {
-        $current = [string]$Secrets[$requirement.Key]
-        if (-not [string]::IsNullOrWhiteSpace($current) -and -not $RepromptAll) { continue }
-
-        $value = ([string](& $PromptForName $requirement.Key $requirement.Purpose $current)).Trim()
-        if ([string]::IsNullOrWhiteSpace($value)) {
-            Write-Host "  Left $($requirement.Key) as it was."
-            continue
-        }
-
-        try {
-            if ($SaveUserSecret) { & $SaveUserSecret $requirement.Key $value $Project }
-            else { Save-GatewayUserSecret -Key $requirement.Key -Value $value -ProjectPath $Project }
-        }
-        catch {
-            throw "Could not save '$($requirement.Key)' to Gateway User Secrets. Cause: $($_.Exception.Message) Next: verify the Gateway project path and User Secrets configuration, then rerun scripts/republish-all.ps1."
-        }
-        $Secrets[$requirement.Key] = $value
         Write-Host "  Set $($requirement.Key) in Gateway User Secrets."
     }
 }

@@ -3,7 +3,7 @@ namespace GuardianEye.Lens.Finance.Models;
 /// <summary>
 /// One linked institution login (a Plaid "Item"): the bank or credit union a person signed into through Plaid Link. The
 /// access token itself is not stored here: it lives in Secrets Manager and this row holds only that secret's id, the same
-/// shape as <c>EpicConnection.RefreshTokenSecretId</c>.
+/// shape as <c>HealthConnection.RefreshTokenSecretId</c>.
 /// </summary>
 public class PlaidItem
 {

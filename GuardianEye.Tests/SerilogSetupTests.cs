@@ -4,7 +4,7 @@ using Serilog.Parsing;
 
 namespace GuardianEye.Tests;
 
-/// <summary>The request log lines that would carry Epic's one-time sign-in code are dropped; everything else is kept.</summary>
+/// <summary>The request log lines that would carry a one-time health portal sign-in code are dropped; everything else is kept.</summary>
 public class SerilogSetupTests
 {
     private static LogEvent Event(string path, string? query)
@@ -22,20 +22,20 @@ public class SerilogSetupTests
     }
 
     [Theory]
-    [InlineData("/epic/callback", "?code=abc&state=xyz")]
-    [InlineData("/Epic/Callback", "?code=abc")]
+    [InlineData("/health-systems/callback", "?code=abc&state=xyz")]
+    [InlineData("/Health-Systems/Callback", "?code=abc")]
     [InlineData("/plaid/link", "?state=abc123")]
     [InlineData("/Plaid/Link", "?state=abc123")]
     [InlineData("/plaid/callback", "?state=abc123")]
-    public void The_epic_callback_request_line_is_dropped(string path, string query) =>
+    public void Sign_in_request_lines_with_credentials_are_dropped(string path, string query) =>
         Assert.True(SerilogSetup.CarriesSignInSecrets(Event(path, query)));
 
     [Theory]
     [InlineData("/mcp", "")]
     [InlineData("/mcp", "?x=1")]
     [InlineData("/healthz", null)]
-    [InlineData("/epic/callback", "")]
-    [InlineData("/epic/callback", null)]
+    [InlineData("/health-systems/callback", "")]
+    [InlineData("/health-systems/callback", null)]
     [InlineData("/plaid/link", "")]
     [InlineData("/plaid/webhook", null)]
     public void Other_request_lines_are_kept(string path, string? query) =>

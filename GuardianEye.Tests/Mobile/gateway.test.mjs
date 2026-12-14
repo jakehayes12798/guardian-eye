@@ -104,6 +104,11 @@ for (const [status, error] of [
     assert.equal(calls.filter((c) => c === "tools/call").length, 1);
   });
 }
+test("only opaque native session references reach the sign-in screen",()=>{
+ const ref="0123456789abcdef0123456789abcdef";
+ assert.match(new SessionError(ref).message,/operator.*linked login.*01234567/);
+ assert.doesNotMatch(new SessionError("private").message,/private/);
+});
 test("late responses cannot escape a closed session", async () => {
   const { gateway, finish } = fixture("delayed");
   await gateway.connect();

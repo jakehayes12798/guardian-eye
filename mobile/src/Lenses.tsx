@@ -35,6 +35,10 @@ export function Lenses({ gateway, detail, open }: Screen) {
   return (
     <>
       <Label kind="heading">{detail}</Label>
+      <Action
+        title={"Ask about " + detail}
+        onPress={() => open("Ask", detail)}
+      />
       {detail === "Finance" && gateway.has("start_credit_report_import") && (
         <Card>
           <Label kind="heading">Capture a credit report</Label>

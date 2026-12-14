@@ -66,9 +66,12 @@ if (-not $SkipGateway) {
         throw 'A direct database connection string could point the migrator at a different database than the gateway installer. Remove that override before a full release. Nothing was stopped.'
     }
 
+    if ($gatewaySecrets.Keys -like 'GuardianEye:Epic:*') {
+        throw 'Gateway User Secrets still contain positional portal settings. Run scripts/convert-health-system-secrets.ps1 before republishing.'
+    }
+
     Write-Step 'Checking Gateway BWS secret and project IDs'
     Set-GatewayBwsIdentifiers -Secrets $gatewaySecrets -Project $gatewayProject -RepromptAll:$RepromptAllSecrets
-    Set-GatewayEpicSystemNames -Secrets $gatewaySecrets -Project $gatewayProject -RepromptAll:$RepromptAllSecrets
     $databaseSecretId = $gatewaySecrets['GuardianEye:Database:ConnectionStringSecretId']
 
     # Preserve the existing migration fallback in case a future requirement does not add a Gateway setting.

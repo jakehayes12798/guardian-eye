@@ -17,7 +17,7 @@ Do not include real personal, health or financial data in a report. Describe the
 
 ## What is in scope
 
-- The gateway (`GuardianEye.Gateway`): sign-in and token validation, the allow-list, the Epic connect-from-chat callback.
+- The gateway (`GuardianEye.Gateway`): sign-in and token validation, the allow-list, the SMART health portal callback.
 - Authorization between household members (grants, guardianship, sensitive-record handling) in the Health and Pets Lenses.
 - Handling of secrets: Bitwarden Secrets Manager access, connection strings, tokens, logs that might contain them.
 - The scripts in `scripts/` that install, back up or restore the system.
