@@ -1,19 +1,23 @@
 import React, { useRef, useState, useEffect } from "react";
 import { openBrowserAsync } from "expo-web-browser";
 import { type Gateway, message } from "./gateway";
-import { handoff } from "./handoffs";
+import { handoff, type HealthPortal } from "./handoffs";
 import { Action, Label } from "./ui";
 export function Handoff({
   gateway,
   title,
   kind,
   item,
+  portal,
+  provider,
 }: {
   gateway: Gateway;
   title: string;
-  kind: "bank" | "report";
-  item?: string;
-}) {
+} & (
+  | { kind: "bank"; item?: string; portal?: never; provider?: never }
+  | { kind: "report"; item?: never; portal?: never; provider?: never }
+  | { kind: "portal"; portal: HealthPortal; provider: string; item?: never }
+)) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -26,7 +30,11 @@ export function Handoff({
     };
   }, []);
   const tool =
-    kind === "bank" ? "start_plaid_link" : "start_credit_report_import";
+    kind === "bank"
+      ? "start_plaid_link"
+      : kind === "portal"
+        ? "start_health_connection"
+        : "start_credit_report_import";
   if (!gateway.has(tool)) return null;
   async function launch() {
     if (pending.current) return;
@@ -36,10 +44,14 @@ export function Handoff({
     try {
       const result = await gateway.call(tool, {
         person: "me",
-        ...(item ? { reconnectItemId: item } : {}),
+        ...(portal
+          ? { provider, systemSlug: portal.slug }
+          : item
+            ? { reconnectItemId: item }
+            : {}),
       });
       if (active.current)
-        await openBrowserAsync(handoff(result, gateway.origin, kind));
+        await openBrowserAsync(handoff(result, gateway.origin, kind, portal));
     } catch (reason) {
       if (active.current) setError(message(reason));
     } finally {
@@ -56,8 +68,8 @@ export function Handoff({
       {confirm ? (
         <>
           <Label>
-            {title} for your own account? This will open a one-use gateway link
-            in your browser.
+            {title} for your own account? This opens a one-use sign-in or upload
+            link in your browser.
           </Label>
           <Action
             title="Continue in browser"
