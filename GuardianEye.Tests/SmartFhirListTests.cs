@@ -4,7 +4,7 @@ using Xunit;
 
 namespace GuardianEye.Tests;
 
-public class EpicListTests
+public class SmartFhirListTests
 {
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -31,7 +31,7 @@ public class EpicListTests
             J(EpicList("allergies", "current")),
             J(EpicList("medications", "retired", "MedicationRequest/m1")),
         };
-        var output = EpicSync
+        var output = SmartFhirSync
             .WithCurrentLists(input, [], Now)
             .Where(r => r.GetProperty("id").GetString() != "epic-current-medications")
             .ToList();
@@ -59,7 +59,7 @@ public class EpicListTests
             J("{\"resourceType\":\"MedicationRequest\",\"id\":\"m1\",\"status\":\"active\"}"),
             J("{\"resourceType\":\"MedicationRequest\",\"id\":\"m2\",\"status\":\"stopped\"}"),
         };
-        var list = EpicSync
+        var list = SmartFhirSync
             .WithCurrentLists(input, [], Now)
             .Single(r => r.GetProperty("id").GetString() == "epic-current-medications");
         Assert.Equal(
@@ -76,7 +76,7 @@ public class EpicListTests
     [Fact]
     public void No_medication_list_is_built_when_the_medication_search_failed()
     {
-        var output = EpicSync.WithCurrentLists(
+        var output = SmartFhirSync.WithCurrentLists(
             [],
             [
                 "MedicationRequest: HTTP 403",
@@ -120,7 +120,7 @@ public class EpicListTests
             Cond("c3", "encounter-diagnosis", "active"),
             Cond("c4", "problem-list-item", null),
         };
-        var list = EpicSync
+        var list = SmartFhirSync
             .WithCurrentLists(input, ["List?code=problems: HTTP 403"], Now)
             .Single(r => r.GetProperty("id").GetString() == "epic-current-problems");
         Assert.Equal(["Condition/c1", "Condition/c4"], Refs(list));
@@ -142,7 +142,7 @@ public class EpicListTests
                 "{\"resourceType\":\"AllergyIntolerance\",\"id\":\"a3\",\"verificationStatus\":{\"coding\":[{\"code\":\"entered-in-error\"}]}}"
             ),
         };
-        var list = EpicSync
+        var list = SmartFhirSync
             .WithCurrentLists(input, [], Now)
             .Single(r => r.GetProperty("id").GetString() == "epic-current-allergies");
         Assert.Equal(["AllergyIntolerance/a1"], Refs(list));
@@ -156,7 +156,7 @@ public class EpicListTests
             J(EpicList("problems", "current", "Condition/c1")),
             Cond("c9", "problem-list-item", "active"),
         };
-        var lists = EpicSync
+        var lists = SmartFhirSync
             .WithCurrentLists(input, [], Now)
             .Where(r =>
                 r.GetProperty("resourceType").GetString() == "List"
@@ -170,7 +170,7 @@ public class EpicListTests
     [Fact]
     public void A_failed_condition_search_builds_no_problem_list()
     {
-        var output = EpicSync.WithCurrentLists(
+        var output = SmartFhirSync.WithCurrentLists(
             [],
             ["Condition?category=problem-list-item: HTTP 500"],
             Now

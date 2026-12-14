@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GuardianEye.Tests;
 
 /// <summary>Connecting an Epic record from chat: the pending sign-in store, who may start one, and finishing it from the callback. Epic and Secrets Manager are stubbed; fixtures are synthetic.</summary>
-public class EpicSignInStoreTests
+public class HealthSignInStoreTests
 {
     private sealed class Clock : TimeProvider
     {
@@ -21,8 +21,8 @@ public class EpicSignInStoreTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private static PendingEpicSignIn Add(
-        EpicSignInStore s,
+    private static PendingHealthSignIn Add(
+        HealthSignInStore s,
         Guid? subject = null,
         Guid? provider = null
     ) =>
@@ -37,32 +37,39 @@ public class EpicSignInStoreTests
         );
 
     [Fact]
-    public void Connectable_systems_show_a_name_or_the_host_and_never_a_secret_id()
+    public void Connectable_systems_show_provider_slugs_and_names_and_never_a_secret_id()
     {
-        var options = new EpicWebOptions
+        var options = new HealthSystemOptions
         {
-            Systems =
-            [
-                new EpicSystem
+            Systems = new()
+            {
+                ["example-health"] = new HealthSystemDefinition
                 {
                     FhirBase = " https://fhir.example.org/api/FHIR/R4/ ",
                     Name = " Example Health ",
                     ClientSecretId = "never-listed",
                 },
-                new EpicSystem { FhirBase = "https://other.example.net/R4" },
-            ],
+                ["other-health"] = new HealthSystemDefinition
+                {
+                    FhirBase = "https://other.example.net/R4",
+                    Name = "Other Health",
+                },
+            },
         };
 
         var systems = options.ConnectableSystems();
 
-        Assert.Equal(("Example Health", "https://fhir.example.org/api/FHIR/R4/"), systems[0]);
-        Assert.Equal(("other.example.net", "https://other.example.net/R4"), systems[1]);
+        Assert.Equal(
+            ("example-health", "Example Health", "https://fhir.example.org/api/FHIR/R4/"),
+            systems[0]
+        );
+        Assert.Equal(("other-health", "Other Health", "https://other.example.net/R4"), systems[1]);
     }
 
     [Fact]
     public void A_state_works_once()
     {
-        var store = new EpicSignInStore();
+        var store = new HealthSignInStore();
         var p = Add(store);
 
         Assert.Equal(StateLookup.Pending, store.Peek(p.State));
@@ -75,7 +82,7 @@ public class EpicSignInStoreTests
     public void A_state_expires_after_ten_minutes()
     {
         var clock = new Clock();
-        var store = new EpicSignInStore(clock);
+        var store = new HealthSignInStore(clock);
         var p = Add(store);
 
         clock.Now += TimeSpan.FromMinutes(9);
@@ -88,7 +95,7 @@ public class EpicSignInStoreTests
     [Fact]
     public void A_wrong_or_missing_state_is_unknown_and_leaves_pending_sign_ins_alone()
     {
-        var store = new EpicSignInStore();
+        var store = new HealthSignInStore();
         var p = Add(store);
 
         Assert.Equal(StateLookup.Unknown, store.Peek("nope"));
@@ -102,7 +109,7 @@ public class EpicSignInStoreTests
     [Fact]
     public void Starting_again_for_the_same_person_and_provider_cancels_the_earlier_link()
     {
-        var store = new EpicSignInStore();
+        var store = new HealthSignInStore();
         var (person, provider) = (Guid.NewGuid(), Guid.NewGuid());
         var first = Add(store, person, provider);
         var second = Add(store, person, provider);
@@ -117,7 +124,7 @@ public class EpicSignInStoreTests
     public void Too_many_waiting_sign_ins_are_refused_until_some_expire()
     {
         var clock = new Clock();
-        var store = new EpicSignInStore(clock, capacity: 2);
+        var store = new HealthSignInStore(clock, capacity: 2);
         Add(store);
         Add(store);
         Assert.Throws<InvalidOperationException>(() => Add(store));
@@ -129,7 +136,7 @@ public class EpicSignInStoreTests
     [Fact]
     public void States_are_unique_and_long()
     {
-        var store = new EpicSignInStore(capacity: 200);
+        var store = new HealthSignInStore(capacity: 200);
         var states = Enumerable.Range(0, 100).Select(_ => Add(store).State).ToList();
         Assert.Equal(100, states.Distinct().Count());
         Assert.All(states, s => Assert.True(s.Length >= 32));
@@ -137,10 +144,10 @@ public class EpicSignInStoreTests
 }
 
 [Collection("db")]
-public class EpicWebSignInTests(DbFixture fx)
+public class HealthSystemSignInTests(DbFixture fx)
 {
     private const string Base = "https://fhir.example.org/api/FHIR/R4";
-    private const string Redirect = "https://host.example/epic/callback";
+    private const string Redirect = "https://host.example/health-systems/callback";
 
     private sealed class MemoryStore : IRefreshTokenStore
     {
@@ -219,8 +226,8 @@ public class EpicWebSignInTests(DbFixture fx)
         );
 
     private sealed record Setup(
-        EpicWebSignIn Web,
-        EpicSignInStore Store,
+        HealthSystemSignIn Web,
+        HealthSignInStore Store,
         MemoryStore Tokens,
         Epic Server,
         List<string?> SecretReads,
@@ -237,10 +244,10 @@ public class EpicWebSignInTests(DbFixture fx)
         Func<string?, Task<string?>>? secretReader = null,
         bool publicClient = false,
         bool configured = true,
-        EpicSyncGate? gate = null
+        HealthSyncGate? gate = null
     )
     {
-        var options = new EpicWebOptions
+        var options = new HealthSystemOptions
         {
             ClientId = defaultClientId,
             ClientIdSecretId = defaultClientIdSecretId,
@@ -248,32 +255,33 @@ public class EpicWebSignInTests(DbFixture fx)
             RedirectUri = Redirect,
             TokenProjectId = "proj",
             Systems = configured
-                ?
-                [
-                    new EpicSystem
+                ? new()
+                {
+                    ["example-health"] = new HealthSystemDefinition
                     {
+                        Name = "Example Health",
                         FhirBase = Base,
                         ClientSecretId = systemSecretId,
                         ClientId = systemClientId,
                         ClientIdSecretId = systemClientIdSecretId,
                         PublicClient = publicClient,
                     },
-                ]
-                : [],
+                }
+                : new(),
         };
         var tokens = new MemoryStore();
         var server = new Epic(token ?? (_ => Granted()));
         var http = new HttpClient(server);
-        var store = new EpicSignInStore();
+        var store = new HealthSignInStore();
         var reads = new List<string?>();
         var purposes = new List<string>();
-        var connector = new EpicConnector(
+        var connector = new HealthSystemConnector(
             fx.Get<IDbContextFactory<HealthDbContext>>(),
             fx.Get<HealthImporter>(),
             fx.DocumentRoot,
             tokens
         );
-        var web = new EpicWebSignIn(
+        var web = new HealthSystemSignIn(
             options,
             store,
             fx.Get<AccessService>(),
@@ -287,7 +295,7 @@ public class EpicWebSignInTests(DbFixture fx)
                 purposes.Add(what);
                 return secretReader?.Invoke(id) ?? Task.FromResult<string?>("the-client-secret");
             },
-            gate ?? new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N"))
+            gate ?? new HealthSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N"))
         );
         return new Setup(web, store, tokens, server, reads, purposes);
     }
@@ -338,7 +346,7 @@ public class EpicWebSignInTests(DbFixture fx)
         var s = Make();
 
         using var _ = DbFixture.As(login);
-        var started = await s.Web.StartAsync("me", provider.Name, Base + "/");
+        var started = await s.Web.StartAsync("me", provider.Name, "example-health");
 
         Assert.Equal(name, started.Person);
         Assert.StartsWith(Base + "/auth?", started.Url);
@@ -368,14 +376,14 @@ public class EpicWebSignInTests(DbFixture fx)
         var s = Make();
 
         using var _ = DbFixture.As(parentLogin);
-        var started = await s.Web.StartAsync(childName, provider.Name, Base);
+        var started = await s.Web.StartAsync(childName, provider.Name, "example-health");
 
         Assert.Equal(childName, started.Person);
         await using var core = fx.Core();
         Assert.True(
             await core.AccessLog.AnyAsync(l =>
                 l.SubjectId == child
-                && l.Tool == "start_epic_connection"
+                && l.Tool == "start_health_connection"
                 && l.Outcome == "allowed"
                 && l.CallerPersonId == parent
             )
@@ -407,13 +415,13 @@ public class EpicWebSignInTests(DbFixture fx)
 
         using var _ = DbFixture.As(friendLogin);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            s.Web.StartAsync(ownerName, provider.Name, Base)
+            s.Web.StartAsync(ownerName, provider.Name, "example-health")
         );
 
         await using var core2 = fx.Core();
         Assert.True(
             await core2.AccessLog.AnyAsync(l =>
-                l.SubjectId == owner && l.Tool == "start_epic_connection" && l.Outcome == "denied"
+                l.SubjectId == owner && l.Tool == "start_health_connection" && l.Outcome == "denied"
             )
         );
     }
@@ -431,11 +439,11 @@ public class EpicWebSignInTests(DbFixture fx)
 
         using (DbFixture.As(strangerLogin))
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                s.Web.StartAsync(otherName, provider.Name, Base)
+                s.Web.StartAsync(otherName, provider.Name, "example-health")
             );
         using (DbFixture.As(parentLogin))
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                s.Web.StartAsync(childName, provider.Name, Base)
+                s.Web.StartAsync(childName, provider.Name, "example-health")
             );
     }
 
@@ -448,7 +456,7 @@ public class EpicWebSignInTests(DbFixture fx)
             "https://test.example/|unlinked|" + Guid.NewGuid().ToString("N")
         );
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            s.Web.StartAsync("me", provider.Name, Base)
+            s.Web.StartAsync("me", provider.Name, "example-health")
         );
     }
 
@@ -461,13 +469,13 @@ public class EpicWebSignInTests(DbFixture fx)
         using var _ = DbFixture.As(login);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            s.Web.StartAsync("me", "No such provider", Base)
+            s.Web.StartAsync("me", "No such provider", "example-health")
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
             s.Web.StartAsync("me", provider.Name, "https://elsewhere.example.net/R4")
         ); // the secret would go to that host
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Make(configured: false).Web.StartAsync("me", provider.Name, Base)
+            Make(configured: false).Web.StartAsync("me", provider.Name, "example-health")
         );
         Assert.Empty(s.Server.TokenRequests);
     }
@@ -488,7 +496,10 @@ public class EpicWebSignInTests(DbFixture fx)
         );
         using var _ = DbFixture.As(login);
 
-        var json = await tools.StartEpicConnection(provider.Name, Base);
+        var discovery = tools.ListConnectableHealthSystems();
+        Assert.Contains("\"slug\":\"example-health\"", discovery);
+        Assert.DoesNotContain("system-secret-id", discovery);
+        var json = await tools.StartHealthConnection(provider.Name, "example-health");
         Assert.Contains("signInLink", json);
         Assert.DoesNotContain("the-client-secret", json);
         Assert.DoesNotContain("verifier", json, StringComparison.OrdinalIgnoreCase);
@@ -501,7 +512,7 @@ public class EpicWebSignInTests(DbFixture fx)
             fx.Get<ProviderDirectory>()
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            bare.StartEpicConnection(provider.Name, Base)
+            bare.StartHealthConnection(provider.Name, "example-health")
         );
     }
 
@@ -537,7 +548,7 @@ public class EpicWebSignInTests(DbFixture fx)
             secretReader: secretReader
         );
         using var _ = DbFixture.As(login);
-        var started = await s.Web.StartAsync("me", provider.Name, Base);
+        var started = await s.Web.StartAsync("me", provider.Name, "example-health");
         var q = Query(started.Url);
         return (s, me, provider, q["state"], q["code_challenge"]);
     }
@@ -549,7 +560,7 @@ public class EpicWebSignInTests(DbFixture fx)
 
         var result = await s.Web.CompleteAsync(state, "the-code", null);
 
-        Assert.Equal(EpicCallbackKind.Connected, result.Kind);
+        Assert.Equal(HealthCallbackKind.Connected, result.Kind);
         Assert.DoesNotContain("rt-secret-value", result.Message);
         var sent = Assert.Single(s.Server.TokenRequests);
         Assert.Equal("authorization_code", sent["grant_type"]);
@@ -562,7 +573,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.Equal(["OAuth client secret for fhir.example.org"], s.SecretPurposes);
         await using var db = fx.Health();
         var conn = await db
-            .EpicConnections.AsNoTracking()
+            .HealthConnections.AsNoTracking()
             .SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id);
         Assert.Equal("system-secret-id", conn.ClientSecretId);
         Assert.Equal(Base, conn.FhirBase);
@@ -587,14 +598,14 @@ public class EpicWebSignInTests(DbFixture fx)
 
         var result = await s.Web.CompleteAsync(state, "synthetic-code", null);
 
-        Assert.Equal(EpicCallbackKind.Connected, result.Kind);
+        Assert.Equal(HealthCallbackKind.Connected, result.Kind);
         var sent = Assert.Single(s.Server.TokenRequests);
         Assert.Equal("synthetic-public-client-id", sent["client_id"]);
         Assert.DoesNotContain("client_secret", sent.Keys);
         Assert.Empty(s.SecretReads);
         await using var db = fx.Health();
         var conn = await db
-            .EpicConnections.AsNoTracking()
+            .HealthConnections.AsNoTracking()
             .SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id);
         Assert.Null(conn.ClientSecretId);
         Assert.Equal("synthetic-public-client-id", conn.ClientId);
@@ -621,18 +632,18 @@ public class EpicWebSignInTests(DbFixture fx)
         );
 
         Assert.Equal(["synthetic-system-client-id-item"], s.SecretReads);
-        Assert.Equal(["OAuth client ID for fhir.example.org"], s.SecretPurposes);
+        Assert.Equal(["OAuth client ID for Example Health"], s.SecretPurposes);
         Assert.Equal(StateLookup.Pending, s.Store.Peek(state));
         var result = await s.Web.CompleteAsync(state, "synthetic-code", null);
 
-        Assert.Equal(EpicCallbackKind.Connected, result.Kind);
+        Assert.Equal(HealthCallbackKind.Connected, result.Kind);
         var sent = Assert.Single(s.Server.TokenRequests);
         Assert.Equal("synthetic-system-bws-client-id", sent["client_id"]);
         Assert.DoesNotContain("client_secret", sent.Keys);
         Assert.Equal(["synthetic-system-client-id-item"], s.SecretReads);
         await using var db = fx.Health();
         var conn = await db
-            .EpicConnections.AsNoTracking()
+            .HealthConnections.AsNoTracking()
             .SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id);
         Assert.Equal("synthetic-system-bws-client-id", conn.ClientId);
         Assert.True(conn.PublicClient);
@@ -657,7 +668,7 @@ public class EpicWebSignInTests(DbFixture fx)
 
         Assert.Equal(StateLookup.Pending, s.Store.Peek(state));
         Assert.Equal(["synthetic-default-client-id-item"], s.SecretReads);
-        Assert.Equal(["OAuth client ID for fhir.example.org"], s.SecretPurposes);
+        Assert.Equal(["OAuth client ID for Example Health"], s.SecretPurposes);
         var pending = s.Store.Take(state);
         Assert.NotNull(pending);
         Assert.Equal("synthetic-default-bws-client-id", pending!.ClientId);
@@ -678,13 +689,13 @@ public class EpicWebSignInTests(DbFixture fx)
         using var _ = DbFixture.As(login);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            setup.Web.StartAsync("me", provider.Name, Base)
+            setup.Web.StartAsync("me", provider.Name, "example-health")
         );
 
-        Assert.Contains("GuardianEye:Epic:ClientIdSecretId", error.Message);
+        Assert.Contains("GuardianEye:HealthSystems:ClientIdSecretId", error.Message);
         Assert.Contains("BWS item is readable", error.Message);
         Assert.Equal(["synthetic-blank-client-id-item"], setup.SecretReads);
-        Assert.Equal(["OAuth client ID for fhir.example.org"], setup.SecretPurposes);
+        Assert.Equal(["OAuth client ID for Example Health"], setup.SecretPurposes);
         Assert.Equal(0, setup.Server.DiscoveryRequests);
         Assert.Empty(setup.Server.TokenRequests);
     }
@@ -707,12 +718,12 @@ public class EpicWebSignInTests(DbFixture fx)
         using var _ = DbFixture.As(login);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            setup.Web.StartAsync("me", provider.Name, Base)
+            setup.Web.StartAsync("me", provider.Name, "example-health")
         );
 
         Assert.Equal("synthetic vault read failure", error.Message);
         Assert.Equal(["synthetic-unreadable-client-id-item"], setup.SecretReads);
-        Assert.Equal(["OAuth client ID for fhir.example.org"], setup.SecretPurposes);
+        Assert.Equal(["OAuth client ID for Example Health"], setup.SecretPurposes);
         Assert.Equal(0, setup.Server.DiscoveryRequests);
         Assert.Empty(setup.Server.TokenRequests);
     }
@@ -723,7 +734,7 @@ public class EpicWebSignInTests(DbFixture fx)
         var (s, person, provider, state, _) = await Started(systemSecretId: null);
 
         Assert.Equal(
-            EpicCallbackKind.Connected,
+            HealthCallbackKind.Connected,
             (await s.Web.CompleteAsync(state, "c", null)).Kind
         );
 
@@ -733,7 +744,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.Null(
             (
                 await db
-                    .EpicConnections.AsNoTracking()
+                    .HealthConnections.AsNoTracking()
                     .SingleAsync(c => c.SubjectId == person && c.ProviderId == provider.Id)
             ).ClientSecretId
         );
@@ -744,13 +755,13 @@ public class EpicWebSignInTests(DbFixture fx)
     {
         var (s, person, _, state, _) = await Started();
         Assert.Equal(
-            EpicCallbackKind.Connected,
+            HealthCallbackKind.Connected,
             (await s.Web.CompleteAsync(state, "c1", null)).Kind
         );
 
         var again = await s.Web.CompleteAsync(state, "c2", null);
 
-        Assert.Equal(EpicCallbackKind.Expired, again.Kind);
+        Assert.Equal(HealthCallbackKind.Expired, again.Kind);
         Assert.Single(s.Server.TokenRequests);
     }
 
@@ -762,8 +773,8 @@ public class EpicWebSignInTests(DbFixture fx)
         var wrong = await s.Web.CompleteAsync("not-a-state", "c", null);
         var none = await s.Web.CompleteAsync(null, "c", null);
 
-        Assert.Equal(EpicCallbackKind.NotOurs, wrong.Kind);
-        Assert.Equal(EpicCallbackKind.NotOurs, none.Kind);
+        Assert.Equal(HealthCallbackKind.NotOurs, wrong.Kind);
+        Assert.Equal(HealthCallbackKind.NotOurs, none.Kind);
         Assert.Empty(s.Server.TokenRequests);
         Assert.Empty(s.SecretReads);
         Assert.Equal(StateLookup.Pending, s.Store.Peek(state)); // a guess does not burn the real link
@@ -776,10 +787,13 @@ public class EpicWebSignInTests(DbFixture fx)
 
         var result = await s.Web.CompleteAsync(state, null, "access_denied");
 
-        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.Equal(HealthCallbackKind.Failed, result.Kind);
         Assert.DoesNotContain("access_denied", result.Message);
         Assert.Empty(s.Server.TokenRequests);
-        Assert.Equal(EpicCallbackKind.Expired, (await s.Web.CompleteAsync(state, "c", null)).Kind);
+        Assert.Equal(
+            HealthCallbackKind.Expired,
+            (await s.Web.CompleteAsync(state, "c", null)).Kind
+        );
     }
 
     [DbFact]
@@ -794,11 +808,11 @@ public class EpicWebSignInTests(DbFixture fx)
 
         var result = await s.Web.CompleteAsync(state, "c", null);
 
-        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.Equal(HealthCallbackKind.Failed, result.Kind);
         Assert.DoesNotContain("invalid_client", result.Message);
         Assert.DoesNotContain("the-client-secret", result.Message);
         await using var db = fx.Health();
-        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == person));
+        Assert.False(await db.HealthConnections.AnyAsync(c => c.SubjectId == person));
         Assert.Empty(s.Tokens.Values);
     }
 
@@ -811,10 +825,10 @@ public class EpicWebSignInTests(DbFixture fx)
 
         var result = await s.Web.CompleteAsync(state, "c", null);
 
-        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.Equal(HealthCallbackKind.Failed, result.Kind);
         Assert.DoesNotContain("refresh", result.Message, StringComparison.OrdinalIgnoreCase);
         await using var db = fx.Health();
-        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == person));
+        Assert.False(await db.HealthConnections.AnyAsync(c => c.SubjectId == person));
     }
 
     [DbFact]
@@ -827,7 +841,9 @@ public class EpicWebSignInTests(DbFixture fx)
         var s = Make();
         string state;
         using (DbFixture.As(parentLogin))
-            state = Query((await s.Web.StartAsync(childName, provider.Name, Base)).Url)["state"];
+            state = Query((await s.Web.StartAsync(childName, provider.Name, "example-health")).Url)[
+                "state"
+            ];
         await using (var core = fx.Core())
         {
             var g = await core.Guardianships.SingleAsync(x =>
@@ -839,10 +855,10 @@ public class EpicWebSignInTests(DbFixture fx)
 
         var result = await s.Web.CompleteAsync(state, "c", null);
 
-        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.Equal(HealthCallbackKind.Failed, result.Kind);
         Assert.Empty(s.Server.TokenRequests);
         await using var db = fx.Health();
-        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == child));
+        Assert.False(await db.HealthConnections.AnyAsync(c => c.SubjectId == child));
     }
 
     [DbFact]
@@ -855,16 +871,18 @@ public class EpicWebSignInTests(DbFixture fx)
         var s = Make();
         string state;
         using (DbFixture.As(parentLogin))
-            state = Query((await s.Web.StartAsync(childName, provider.Name, Base)).Url)["state"];
+            state = Query((await s.Web.StartAsync(childName, provider.Name, "example-health")).Url)[
+                "state"
+            ];
 
         Assert.Equal(
-            EpicCallbackKind.Connected,
+            HealthCallbackKind.Connected,
             (await s.Web.CompleteAsync(state, "c", null)).Kind
         );
 
         await using var db = fx.Health();
         Assert.True(
-            await db.EpicConnections.AnyAsync(c =>
+            await db.HealthConnections.AnyAsync(c =>
                 c.SubjectId == child && c.ProviderId == provider.Id
             )
         );
@@ -873,7 +891,7 @@ public class EpicWebSignInTests(DbFixture fx)
     [DbFact]
     public async Task The_sync_gate_is_shared_so_only_one_holder_at_a_time()
     {
-        var gate = new EpicSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N"));
+        var gate = new HealthSyncGate("Global\\GuardianEye.Tests." + Guid.NewGuid().ToString("N"));
         using (var first = await gate.TryEnterAsync(TimeSpan.Zero))
         {
             Assert.NotNull(first);
@@ -884,7 +902,7 @@ public class EpicWebSignInTests(DbFixture fx)
         Assert.NotNull(again);
     }
 
-    private sealed class DeniedGate : EpicSyncGate
+    private sealed class DeniedGate : HealthSyncGate
     {
         public override Task<IDisposable?> TryEnterAsync(TimeSpan wait) =>
             throw new UnauthorizedAccessException("access to the mutex is denied");
@@ -898,14 +916,16 @@ public class EpicWebSignInTests(DbFixture fx)
         var s = Make(gate: new DeniedGate());
         string state;
         using (DbFixture.As(login))
-            state = Query((await s.Web.StartAsync("me", provider.Name, Base)).Url)["state"];
+            state = Query((await s.Web.StartAsync("me", provider.Name, "example-health")).Url)[
+                "state"
+            ];
 
         var result = await s.Web.CompleteAsync(state, "c", null);
 
-        Assert.Equal(EpicCallbackKind.Failed, result.Kind);
+        Assert.Equal(HealthCallbackKind.Failed, result.Kind);
         Assert.DoesNotContain("denied", result.Message);
         await using var db = fx.Health();
-        Assert.False(await db.EpicConnections.AnyAsync(c => c.SubjectId == me));
+        Assert.False(await db.HealthConnections.AnyAsync(c => c.SubjectId == me));
     }
 
     private static IConfiguration Config(string fhirBase) =>
@@ -913,8 +933,11 @@ public class EpicWebSignInTests(DbFixture fx)
             .AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
-                    ["GuardianEye:Epic:Systems:0:FhirBase"] = "https://example.org/fhir/R4",
-                    ["GuardianEye:Epic:Systems:1:FhirBase"] = fhirBase,
+                    ["GuardianEye:HealthSystems:Systems:first-clinic:Name"] = "First Clinic",
+                    ["GuardianEye:HealthSystems:Systems:second-clinic:Name"] = "Second Clinic",
+                    ["GuardianEye:HealthSystems:Systems:first-clinic:FhirBase"] =
+                        "https://example.org/fhir/R4",
+                    ["GuardianEye:HealthSystems:Systems:second-clinic:FhirBase"] = fhirBase,
                 }
             )
             .Build();
@@ -929,18 +952,62 @@ public class EpicWebSignInTests(DbFixture fx)
     )
     {
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            EpicWebOptions.From(Config(fhirBase))
+            HealthSystemOptions.From(Config(fhirBase))
         );
 
-        Assert.Contains("GuardianEye:Epic:Systems:1:FhirBase", ex.Message);
+        Assert.Contains("GuardianEye:HealthSystems:Systems:second-clinic:FhirBase", ex.Message);
         Assert.Contains("HTTPS", ex.Message);
     }
 
     [Fact]
     public void Https_fhir_addresses_load()
     {
-        var options = EpicWebOptions.From(Config("https://epic.example.org/api/FHIR/R4/"));
+        var options = HealthSystemOptions.From(Config("https://epic.example.org/api/FHIR/R4/"));
 
         Assert.Equal(2, options.Systems.Count);
+    }
+
+    [Fact]
+    public void A_definition_requires_a_provider_name_and_a_valid_slug()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["GuardianEye:HealthSystems:Systems:bad_slug:FhirBase"] = "https://example.org/r4",
+        };
+        var positional = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var slugError = Assert.Throws<InvalidOperationException>(() =>
+            HealthSystemOptions.From(positional)
+        );
+        Assert.Contains("Systems:bad_slug", slugError.Message);
+        Assert.Contains("slug", slugError.Message);
+
+        var unnamed = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["GuardianEye:HealthSystems:Systems:example-clinic:FhirBase"] =
+                        "https://example.org/r4",
+                }
+            )
+            .Build();
+        var nameError = Assert.Throws<InvalidOperationException>(() =>
+            HealthSystemOptions.From(unnamed)
+        );
+        Assert.Contains("Systems:example-clinic:Name", nameError.Message);
+    }
+
+    [Fact]
+    public void Legacy_settings_do_not_create_health_system_definitions()
+    {
+        var legacy = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["GuardianEye:Epic:Systems:0:FhirBase"] = "https://example.org/r4",
+                    ["GuardianEye:Epic:Systems:0:Name"] = "Example Clinic",
+                }
+            )
+            .Build();
+        Assert.Empty(HealthSystemOptions.From(legacy).Systems);
     }
 }

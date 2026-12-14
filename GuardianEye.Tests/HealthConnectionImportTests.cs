@@ -11,7 +11,7 @@ namespace GuardianEye.Tests;
 
 /// <summary>The Epic sync's stored path: fetched resources become a bundle the file importer reads. Fixtures are synthetic.</summary>
 [Collection("db")]
-public class EpicImportTests(DbFixture fx)
+public class HealthConnectionImportTests(DbFixture fx)
 {
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -103,7 +103,9 @@ public class EpicImportTests(DbFixture fx)
     public void Epic_system_bundle_mapping_is_valid_R4(string healthSystem)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
-        var bundle = Assert.IsType<Bundle>(FhirR4.Parse(EpicSync.ToBundle(EpicResources(tag))));
+        var bundle = Assert.IsType<Bundle>(
+            FhirR4.Parse(SmartFhirSync.ToBundle(EpicResources(tag)))
+        );
 
         Assert.Equal(4, bundle.Entry.Count);
         foreach (var entry in bundle.Entry)
@@ -125,7 +127,7 @@ public class EpicImportTests(DbFixture fx)
     {
         File.WriteAllText(
             Path.Combine(fx.DocumentRoot, "Pending", name),
-            EpicSync.ToBundle(resources)
+            SmartFhirSync.ToBundle(resources)
         );
         return await fx.Get<HealthImporter>()
             .ImportAsync(fx.HouseholdId, subject, prov, "standard", name, "Epic FHIR sync");
@@ -332,7 +334,7 @@ public class EpicImportTests(DbFixture fx)
         var prov = await NewProvider();
         var tag = Guid.NewGuid().ToString("N")[..8];
         // Lists built by the sync, as for an app that cannot read Epic's List resource (all three List searches failed).
-        var fetched = EpicSync.WithCurrentLists(
+        var fetched = SmartFhirSync.WithCurrentLists(
             EpicResources(tag),
             [
                 "List?code=problems: HTTP 403",
@@ -358,7 +360,7 @@ public class EpicImportTests(DbFixture fx)
         }
 
         // Syncing again later: facts are unchanged, and the lists differ by their snapshot date, so only they get new versions.
-        var again = EpicSync.WithCurrentLists(
+        var again = SmartFhirSync.WithCurrentLists(
             EpicResources(tag),
             [
                 "List?code=problems: HTTP 403",
@@ -425,7 +427,7 @@ public class EpicImportTests(DbFixture fx)
         Assert.Contains("completed", current.Resource.Replace("\"resolved\"", "completed"));
     }
 
-    /// <summary>Optional: set GUARDIANEYE_EPIC_SAMPLE to a bundle saved by `--epic-sync --dry-run --save-sample` (sandbox only) to import real Epic output into the scratch database. Does nothing when unset.</summary>
+    /// <summary>Optional: set GUARDIANEYE_EPIC_SAMPLE to a bundle saved by `--health-sync --dry-run --save-sample` (sandbox only) to import real Epic output into the scratch database. Does nothing when unset.</summary>
     [DbFact]
     public async Task A_saved_sandbox_sample_imports_and_a_second_import_changes_nothing()
     {

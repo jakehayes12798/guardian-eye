@@ -49,7 +49,7 @@ public sealed class ProviderDirectory(
         var byId = providers.ToDictionary(p => p.Id);
         var personIds = people.Select(p => p.Id).ToList();
         var connections = await db
-            .EpicConnections.AsNoTracking()
+            .HealthConnections.AsNoTracking()
             .Where(c => personIds.Contains(c.SubjectId))
             .OrderBy(c => c.ConnectedAt)
             .ToListAsync();
@@ -82,7 +82,7 @@ public sealed class ProviderDirectory(
                     person.Name,
                     provider.Name,
                     c.Status,
-                    c.Status == EpicConnection.NeedsReconnect,
+                    c.Status == HealthConnection.NeedsReconnect,
                     c.ConnectedAt,
                     c.LastSyncedAt,
                     LastErrorForCaller(c),
@@ -104,19 +104,19 @@ public sealed class ProviderDirectory(
         return new ProviderOverview(visible, entries);
     }
 
-    private static bool PartialSync(EpicConnection connection) =>
-        connection.Status != EpicConnection.NeedsReconnect
+    private static bool PartialSync(HealthConnection connection) =>
+        connection.Status != HealthConnection.NeedsReconnect
         && connection.LastError?.StartsWith("Partial sync:", StringComparison.Ordinal) == true;
 
-    private static string? LastErrorForCaller(EpicConnection connection)
+    private static string? LastErrorForCaller(HealthConnection connection)
     {
         var detail = string.IsNullOrWhiteSpace(connection.LastError)
             ? ""
             : $" Details: {connection.LastError}";
-        if (connection.Status == EpicConnection.NeedsReconnect)
+        if (connection.Status == HealthConnection.NeedsReconnect)
             return "The saved sign-in needs to be renewed."
                 + detail
-                + " Next step: ask the assistant to reconnect with start_epic_connection and complete sign-in.";
+                + " Next step: ask the assistant to reconnect with start_health_connection and complete sign-in.";
         if (PartialSync(connection))
             return "The last sync imported available data, but some health records could not be retrieved."
                 + detail
@@ -124,7 +124,7 @@ public sealed class ProviderDirectory(
         if (!string.IsNullOrWhiteSpace(connection.LastError))
             return "The last sync failed."
                 + detail
-                + " Next step: wait for the next automatic sync; if it fails again, ask the assistant to reconnect with start_epic_connection.";
+                + " Next step: wait for the next automatic sync; if it fails again, ask the assistant to reconnect with start_health_connection.";
         return null;
     }
 }

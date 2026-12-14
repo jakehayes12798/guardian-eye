@@ -28,7 +28,7 @@ public class Provider
 /// A person's standing sign-in to one health system's patient portal, so their record can be refreshed without signing in
 /// again. The refresh token itself is not stored here: it lives in Secrets Manager and this row holds only that secret's id.
 /// </summary>
-public class EpicConnection
+public class HealthConnection
 {
     public const string Active = "active";
     public const string NeedsReconnect = "needs-reconnect";
@@ -41,7 +41,7 @@ public class EpicConnection
     public string PatientFhirId { get; set; } = "";
     public string RefreshTokenSecretId { get; set; } = "";
 
-    /// <summary>The Secrets Manager id of this health system's client secret (Epic issues one per organization and environment). Null means the default one in configuration.</summary>
+    /// <summary>The Secrets Manager id of this health system's client secret. Null means the default one in configuration.</summary>
     public string? ClientSecretId { get; set; }
 
     /// <summary>The public OAuth client id used for this connection; null uses the configured default.</summary>

@@ -9,15 +9,15 @@ namespace GuardianEye.Core.Logging;
 public static class SerilogSetup
 {
     /// <summary>
-    /// True for ASP.NET request lines whose query string carries a one-use credential. Epic returns its authorization
-    /// code and state to <c>/epic/callback</c>; the Plaid link page carries a one-use state in <c>/plaid/link</c>.
+    /// True for ASP.NET request lines whose query string carries a one-use credential. The portal returns its authorization
+    /// code and state to <c>/health-systems/callback</c>; the Plaid link page carries a one-use state in <c>/plaid/link</c>.
     /// Drop those lines from every sink; the handlers log safe outcome details separately.
     /// </summary>
     public static bool CarriesSignInSecrets(LogEvent logEvent) =>
         logEvent.Properties.TryGetValue("Path", out var path)
         && path is ScalarValue { Value: string p }
         && (
-            p.StartsWith("/epic/callback", StringComparison.OrdinalIgnoreCase)
+            p.StartsWith("/health-systems/callback", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("/plaid/", StringComparison.OrdinalIgnoreCase)
         )
         && logEvent.Properties.TryGetValue("QueryString", out var query)

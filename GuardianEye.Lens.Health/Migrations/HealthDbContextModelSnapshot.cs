@@ -136,7 +136,7 @@ namespace GuardianEye.Lens.Health.Migrations
                         });
                 });
 
-            modelBuilder.Entity("GuardianEye.Lens.Health.Models.EpicConnection", b =>
+            modelBuilder.Entity("GuardianEye.Lens.Health.Models.HealthConnection", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -207,7 +207,7 @@ namespace GuardianEye.Lens.Health.Migrations
                     b.HasIndex("SubjectId", "ProviderId")
                         .IsUnique();
 
-                    b.ToTable("epic_connection", "health");
+                    b.ToTable("health_connection", "health");
                 });
 
             modelBuilder.Entity("GuardianEye.Lens.Health.Models.HealthChangeLogEntry", b =>
@@ -523,7 +523,7 @@ namespace GuardianEye.Lens.Health.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("GuardianEye.Lens.Health.Models.EpicConnection", b =>
+            modelBuilder.Entity("GuardianEye.Lens.Health.Models.HealthConnection", b =>
                 {
                     b.HasOne("GuardianEye.Data.Household", null)
                         .WithMany()
