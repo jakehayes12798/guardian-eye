@@ -52,6 +52,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         "pets.medication",
         "pets.condition",
         "pets.measurement",
+        "pets.extraction_candidate",
         "pets.change_log",
     ];
 

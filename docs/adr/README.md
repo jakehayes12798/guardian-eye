@@ -35,3 +35,4 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0022 | Named health-system definitions | Proposed |
 | 0023 | Student-loan liability ingestion and provider boundary | Proposed (provider access and institution coverage unverified) |
 | 0024 | [Mobile client and platform boundaries](0024-mobile.md) | Proposed |
+| 0026 | [Reviewed extraction of pet records from PDFs](0026-reviewed-pet-pdf-extraction.md) | Accepted |
