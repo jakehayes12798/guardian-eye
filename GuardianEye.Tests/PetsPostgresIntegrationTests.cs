@@ -4,6 +4,7 @@ using GuardianEye.Lens.Pets.Models;
 using GuardianEye.Lens.Pets.Services;
 using GuardianEye.Lens.Pets.Tools;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -22,14 +23,12 @@ public class PetsPostgresIntegrationTests(DbFixture fx)
         var alias = Unique("Alias");
         await Tools.AddPet(name, "Cat", aliases: [alias]);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Tools.AddPet(name.ToUpperInvariant(), "Dog")
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<McpException>(() => Tools.AddPet(name.ToUpperInvariant(), "Dog"));
+        await Assert.ThrowsAsync<McpException>(() =>
             Tools.AddPet(Unique("Other"), "Dog", aliases: [alias.ToUpperInvariant()])
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Tools.AddPet(alias, "Dog"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<McpException>(() => Tools.AddPet(alias, "Dog"));
+        await Assert.ThrowsAsync<McpException>(() =>
             Tools.AddPet(Unique("Other"), "Dog", aliases: [name.ToUpperInvariant()])
         );
     }

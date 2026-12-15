@@ -1,3 +1,4 @@
+using GuardianEye.Core.Tools;
 using GuardianEye.Lens.Health.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +17,7 @@ public static class ProviderLookup
     /// <param name="identifier">A provider id (a GUID) or a provider name.</param>
     /// <param name="ct">Cancels the search.</param>
     /// <returns>The matching provider, not tracked by the context.</returns>
-    /// <exception cref="HealthToolException">Nothing was given, nothing matches, or the name matches more than one provider. The message lists close matches and the next step.</exception>
+    /// <exception cref="ToolException">Nothing was given, nothing matches, or the name matches more than one provider. The message lists close matches and the next step.</exception>
     public static async Task<Provider> RequireAsync(
         HealthDbContext db,
         Guid householdId,
@@ -26,7 +27,7 @@ public static class ProviderLookup
     {
         var wanted = identifier?.Trim();
         if (string.IsNullOrEmpty(wanted))
-            throw new HealthToolException(
+            throw new ToolException(
                 "No provider was named. Give the provider's exact name or id: list_health_providers (use nameContains) shows both, and add_health_provider adds a provider that is new."
             );
 
@@ -34,7 +35,7 @@ public static class ProviderLookup
             return await db
                 .Providers.AsNoTracking()
                 .FirstOrDefaultAsync(p => p.HouseholdId == householdId && p.Id == id, ct)
-                ?? throw new HealthToolException(
+                ?? throw new ToolException(
                     $"No provider has the id {id}. Use list_health_providers to find the right id or name, or add_health_provider if it is new."
                 );
 
@@ -71,14 +72,14 @@ public static class ProviderLookup
                 )
                 .Select(p => new ProviderCandidate(p.Id, p.Name, p.Kind))
         );
-        throw new HealthToolException(
+        throw new ToolException(
             close.Count == 0
                 ? $"No health provider matches '{wanted}' and none has a similar name. Use list_health_providers with nameContains to browse, or add_health_provider if it is new."
                 : $"No health provider is named '{wanted}'. Close matches: {Describe(close)}. Ask the person which one they mean, then retry with its exact name or id. If none is right, add the provider first with add_health_provider."
         );
     }
 
-    private static HealthToolException Ambiguous(string wanted, IEnumerable<Provider> matches) =>
+    private static ToolException Ambiguous(string wanted, IEnumerable<Provider> matches) =>
         new(
             $"More than one provider is named '{wanted}': {Describe(matches.Select(p => new ProviderCandidate(p.Id, p.Name, p.Kind)))}. Retry with the id of the one you mean, or merge the duplicates with merge_health_providers."
         );

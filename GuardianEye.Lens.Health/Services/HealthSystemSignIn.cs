@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using Microsoft.EntityFrameworkCore;
@@ -407,7 +408,7 @@ public sealed class HealthSystemSignIn(
         }
         catch (InvalidOperationException ex)
         {
-            throw new HealthToolException(ex.Message, ex);
+            throw new ToolException(ex.Message, ex);
         }
     }
 
@@ -425,7 +426,7 @@ public sealed class HealthSystemSignIn(
     )
     {
         if (!options.IsConfigured)
-            throw new HealthToolException(
+            throw new ToolException(
                 "Connecting a health record from chat is not set up on this server. Next step: the household administrator must configure GuardianEye:HealthSystems (see 'Opt in to a health system' in docs/operations.md)."
             );
         var (resolvedSlug, system) = ResolveSystem(systemSlug);
@@ -483,11 +484,11 @@ public sealed class HealthSystemSignIn(
         }
 
         if (string.IsNullOrWhiteSpace(clientId))
-            throw new HealthToolException(
+            throw new ToolException(
                 $"No OAuth client id is configured for {system.Name}. Next step: the household administrator must set {setting} to a valid value and confirm its BWS item is readable."
             );
         if (origin.Contains("fhir.epic.com", StringComparison.OrdinalIgnoreCase))
-            throw new HealthToolException(
+            throw new ToolException(
                 $"{system.Name} points at Epic's sandbox, which holds made-up patients and cannot be connected to a real person. Next step: choose a production health system from list_connectable_health_systems."
             );
         SmartFhirSync.SmartConfiguration smart;
@@ -514,7 +515,7 @@ public sealed class HealthSystemSignIn(
                 origin,
                 ex.Message
             );
-            throw new HealthToolException(
+            throw new ToolException(
                 $"Could not reach {system.Name}'s sign-in service ({ex.GetType().Name}). The full reason is in the Health Lens log. Next step: try again later; if it keeps failing, the household administrator should check the FHIR address for '{systemSlug}' in list_connectable_health_systems."
             );
         }

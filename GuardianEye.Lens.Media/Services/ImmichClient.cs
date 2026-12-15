@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 
 namespace GuardianEye.Lens.Media.Services;
 
@@ -80,7 +81,7 @@ public sealed class ImmichClient(HttpClient http, ImmichSettings settings)
             return Task.CompletedTask;
         // Do not echo Immich response bodies; they can contain paths or other private metadata.
         var status = (int)response.StatusCode;
-        throw new InvalidOperationException(
+        throw new ToolException(
             status switch
             {
                 401 or 403 => "Immich rejected this user's API key or its permissions.",

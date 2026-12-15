@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
@@ -866,7 +867,7 @@ public partial class HealthTools(
         int limit = ProviderQuery.DefaultLimit,
         int offset = 0
     ) =>
-        HealthToolErrors.RunAsync("list_health_providers", async () =>
+        ToolErrors.RunAsync("list_health_providers", async () =>
             Ser(
                 await directory.ListAsync(
                     new ProviderQuery(
@@ -1411,11 +1412,11 @@ public partial class HealthTools(
         string provider,
         string systemSlug,
         string? person = null
-    ) => HealthToolErrors.RunAsync("start_health_connection", async () =>
+    ) => ToolErrors.RunAsync("start_health_connection", async () =>
         {
             var web = healthSignIn is { IsConfigured: true }
                 ? healthSignIn
-                : throw new HealthToolException(HealthSystemsNotSetUp);
+                : throw new ToolException(HealthSystemsNotSetUp);
             var started = await web.StartAsync(person, provider, systemSlug);
             return Ser(
                 new
@@ -1482,7 +1483,7 @@ public partial class HealthTools(
         string? kind = null,
         string defaultSensitivity = "standard",
         string? notes = null
-    ) => HealthToolErrors.RunAsync("add_health_provider", async () =>
+    ) => ToolErrors.RunAsync("add_health_provider", async () =>
         {
             if (!Sensitivity.IsValid(defaultSensitivity))
                 throw new ArgumentException(
@@ -1565,7 +1566,7 @@ public partial class HealthTools(
         )
     ]
     public Task<string> MergeHealthProviders(string from, string into, bool confirm = false) =>
-        HealthToolErrors.RunAsync("merge_health_providers", async () =>
+        ToolErrors.RunAsync("merge_health_providers", async () =>
         {
             var caller = await access.GetCallerAsync();
             if (caller.PersonId is null)
@@ -1580,7 +1581,7 @@ public partial class HealthTools(
             var source = await ProviderLookup.RequireAsync(db, hh, from);
             var target = await ProviderLookup.RequireAsync(db, hh, into);
             if (source.Id == target.Id)
-                throw new HealthToolException(
+                throw new ToolException(
                     $"'{from}' and '{into}' are the same provider ('{source.Name}', id {source.Id}), so there is nothing to merge. Give two different providers."
                 );
             await DemandProviderManagementAsync(
@@ -1599,7 +1600,7 @@ public partial class HealthTools(
                 c.ProviderId == source.Id && targetPeople.Contains(c.SubjectId)
             );
             if (clashes > 0)
-                throw new HealthToolException(
+                throw new ToolException(
                     $"Both '{source.Name}' and '{target.Name}' have a connection for the same {clashes} person(s), and a person can have only one connection per provider. Nothing was changed. Next step: decide which connection to keep and reconnect with start_health_connection once the duplicate is resolved."
                 );
             if (
@@ -1613,7 +1614,7 @@ public partial class HealthTools(
                     )
                 )
             )
-                throw new HealthToolException(
+                throw new ToolException(
                     $"'{source.Name}' and '{target.Name}' have overlapping resource histories for the same person and FHIR record. Nothing was changed. Reconcile the versions on the home server before retrying the provider merge."
                 );
             var sensitivity = Sensitivity.Max(target.DefaultSensitivity, source.DefaultSensitivity);
@@ -1633,7 +1634,7 @@ public partial class HealthTools(
                 apply: false
             );
             if (carried.ReminderClashes > 0)
-                throw new HealthToolException(
+                throw new ToolException(
                     $"{carried.ReminderClashes} reminder(s) for '{source.Name}' records already exist under '{target.Name}', so moving them would overwrite their due dates or completion state. Nothing was changed. Next step: complete or dismiss the stale reminders for the kept provider, or keep both providers."
                 );
             if (confirm)
@@ -1701,7 +1702,7 @@ public partial class HealthTools(
         )
     ]
     public Task<string> DeleteHealthProvider(string provider, bool confirm = false) =>
-        HealthToolErrors.RunAsync("delete_health_provider", async () =>
+        ToolErrors.RunAsync("delete_health_provider", async () =>
         {
             var caller = await access.GetCallerAsync();
             if (caller.PersonId is null)
@@ -1717,7 +1718,7 @@ public partial class HealthTools(
             await DemandProviderManagementAsync(db, caller, "delete_health_provider", found.Id);
             var usage = await ProviderUsageAsync(db, found.Id);
             if (usage.Resources + usage.IngestRuns + usage.Connections > 0)
-                throw new HealthToolException(
+                throw new ToolException(
                     $"'{found.Name}' (id {found.Id}) is in use: {usage.Resources} records, {usage.IngestRuns} sync runs and {usage.Connections} connections refer to it, so it was not deleted. Next step: merge it into the provider to keep with merge_health_providers."
                 );
             if (confirm)
@@ -1857,7 +1858,7 @@ public partial class HealthTools(
         {
             prov = await ProviderLookup.RequireAsync(db, hh, provider);
         }
-        catch (HealthToolException ex)
+        catch (ToolException ex)
         {
             throw new McpException(ex.Message, ex);
         }

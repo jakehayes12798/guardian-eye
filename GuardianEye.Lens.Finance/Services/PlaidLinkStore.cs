@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using GuardianEye.Core.Tools;
 
 namespace GuardianEye.Lens.Finance.Services;
 
@@ -50,9 +51,7 @@ public sealed class PlaidLinkStore(TimeProvider? clock = null, int capacity = 50
             _pageAttempts.TryRemove(old.State, out _);
         }
         if (_pending.Count >= capacity)
-            throw new InvalidOperationException(
-                "Too many links are waiting. Try again in a few minutes."
-            );
+            throw new ToolException("Too many links are waiting. Try again in a few minutes.");
         var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var entry = new PendingPlaidLink(
             state,

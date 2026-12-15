@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Models;
@@ -468,7 +469,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         var s = Make();
         using var _ = DbFixture.As(login);
 
-        var unknown = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var unknown = await Assert.ThrowsAsync<ToolException>(() =>
             s.Web.StartAsync("me", "No such provider", "example-health")
         );
         Assert.Contains("No such provider", unknown.Message);
@@ -476,7 +477,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         await Assert.ThrowsAsync<ArgumentException>(() =>
             s.Web.StartAsync("me", provider.Name, "https://elsewhere.example.net/R4")
         ); // the secret would go to that host
-        var notSetUp = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var notSetUp = await Assert.ThrowsAsync<ToolException>(() =>
             Make(configured: false).Web.StartAsync("me", provider.Name, "example-health")
         );
         Assert.Contains("GuardianEye:HealthSystems", notSetUp.Message);
@@ -540,7 +541,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         var s = Make();
         using var _ = DbFixture.As(login);
 
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
             s.Web.StartAsync("me", "AxxessPoint Community Health", "example-health")
         );
 
@@ -752,7 +753,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         );
         using var _ = DbFixture.As(login);
 
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
             setup.Web.StartAsync("me", provider.Name, "example-health")
         );
 
@@ -781,7 +782,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         );
         using var _ = DbFixture.As(login);
 
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
             setup.Web.StartAsync("me", provider.Name, "example-health")
         );
 

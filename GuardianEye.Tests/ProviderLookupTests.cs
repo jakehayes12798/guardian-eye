@@ -1,3 +1,4 @@
+using GuardianEye.Core.Tools;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
@@ -56,7 +57,7 @@ public class ProviderLookupTests(DbFixture fx)
     {
         var provider = await NewProvider($"Axess Pointe Community Health {Tag()}");
 
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
             Find("AxxessPoint Community Health")
         );
 
@@ -70,7 +71,7 @@ public class ProviderLookupTests(DbFixture fx)
     [DbFact]
     public async Task A_name_with_nothing_similar_says_so_and_points_to_the_provider_list()
     {
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
             Find("Zzqxv Nonexistent Organization")
         );
 
@@ -85,9 +86,7 @@ public class ProviderLookupTests(DbFixture fx)
         var tag = Tag();
         await NewProvider($"Quillfeather Psychiatry {tag}", Sensitivity.Sensitive);
 
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
-            Find("Quillfeather Psychiatri")
-        );
+        var error = await Assert.ThrowsAsync<ToolException>(() => Find("Quillfeather Psychiatri"));
 
         Assert.DoesNotContain("Quillfeather", error.Message.Replace("Quillfeather Psychiatri", ""));
         Assert.Contains("none has a similar name", error.Message);
@@ -100,7 +99,7 @@ public class ProviderLookupTests(DbFixture fx)
         var first = await NewProvider($"Dup Clinic-{tag}");
         var second = await NewProvider($"Dup Clinic {tag}");
 
-        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
             Find($"dup clinic {tag}".ToUpperInvariant().Replace(" ", "_"))
         );
 
@@ -114,11 +113,11 @@ public class ProviderLookupTests(DbFixture fx)
     [DbFact]
     public async Task A_blank_name_or_an_unknown_id_is_refused_with_the_next_step()
     {
-        var blank = await Assert.ThrowsAsync<HealthToolException>(() => Find("  "));
+        var blank = await Assert.ThrowsAsync<ToolException>(() => Find("  "));
         Assert.Contains("exact name or id", blank.Message);
 
         var id = Guid.NewGuid();
-        var unknown = await Assert.ThrowsAsync<HealthToolException>(() => Find(id.ToString()));
+        var unknown = await Assert.ThrowsAsync<ToolException>(() => Find(id.ToString()));
         Assert.Contains(id.ToString(), unknown.Message);
         Assert.Contains("list_health_providers", unknown.Message);
     }

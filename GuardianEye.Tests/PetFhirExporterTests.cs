@@ -1,3 +1,4 @@
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Pets.Models;
@@ -142,7 +143,7 @@ public class PetFhirExporterTests
     [Fact]
     public void A_blank_species_is_refused_with_a_next_step()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        var ex = Assert.Throws<ToolException>(() =>
             PetFhirExporter.Export(NewPet(p => p.Species = " "), [], [], [], [], [])
         );
         Assert.Contains("record the pet's species", ex.Message);

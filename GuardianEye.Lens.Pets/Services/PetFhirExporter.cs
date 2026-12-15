@@ -1,3 +1,4 @@
+using GuardianEye.Core.Tools;
 using GuardianEye.Lens.Pets.Models;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
@@ -25,7 +26,7 @@ public static class PetFhirExporter
     )
     {
         if (string.IsNullOrWhiteSpace(pet.Species))
-            throw new InvalidOperationException(
+            throw new ToolException(
                 $"FHIR export failed for pet '{pet.Subject?.DisplayName}' because pets.pet.Species is blank; record the pet's species before exporting."
             );
 

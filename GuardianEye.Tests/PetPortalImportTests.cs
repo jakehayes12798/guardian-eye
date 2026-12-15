@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GuardianEye.Lens.Pets.Tools;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -139,7 +140,7 @@ public class PetPortalImportTests(DbFixture fx)
 
         foreach (var (json, expected) in cases)
         {
-            var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            var ex = await Assert.ThrowsAsync<McpException>(() =>
                 tools.ImportPetPortalRecords(pet, json)
             );
             Assert.Contains(expected, ex.Message);

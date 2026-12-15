@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 using GuardianEye.Lens.Bills.Services;
 using ModelContextProtocol.Server;
 
@@ -14,6 +15,8 @@ public sealed class BillHistoryTools(BillHistory history)
     [Description(
         "Lists up to 250 recent stored bill observations without contacting bill providers."
     )]
-    public async Task<string> ListBillHistoryAsync(int limit = 50) =>
-        JsonSerializer.Serialize(await history.ReadAsync(limit));
+    public Task<string> ListBillHistoryAsync(int limit = 50) =>
+        ToolErrors.RunAsync("list_bill_history", async () =>
+            JsonSerializer.Serialize(await history.ReadAsync(limit))
+        );
 }

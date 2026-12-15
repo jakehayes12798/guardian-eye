@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
@@ -18,14 +19,14 @@ public partial class PetsTools
     /// <param name="id">The reminder id returned by <c>get_upcoming_due</c>.</param>
     /// <param name="optedIn">Whether the caller opts in.</param>
     /// <returns>The updated preference.</returns>
-    public async Task<string> SetPetCareReminderOptIn(
+    public Task<string> SetPetCareReminderOptIn(
         [Description("Reminder id returned by get_upcoming_due")] string id,
         bool optedIn
-    )
-    {
-        var row = await reminders.SetOptInAsync(Domain, ParseId(id), optedIn);
-        return Ser(new { row.Id, row.OptedIn });
-    }
+    ) => ToolErrors.RunAsync("set_pet_care_reminder_opt_in", async () =>
+        {
+            var row = await reminders.SetOptInAsync(Domain, ParseId(id), optedIn);
+            return Ser(new { row.Id, row.OptedIn });
+        });
 
     [
         McpServerTool(Name = "complete_pet_care_reminder"),
@@ -36,9 +37,12 @@ public partial class PetsTools
     /// <summary>Marks a pet care reminder completed.</summary>
     /// <param name="id">The reminder id returned by <c>get_upcoming_due</c>.</param>
     /// <returns>The updated reminder.</returns>
-    public async Task<string> CompletePetCareReminder(
+    public Task<string> CompletePetCareReminder(
         [Description("Reminder id returned by get_upcoming_due")] string id
-    ) => Ser(await reminders.SetStatusAsync(Domain, ParseId(id), CareReminder.Completed));
+    ) =>
+        ToolErrors.RunAsync("complete_pet_care_reminder", async () =>
+            Ser(await reminders.SetStatusAsync(Domain, ParseId(id), CareReminder.Completed))
+        );
 
     [
         McpServerTool(Name = "dismiss_pet_care_reminder"),
@@ -49,9 +53,12 @@ public partial class PetsTools
     /// <summary>Dismisses a pet care reminder.</summary>
     /// <param name="id">The reminder id returned by <c>get_upcoming_due</c>.</param>
     /// <returns>The updated reminder.</returns>
-    public async Task<string> DismissPetCareReminder(
+    public Task<string> DismissPetCareReminder(
         [Description("Reminder id returned by get_upcoming_due")] string id
-    ) => Ser(await reminders.SetStatusAsync(Domain, ParseId(id), CareReminder.Dismissed));
+    ) =>
+        ToolErrors.RunAsync("dismiss_pet_care_reminder", async () =>
+            Ser(await reminders.SetStatusAsync(Domain, ParseId(id), CareReminder.Dismissed))
+        );
 
     private static Guid ParseId(string id) =>
         Guid.TryParse(id, out var parsed)

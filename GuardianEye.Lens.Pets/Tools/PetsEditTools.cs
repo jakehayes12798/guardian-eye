@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Models;
 using GuardianEye.Lens.Pets.Services;
@@ -53,7 +54,7 @@ public partial class PetsTools
 
     private static async Task<T> Find<T>(DbSet<T> set, Guid id, string kind)
         where T : class =>
-        await set.FindAsync(id) ?? throw new InvalidOperationException($"No {kind} with id {id}.");
+        await set.FindAsync(id) ?? throw new ToolException($"No {kind} with id {id}.");
 
     [
         McpServerTool(Name = "update_visit"),
@@ -61,7 +62,7 @@ public partial class PetsTools
             "Corrects a vet visit by id (from get_pet_record). Only the fields you pass change; pass \"\" to clear one. Logged in the change log."
         )
     ]
-    public async Task<string> UpdateVisit(
+    public Task<string> UpdateVisit(
         string id,
         [Description("yyyy-MM-dd")] string? date = null,
         string? clinic = null,
@@ -70,32 +71,32 @@ public partial class PetsTools
         string? summary = null,
         decimal? cost = null,
         string? sourceDocumentId = null
-    )
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var v = await Find(db.Visits, G(id)!.Value, "visit");
-        var before = Ser(v);
-        if (date is not null)
-            v.Date = D(date) ?? throw new ArgumentException("A visit needs a date.");
-        v.Clinic = S(v.Clinic, clinic);
-        v.Veterinarian = S(v.Veterinarian, veterinarian);
-        v.Reason = S(v.Reason, reason);
-        v.Summary = S(v.Summary, summary);
-        v.Cost = cost ?? v.Cost;
-        v.SourceDocumentId = Gd(v.SourceDocumentId, sourceDocumentId);
-        Log(
-            db,
-            "update",
-            "visit",
-            v.Id,
-            v.PetId,
-            System.Text.Json.JsonDocument.Parse(before).RootElement,
-            v
-        );
-        await db.SaveChangesAsync();
-        await CorrectPetFactAsync(v.PetId, v.Id, v, v.SourceDocumentId);
-        return Ser(new { updated = v.Id });
-    }
+    ) => ToolErrors.RunAsync("update_visit", async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var v = await Find(db.Visits, G(id)!.Value, "visit");
+            var before = Ser(v);
+            if (date is not null)
+                v.Date = D(date) ?? throw new ArgumentException("A visit needs a date.");
+            v.Clinic = S(v.Clinic, clinic);
+            v.Veterinarian = S(v.Veterinarian, veterinarian);
+            v.Reason = S(v.Reason, reason);
+            v.Summary = S(v.Summary, summary);
+            v.Cost = cost ?? v.Cost;
+            v.SourceDocumentId = Gd(v.SourceDocumentId, sourceDocumentId);
+            Log(
+                db,
+                "update",
+                "visit",
+                v.Id,
+                v.PetId,
+                System.Text.Json.JsonDocument.Parse(before).RootElement,
+                v
+            );
+            await db.SaveChangesAsync();
+            await CorrectPetFactAsync(v.PetId, v.Id, v, v.SourceDocumentId);
+            return Ser(new { updated = v.Id });
+        });
 
     [
         McpServerTool(Name = "update_vaccination"),
@@ -103,7 +104,7 @@ public partial class PetsTools
             "Corrects a vaccination by id. Only the fields you pass change; pass \"\" to clear one. Logged in the change log."
         )
     ]
-    public async Task<string> UpdateVaccination(
+    public Task<string> UpdateVaccination(
         string id,
         string? vaccine = null,
         [Description("yyyy-MM-dd")] string? administeredOn = null,
@@ -112,26 +113,26 @@ public partial class PetsTools
         string? manufacturer = null,
         string? visitId = null,
         string? sourceDocumentId = null
-    )
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var v = await Find(db.Vaccinations, G(id)!.Value, "vaccination");
-        var before = System.Text.Json.JsonDocument.Parse(Ser(v)).RootElement;
-        if (!string.IsNullOrWhiteSpace(vaccine))
-            v.Vaccine = vaccine;
-        if (administeredOn is not null)
-            v.AdministeredOn = D(administeredOn)
-                ?? throw new ArgumentException("A vaccination needs a date.");
-        v.NextDueOn = Dt(v.NextDueOn, nextDueOn);
-        v.LotNumber = S(v.LotNumber, lotNumber);
-        v.Manufacturer = S(v.Manufacturer, manufacturer);
-        v.VisitId = Gd(v.VisitId, visitId);
-        v.SourceDocumentId = Gd(v.SourceDocumentId, sourceDocumentId);
-        Log(db, "update", "vaccination", v.Id, v.PetId, before, v);
-        await db.SaveChangesAsync();
-        await CorrectPetFactAsync(v.PetId, v.Id, v, v.SourceDocumentId);
-        return Ser(new { updated = v.Id });
-    }
+    ) => ToolErrors.RunAsync("update_vaccination", async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var v = await Find(db.Vaccinations, G(id)!.Value, "vaccination");
+            var before = System.Text.Json.JsonDocument.Parse(Ser(v)).RootElement;
+            if (!string.IsNullOrWhiteSpace(vaccine))
+                v.Vaccine = vaccine;
+            if (administeredOn is not null)
+                v.AdministeredOn = D(administeredOn)
+                    ?? throw new ArgumentException("A vaccination needs a date.");
+            v.NextDueOn = Dt(v.NextDueOn, nextDueOn);
+            v.LotNumber = S(v.LotNumber, lotNumber);
+            v.Manufacturer = S(v.Manufacturer, manufacturer);
+            v.VisitId = Gd(v.VisitId, visitId);
+            v.SourceDocumentId = Gd(v.SourceDocumentId, sourceDocumentId);
+            Log(db, "update", "vaccination", v.Id, v.PetId, before, v);
+            await db.SaveChangesAsync();
+            await CorrectPetFactAsync(v.PetId, v.Id, v, v.SourceDocumentId);
+            return Ser(new { updated = v.Id });
+        });
 
     [
         McpServerTool(Name = "update_medication"),
@@ -151,7 +152,7 @@ public partial class PetsTools
     /// <param name="reason">The recorded reason.</param>
     /// <param name="sourceDocumentId">The source document identifier.</param>
     /// <returns>The updated medication identifier.</returns>
-    public async Task<string> UpdateMedication(
+    public Task<string> UpdateMedication(
         string id,
         string? name = null,
         string? dose = null,
@@ -162,26 +163,26 @@ public partial class PetsTools
         string? nextDueOn = null,
         string? reason = null,
         string? sourceDocumentId = null
-    )
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var m = await Find(db.Medications, G(id)!.Value, "medication");
-        var before = System.Text.Json.JsonDocument.Parse(Ser(m)).RootElement;
-        if (!string.IsNullOrWhiteSpace(name))
-            m.Name = name;
-        m.Dose = S(m.Dose, dose);
-        m.Route = S(m.Route, route);
-        m.Frequency = S(m.Frequency, frequency);
-        m.Reason = S(m.Reason, reason);
-        m.StartedOn = Dt(m.StartedOn, startedOn);
-        m.EndedOn = Dt(m.EndedOn, endedOn);
-        m.NextDueOn = Dt(m.NextDueOn, nextDueOn);
-        m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
-        Log(db, "update", "medication", m.Id, m.PetId, before, m);
-        await db.SaveChangesAsync();
-        await CorrectPetFactAsync(m.PetId, m.Id, m, m.SourceDocumentId);
-        return Ser(new { updated = m.Id });
-    }
+    ) => ToolErrors.RunAsync("update_medication", async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var m = await Find(db.Medications, G(id)!.Value, "medication");
+            var before = System.Text.Json.JsonDocument.Parse(Ser(m)).RootElement;
+            if (!string.IsNullOrWhiteSpace(name))
+                m.Name = name;
+            m.Dose = S(m.Dose, dose);
+            m.Route = S(m.Route, route);
+            m.Frequency = S(m.Frequency, frequency);
+            m.Reason = S(m.Reason, reason);
+            m.StartedOn = Dt(m.StartedOn, startedOn);
+            m.EndedOn = Dt(m.EndedOn, endedOn);
+            m.NextDueOn = Dt(m.NextDueOn, nextDueOn);
+            m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
+            Log(db, "update", "medication", m.Id, m.PetId, before, m);
+            await db.SaveChangesAsync();
+            await CorrectPetFactAsync(m.PetId, m.Id, m, m.SourceDocumentId);
+            return Ser(new { updated = m.Id });
+        });
 
     [
         McpServerTool(Name = "update_condition"),
@@ -189,7 +190,7 @@ public partial class PetsTools
             "Corrects a condition by id; also use it to mark one Resolved (status plus resolvedOn). Status is Active, Chronic, or Resolved. Pass \"\" to clear a field. Logged in the change log."
         )
     ]
-    public async Task<string> UpdateCondition(
+    public Task<string> UpdateCondition(
         string id,
         string? name = null,
         string? status = null,
@@ -197,26 +198,26 @@ public partial class PetsTools
         string? resolvedOn = null,
         string? notes = null,
         string? sourceDocumentId = null
-    )
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var c = await Find(db.Conditions, G(id)!.Value, "condition");
-        var before = System.Text.Json.JsonDocument.Parse(Ser(c)).RootElement;
-        if (!string.IsNullOrWhiteSpace(name))
-            c.Name = name;
-        if (status is not null)
-            c.Status = status is "Active" or "Chronic" or "Resolved"
-                ? status
-                : throw new ArgumentException("status must be Active, Chronic, or Resolved.");
-        c.OnsetOn = Dt(c.OnsetOn, onsetOn);
-        c.ResolvedOn = Dt(c.ResolvedOn, resolvedOn);
-        c.Notes = S(c.Notes, notes);
-        c.SourceDocumentId = Gd(c.SourceDocumentId, sourceDocumentId);
-        Log(db, "update", "condition", c.Id, c.PetId, before, c);
-        await db.SaveChangesAsync();
-        await CorrectPetFactAsync(c.PetId, c.Id, c, c.SourceDocumentId);
-        return Ser(new { updated = c.Id });
-    }
+    ) => ToolErrors.RunAsync("update_condition", async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var c = await Find(db.Conditions, G(id)!.Value, "condition");
+            var before = System.Text.Json.JsonDocument.Parse(Ser(c)).RootElement;
+            if (!string.IsNullOrWhiteSpace(name))
+                c.Name = name;
+            if (status is not null)
+                c.Status = status is "Active" or "Chronic" or "Resolved"
+                    ? status
+                    : throw new ArgumentException("status must be Active, Chronic, or Resolved.");
+            c.OnsetOn = Dt(c.OnsetOn, onsetOn);
+            c.ResolvedOn = Dt(c.ResolvedOn, resolvedOn);
+            c.Notes = S(c.Notes, notes);
+            c.SourceDocumentId = Gd(c.SourceDocumentId, sourceDocumentId);
+            Log(db, "update", "condition", c.Id, c.PetId, before, c);
+            await db.SaveChangesAsync();
+            await CorrectPetFactAsync(c.PetId, c.Id, c, c.SourceDocumentId);
+            return Ser(new { updated = c.Id });
+        });
 
     [
         McpServerTool(Name = "update_measurement"),
@@ -224,7 +225,7 @@ public partial class PetsTools
             "Corrects a measurement by id. Only the fields you pass change; pass \"\" to clear a text field. Logged in the change log."
         )
     ]
-    public async Task<string> UpdateMeasurement(
+    public Task<string> UpdateMeasurement(
         string id,
         string? kind = null,
         decimal? value = null,
@@ -234,28 +235,28 @@ public partial class PetsTools
         string? code = null,
         string? visitId = null,
         string? sourceDocumentId = null
-    )
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var m = await Find(db.Measurements, G(id)!.Value, "measurement");
-        var before = System.Text.Json.JsonDocument.Parse(Ser(m)).RootElement;
-        if (!string.IsNullOrWhiteSpace(kind))
-            m.Kind = kind;
-        if (value is not null)
-            m.Value = value.Value;
-        if (observedOn is not null)
-            m.ObservedOn = D(observedOn)
-                ?? throw new ArgumentException("A measurement needs a date.");
-        m.Unit = S(m.Unit, unit);
-        m.ReferenceRange = S(m.ReferenceRange, referenceRange);
-        m.Code = S(m.Code, code);
-        m.VisitId = Gd(m.VisitId, visitId);
-        m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
-        Log(db, "update", "measurement", m.Id, m.PetId, before, m);
-        await db.SaveChangesAsync();
-        await CorrectPetFactAsync(m.PetId, m.Id, m, m.SourceDocumentId);
-        return Ser(new { updated = m.Id });
-    }
+    ) => ToolErrors.RunAsync("update_measurement", async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var m = await Find(db.Measurements, G(id)!.Value, "measurement");
+            var before = System.Text.Json.JsonDocument.Parse(Ser(m)).RootElement;
+            if (!string.IsNullOrWhiteSpace(kind))
+                m.Kind = kind;
+            if (value is not null)
+                m.Value = value.Value;
+            if (observedOn is not null)
+                m.ObservedOn = D(observedOn)
+                    ?? throw new ArgumentException("A measurement needs a date.");
+            m.Unit = S(m.Unit, unit);
+            m.ReferenceRange = S(m.ReferenceRange, referenceRange);
+            m.Code = S(m.Code, code);
+            m.VisitId = Gd(m.VisitId, visitId);
+            m.SourceDocumentId = Gd(m.SourceDocumentId, sourceDocumentId);
+            Log(db, "update", "measurement", m.Id, m.PetId, before, m);
+            await db.SaveChangesAsync();
+            await CorrectPetFactAsync(m.PetId, m.Id, m, m.SourceDocumentId);
+            return Ser(new { updated = m.Id });
+        });
 
     [
         McpServerTool(Name = "delete_record", Destructive = true),
@@ -263,67 +264,67 @@ public partial class PetsTools
             "Deletes ONE record by id: kind is visit, vaccination, medication, condition or measurement. Deleting a visit keeps its vaccinations and measurements but unlinks them. The deleted record is saved in the change log. Never deletes pets or documents. Confirm with the user before calling."
         )
     ]
-    public async Task<string> DeleteRecord(
+    public Task<string> DeleteRecord(
         [Description("visit, vaccination, medication, condition or measurement")] string kind,
         string id
-    )
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var rid = G(id)!.Value;
-        object entity;
-        Guid petId;
-        switch (kind.Trim().ToLower())
+    ) => ToolErrors.RunAsync("delete_record", async () =>
         {
-            case "visit":
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var rid = G(id)!.Value;
+            object entity;
+            Guid petId;
+            switch (kind.Trim().ToLower())
             {
-                var r = await Find(db.Visits, rid, "visit");
-                entity = r;
-                petId = r.PetId;
-                db.Visits.Remove(r);
-                break;
+                case "visit":
+                {
+                    var r = await Find(db.Visits, rid, "visit");
+                    entity = r;
+                    petId = r.PetId;
+                    db.Visits.Remove(r);
+                    break;
+                }
+                case "vaccination":
+                {
+                    var r = await Find(db.Vaccinations, rid, "vaccination");
+                    entity = r;
+                    petId = r.PetId;
+                    db.Vaccinations.Remove(r);
+                    break;
+                }
+                case "medication":
+                {
+                    var r = await Find(db.Medications, rid, "medication");
+                    entity = r;
+                    petId = r.PetId;
+                    db.Medications.Remove(r);
+                    break;
+                }
+                case "condition":
+                {
+                    var r = await Find(db.Conditions, rid, "condition");
+                    entity = r;
+                    petId = r.PetId;
+                    db.Conditions.Remove(r);
+                    break;
+                }
+                case "measurement":
+                {
+                    var r = await Find(db.Measurements, rid, "measurement");
+                    entity = r;
+                    petId = r.PetId;
+                    db.Measurements.Remove(r);
+                    break;
+                }
+                default:
+                    throw new ArgumentException(
+                        "kind must be visit, vaccination, medication, condition or measurement."
+                    );
             }
-            case "vaccination":
-            {
-                var r = await Find(db.Vaccinations, rid, "vaccination");
-                entity = r;
-                petId = r.PetId;
-                db.Vaccinations.Remove(r);
-                break;
-            }
-            case "medication":
-            {
-                var r = await Find(db.Medications, rid, "medication");
-                entity = r;
-                petId = r.PetId;
-                db.Medications.Remove(r);
-                break;
-            }
-            case "condition":
-            {
-                var r = await Find(db.Conditions, rid, "condition");
-                entity = r;
-                petId = r.PetId;
-                db.Conditions.Remove(r);
-                break;
-            }
-            case "measurement":
-            {
-                var r = await Find(db.Measurements, rid, "measurement");
-                entity = r;
-                petId = r.PetId;
-                db.Measurements.Remove(r);
-                break;
-            }
-            default:
-                throw new ArgumentException(
-                    "kind must be visit, vaccination, medication, condition or measurement."
-                );
-        }
-        Log(db, "delete", kind.Trim().ToLower(), rid, petId, entity, null);
-        await db.SaveChangesAsync();
-        await StopPetFactAsync(petId, rid);
-        return Ser(new { deleted = rid, kind = kind.Trim().ToLower() });
-    }
+            Log(db, "delete", kind.Trim().ToLower(), rid, petId, entity, null);
+            await db.SaveChangesAsync();
+            await StopPetFactAsync(petId, rid);
+            return Ser(new { deleted = rid, kind = kind.Trim().ToLower() });
+        });
 
     [
         McpServerTool(Name = "get_change_log", ReadOnly = true),
@@ -331,13 +332,14 @@ public partial class PetsTools
             "Shows recent creates, updates, imports and deletions (newest first) with actor, origin and request id."
         )
     ]
-    public async Task<string> GetChangeLog(int limit = 20)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var rows = await db
-            .ChangeLog.OrderByDescending(x => x.At)
-            .Take(Math.Clamp(limit, 1, 200))
-            .ToListAsync();
-        return Ser(rows);
-    }
+    public Task<string> GetChangeLog(int limit = 20) =>
+        ToolErrors.RunAsync("get_change_log", async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var rows = await db
+                .ChangeLog.OrderByDescending(x => x.At)
+                .Take(Math.Clamp(limit, 1, 200))
+                .ToListAsync();
+            return Ser(rows);
+        });
 }
