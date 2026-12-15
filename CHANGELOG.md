@@ -6,6 +6,22 @@ Releases are automated (see below). Each release section is generated from the t
 
 Everything under **Before automated releases** was written by hand and is grouped by the date it reached `main`. It is sparse: most early work (the Pets and Health Lenses, the gateway, backups) lives in the git history and the ADRs rather than here.
 
+## v2026.12.15 (2026-12-15)
+
+### What's Changed
+* Protect native sessions and hide iOS app switcher previews by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/279
+* Open configured Health portal sign-ins from the mobile Integration Center by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/289
+* Publish an unconfigured standalone Android APK for smoke testing by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/290
+* Release notes for v2026.12.14 by @github-actions[bot] in https://github.com/jakehayes12798/guardian-eye/pull/293
+* Require explicit consent for personal foreground reminder checks by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/280
+* Keep repeated database tests and concurrent R4 validation reliable by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/281
+* Let the unconfigured Android smoke app open without starting Auth0 by @jakehayes12798 in https://github.com/jakehayes12798/guardian-eye/pull/296
+
+### New Contributors
+* @github-actions[bot] made their first contribution in https://github.com/jakehayes12798/guardian-eye/pull/293
+
+**Full Changelog**: https://github.com/jakehayes12798/guardian-eye/compare/v2026.12.14...v2026.12.15
+
 ## v2026.12.14 (2026-12-14)
 
 ### What's Changed
