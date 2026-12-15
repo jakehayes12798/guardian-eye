@@ -476,6 +476,8 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             .UseGuardianEyePostgres(connectionString, CoreModel.Schema)
             .Options;
         await using var db = new CoreDbContext(options);
+        // Keep the same session open so the manual scope change survives the EF reads and write.
+        await db.Database.OpenConnectionAsync();
         Assert.True(await db.FactClaims.AnyAsync(c => c.Id == existing.Id));
         Assert.True(await db.FactConflicts.AnyAsync(c => c.Id == conflict.Id));
         Assert.True(await db.CareReminders.AnyAsync(r => r.Id == reminder.Id));
