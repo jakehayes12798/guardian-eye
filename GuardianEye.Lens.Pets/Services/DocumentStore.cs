@@ -1,6 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
-using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Import;
 using GuardianEye.Core.Tools;
 using GuardianEye.Data;
@@ -163,6 +161,28 @@ public class DocumentStore(
         return (doc, alreadyImported);
     }
 
+    /// <summary>Reads a stored document back from the private store, verifying it against the SHA-256 recorded when it was imported.</summary>
+    /// <param name="document">The stored source document to read.</param>
+    /// <returns>The document's original bytes.</returns>
+    /// <exception cref="ToolException">The stored copy is missing, unreadable or does not match its recorded hash.</exception>
+    public async Task<byte[]> ReadAsync(SourceDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        try
+        {
+            return await _files.ReadAsync(
+                DocumentFiles.ResolveStoredPath(root, document.StoragePath),
+                document.Sha256
+            );
+        }
+        catch (Exception ex) when (ex is IOException or DocumentFileException)
+        {
+            throw new ToolException(
+                $"The stored copy of '{document.FileName}' (document {document.Id}) could not be read from the private document store: {ex.Message} Restore it from a backup (docs/disaster-recovery.md) or import the original file again, then retry."
+            );
+        }
+    }
+
     /// <summary>
     /// The one place a document becomes a stored source document: hash, deduplicate per household, write the
     /// content-addressed file (never overwriting different bytes), record the row and audit it.
@@ -196,8 +216,10 @@ public class DocumentStore(
             };
             if (existing.SubjectId is null && subjectId is not null)
                 existing.SubjectId = subjectId;
-            AddImportAudit(
+            PetAudit.Add(
                 db,
+                "deduplicated",
+                "source_document",
                 existing.Id,
                 subjectId,
                 before,
@@ -207,8 +229,7 @@ public class DocumentStore(
                     existing.SubjectId,
                     existing.FileName,
                     existing.Sha256,
-                },
-                "deduplicated"
+                }
             );
             await db.SaveChangesAsync();
             return (existing, true);
@@ -246,8 +267,10 @@ public class DocumentStore(
             Notes = notes,
         };
         db.SourceDocuments.Add(doc);
-        AddImportAudit(
+        PetAudit.Add(
             db,
+            "imported",
+            "source_document",
             doc.Id,
             subjectId,
             new { },
@@ -258,8 +281,7 @@ public class DocumentStore(
                 doc.ContentType,
                 doc.Sha256,
                 doc.SizeBytes,
-            },
-            "imported"
+            }
         );
         await db.SaveChangesAsync();
         return (doc, false);
@@ -278,32 +300,6 @@ public class DocumentStore(
             || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)
         )
             throw new ArgumentException(message, nameof(fileName));
-    }
-
-    private static void AddImportAudit(
-        PetsDbContext db,
-        Guid documentId,
-        Guid? subjectId,
-        object before,
-        object after,
-        string action
-    )
-    {
-        var identity = AuditContext.Current;
-        db.ChangeLog.Add(
-            new ChangeLogEntry
-            {
-                Action = action,
-                Kind = "source_document",
-                RecordId = documentId,
-                PetId = subjectId,
-                Before = JsonSerializer.Serialize(before),
-                After = JsonSerializer.Serialize(after),
-                Actor = identity.Actor,
-                Origin = identity.Origin,
-                RequestId = identity.RequestId,
-            }
-        );
     }
 
     private static void EnsureOrdinaryDirectory(string path)

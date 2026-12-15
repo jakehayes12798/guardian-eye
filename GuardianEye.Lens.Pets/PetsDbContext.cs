@@ -20,6 +20,7 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
     public DbSet<Condition> Conditions => Set<Condition>();
     public DbSet<Measurement> Measurements => Set<Measurement>();
     public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
+    public DbSet<ExtractionCandidate> ExtractionCandidates => Set<ExtractionCandidate>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -74,6 +75,35 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Origin).IsRequired().HasMaxLength(20);
             e.Property(x => x.RequestId).IsRequired().HasMaxLength(100);
             e.HasIndex(x => x.At);
+        });
+
+        b.Entity<ExtractionCandidate>(e =>
+        {
+            e.ToTable("extraction_candidate", Schema);
+            e.HasKey(x => x.Id);
+            e.HasOne<Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SourceDocument>()
+                .WithMany()
+                .HasForeignKey(x => x.SourceDocumentId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Kind).IsRequired().HasMaxLength(20);
+            e.Property(x => x.CandidateKey).IsRequired().HasMaxLength(64);
+            e.Property(x => x.Excerpt).IsRequired().HasMaxLength(600);
+            e.Property(x => x.ProposedJson).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.ReviewedJson).HasColumnType("jsonb");
+            e.Property(x => x.FlagsJson).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.Status).IsRequired().HasMaxLength(20);
+            e.Property(x => x.DecidedBy).HasMaxLength(300);
+            e.Property(x => x.DecisionNote).HasMaxLength(500);
+            e.HasIndex(x => new
+                {
+                    x.SourceDocumentId,
+                    x.PetId,
+                    x.CandidateKey,
+                })
+                .IsUnique();
+            e.HasIndex(x => new { x.PetId, x.Status });
+            e.HasIndex(x => x.RecordId);
         });
 
         Child<Visit>(b, "visit", e =>

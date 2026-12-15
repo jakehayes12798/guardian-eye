@@ -29,6 +29,7 @@ public static class PetsServiceCollectionExtensions
             documentRoot,
             documentFiles
         ));
+        services.AddSingleton<PetDocumentExtraction>();
         return services;
     }
 }
