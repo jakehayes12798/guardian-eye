@@ -1,6 +1,6 @@
 # Mobile tracker summaries in the Health Lens
 
-- Status: Proposed (review before Android import)
+- Status: Accepted (not built yet: the gateway import endpoint is #310 and the phone collector is #261. ADR-0027 decides how the data is collected)
 - Date: 2026-12-11
 - Builds on: ADR-0008 (FHIR R4), ADR-0009 (ingestion provenance), ADR-0018 (Health Lens data model and file import)
 - Related: #61 (mobile tracker import; Android first)

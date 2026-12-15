@@ -1,6 +1,8 @@
 # Mobile client and platform boundaries
 
-Proposed for #159 and #249, Android first.
+- Status: Accepted (built: #249 is done, and #250 to #263 are merged and awaiting verification on a real device)
+- Date: 2026-12-13
+- Related: #159 (mobile app) and #249 (architecture), Android first
 
 ## Decision
 

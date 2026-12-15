@@ -1,6 +1,6 @@
 # Fact provenance, user corrections, and conflicting sources
 
-- Status: Proposed
+- Status: Accepted (implemented as sourced fact claims in the core schema across the Lenses, with `get_conflicts` and `resolve_conflict` in the Health Lens. ADR-0021 covers self-reported claims)
 - Date: 2026-12-04
 
 ## Context

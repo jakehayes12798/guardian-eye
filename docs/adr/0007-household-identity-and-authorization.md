@@ -1,6 +1,6 @@
 # Household identity, data subjects, and authorization
 
-- Status: Proposed
+- Status: Accepted (implemented through ADR-0017: person accounts, guardianship, access grants and the access log. Pets keeps household-wide access and the Finance Lens applies the same person rules. See ADR-0016 for where enforcement runs today)
 - Date: 2026-12-04
 
 ## Context

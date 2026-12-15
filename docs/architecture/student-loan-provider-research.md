@@ -2,7 +2,7 @@
 
 - Research date: 2026-12-12
 - Related issues: [#220](https://github.com/jakehayes12798/guardian-eye/issues/220) (Nelnet); [#221](https://github.com/jakehayes12798/guardian-eye/issues/221) (the Sallie Mae research was first tracked there; on 2026-12-13 it was retitled "Import and review manually obtained credit reports")
-- Status: provider selection blocked on production-access and institution-level proof of concept
+- Status: historical evidence. [ADR-0023](../adr/0023-liability-ingestion-from-credit-reports.md) decides against live provider connections for liabilities and uses reviewed credit report uploads instead. This document records why no provider was chosen.
 
 ## Executive decision
 
@@ -21,7 +21,7 @@ The repository already has a Finance Lens backed by Plaid. It stores linked Plai
 
 Student loans should be modeled as persistent liabilities, not bills or ordinary deposit/credit-card accounts. The canonical model needs loan-level identity and history: current principal/payoff balance, accrued interest (with source-specific inclusion semantics), APR/rate type, loan type/status, required payment, due date, repayment plan, source-effective time, retrieval time and provenance. Preserve multiple loans under one servicer login. Keep payment initiation and repayment-setting changes out of scope.
 
-A provider-neutral `IStudentLoanSource` boundary should be separate from `IFinanceSource`. Provider adapters can be selected later without coupling the domain model to Plaid or Mastercard.
+A provider-neutral `ILiabilitySource` boundary (named for liabilities in general, see ADR-0023) should be separate from `IFinanceSource`. Provider adapters can be selected later without coupling the domain model to Plaid or Mastercard.
 
 ## Provider findings
 
