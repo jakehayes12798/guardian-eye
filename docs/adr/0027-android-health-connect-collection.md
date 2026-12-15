@@ -1,6 +1,6 @@
 # Android Health Connect collection: use an existing app or build into ours
 
-- Status: Approved 2026-12-15
+- Status: Accepted
 - Date: 2026-12-15
 - Builds on: ADR-0009 (ingestion provenance), ADR-0017 (accounts, guardianship, grants), ADR-0018 (Health Lens data model), ADR-0020 (mobile tracker summaries), ADR-0024 (mobile client)
 - Related: #134 (evaluation, folded into #261), #159 (mobile app), #261 (Android-native capabilities), #61 (mobile tracker import)
