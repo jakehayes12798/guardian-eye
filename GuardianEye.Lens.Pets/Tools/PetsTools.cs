@@ -20,7 +20,8 @@ public partial class PetsTools(
     IDbContextFactory<PetsDbContext> dbFactory,
     DocumentStore documents,
     CareReminderService reminders,
-    IDbContextFactory<CoreDbContext> coreFactory
+    IDbContextFactory<CoreDbContext> coreFactory,
+    PetDocumentExtraction extraction
 )
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -797,24 +798,7 @@ public partial class PetsTools(
         Guid? petId,
         object before,
         object? after
-    )
-    {
-        var identity = AuditContext.Current;
-        db.ChangeLog.Add(
-            new ChangeLogEntry
-            {
-                Action = action,
-                Kind = kind,
-                RecordId = recordId,
-                PetId = petId,
-                Before = Ser(before),
-                After = after is null ? null : Ser(after),
-                Actor = identity.Actor,
-                Origin = identity.Origin,
-                RequestId = identity.RequestId,
-            }
-        );
-    }
+    ) => PetAudit.Add(db, action, kind, recordId, petId, before, after);
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
@@ -857,9 +841,7 @@ public partial class PetsTools(
         : Guid.TryParse(s, out var g) ? g
         : throw new ArgumentException($"'{s}' is not a valid id.");
 
-    private static async Task<Household> Household(PetsDbContext db) =>
-        await db.Households.OrderBy(h => h.CreatedAt).FirstOrDefaultAsync()
-        ?? throw new ToolException("No household exists. Run the Pets Lens with --migrate first.");
+    private static Task<Household> Household(PetsDbContext db) => PetLookup.HouseholdAsync(db);
 
     /// <summary>Throws if any of the names is already the name or an alias of a different pet.</summary>
     private static async Task EnsureNamesFree(
@@ -885,19 +867,6 @@ public partial class PetsTools(
             throw new ToolException("The same name or alias was given twice.");
     }
 
-    private static async Task<Pet> FindPet(PetsDbContext db, string name)
-    {
-        var n = name.Trim().ToLower();
-        var all = await db.Pets.Include(p => p.Subject).Include(p => p.Aliases).ToListAsync();
-        var matches = all.Where(p =>
-                p.Subject!.DisplayName.ToLower() == n || p.Aliases.Any(a => a.Alias.ToLower() == n)
-            )
-            .ToList();
-        return matches.Count switch
-        {
-            1 => matches[0],
-            0 => throw new ToolException($"No pet named '{name}'. Use list_pets to see names."),
-            _ => throw new ToolException($"More than one pet is named '{name}'."),
-        };
-    }
+    private static Task<Pet> FindPet(PetsDbContext db, string name) =>
+        PetLookup.FindPetAsync(db, name);
 }

@@ -57,8 +57,9 @@ All are in `scripts/`. They work in Windows PowerShell 5.1 and PowerShell 7. Run
 | Script | When to use it | Needs |
 |---|---|---|
 | `setup-pets-database.ps1` | Once, on a new machine: creates the database and the `guardianeye` role, saves its connection string in Bitwarden Secrets Manager, applies migrations | The `postgres` password, a configured BWS machine account and CLI, and browser access to the GuardianEye Bitwarden project |
-| `install-gateway-service.ps1` | After changing gateway code, after changing Gateway User Secrets, or after any new migration. Add `-SkipPublish` if only settings or grants changed. `-DryRun` previews. `-Uninstall` removes the service only | An elevated terminal, `BWS_ACCESS_TOKEN`, `bws` on PATH, the shared database secret ID in Pets or Gateway User Secrets, and the `postgres` password |
+| `install-gateway-service.ps1` | After changing gateway code, after changing Gateway User Secrets, or after any new migration. Add `-SkipPublish` if only settings or grants changed. `-DryRun` previews. `-Uninstall` removes the service only | An elevated terminal, `BWS_ACCESS_TOKEN` (the host's token, to read the database secret), the gateway's own token in `-GatewayBwsAccessToken` or `GUARDIANEYE_GATEWAY_BWS_ACCESS_TOKEN` (see [Gateway secrets access](#gateway-secrets-access)), `bws` on PATH, the shared database secret ID in Pets or Gateway User Secrets, and the `postgres` password |
 | `republish-all.ps1` | Checks Gateway BWS secret and project IDs, asks for the `postgres` password, builds, stops the gateway and local Lenses, and applies core, Pets, Health and Finance migrations. Publishes and restarts the gateway with refreshed database grants before replacing the Lens builds. A failed migration stops the release. Partial runs with `-SkipGateway` or `-SkipLenses` skip migrations. | An elevated terminal and the prerequisites for `install-gateway-service.ps1`. Reconnect the Lenses with `/mcp` afterwards. |
+| `verify-gateway-secrets-access.ps1` | After installing with a new gateway token, after moving secrets between projects, and after rotating either token. Proves the gateway token reads what the gateway needs and is refused everything outside its project; never prints a value | An elevated terminal, the installed gateway, `bws` on PATH, and ideally `BWS_ACCESS_TOKEN` |
 | `publish-pets-lens.ps1` | After changing Pets Lens code, so Claude Code gets the new tools | Stop the running Lens first (see section 6) |
 | `publish-health-lens.ps1` | After changing Health Lens code; then `claude mcp add guardianeye-health -- dotnet <HealthLensDir>/GuardianEye.Lens.Health.dll` once (replace the placeholder with the host's Lens folder) | Stop the running Lens first |
 | `create-test-database.ps1` | Once, to create the scratch database the tests use; `-Run` also runs the tests | The `postgres` password |
@@ -78,6 +79,7 @@ The Lens publishers build fresh copies beside their installed folders, then swap
 |---|---|---|
 | Database connection used to provision the app roles | Bitwarden Secrets Manager secret `GuardianEye:Database:ConnectionString`; the secret's id (not a secret) is in the user-level environment variable `GuardianEye__Database__ConnectionStringSecretId`, which every Lens and the gateway read. The Gateway installer reads that shared connection to create its separate least-privilege `guardianeye_gateway` role, then stores that role's connection string in the protected Gateway settings file | Reset the source role in Postgres and update the BWS secret; re-run the Gateway installer if its provisioning access changed |
 | Gateway settings (authority, audience, users) | User Secrets are the source of truth. The installer copies them into `<ConfigDir>\gateway.settings.json` | Edit User Secrets, then re-run the installer |
+| The gateway's own Secrets Manager token | A separate machine account limited to the gateway project. Held in your password manager and in `GuardianEye:Secrets:BwsAccessToken` in the settings file. See [Gateway secrets access](#gateway-secrets-access) | Create a new token on the gateway machine account, re-run the installer with `-GatewayBwsAccessToken`, revoke the old one |
 | `postgres` superuser password | Operator-held password manager. Never stored by these tools | Reset through PostgreSQL's documented procedure |
 | rclone remotes `gdrive` and `gdrive-crypt` | `%APPDATA%\rclone\rclone.conf` | Re-run `rclone config` with the same crypt password and salt saved in Bitwarden, or the backups cannot be read |
 | Google Cloud OAuth client for rclone | Google Cloud Console project (a Desktop app client, published "In production") | Create a new client and edit the `gdrive` remote. Files made by an older client id are invisible to a newer one (the `drive.file` scope), so re-upload and delete the old folder in Drive by hand |
@@ -103,6 +105,88 @@ Config and User Secrets refer to a secret by its id, never its name, so a name i
 Rules: the environment is always written out (`Prod` or `NonProd`), never implied by its absence. Words are PascalCase and separated by colons, the field is last, and a name never contains a secret value. Renaming a secret is safe because nothing looks it up by name; the id stays the same.
 
 Keep any Bitwarden item that is referenced by a saved connection. The cutover preserves existing item IDs and new connections use the current naming convention. Public client IDs and redirect URIs are configuration values, not credentials.
+
+### Gateway secrets access
+
+*Draft for human review: this is security-relevant; check it against your own Secrets Manager setup before relying on it.*
+
+The gateway is the only internet-facing component, so it gets its own, narrower Secrets Manager credential (Issue #146, [ADR-0025](adr/0025-gateway-secrets-access.md)). If the gateway process were compromised, the credential in its settings file must reach only the secrets the gateway needs, not the host's whole project.
+
+**Two machine accounts, two projects.**
+
+| | Host account (broad) | Gateway account (narrow) |
+|---|---|---|
+| Used by | The host's own tools: the installer, `republish-all.ps1`, `--migrate`, `--verify-setup`, `setup-pets-database.ps1`, the local Lenses, `sync-health-connections.ps1` | The `GuardianEyeGateway` service only |
+| Token lives in | Your password manager, and `BWS_ACCESS_TOKEN` in the sessions that need it (optionally a DPAPI-protected file, below) | `GuardianEye:Secrets:BwsAccessToken` in `<ConfigDir>\gateway.settings.json`, readable only by SYSTEM, Administrators and the service. Never in the repository, User Secrets or the user environment |
+| Reaches | The host project (read) and the gateway project (read and write: the Health Lens refreshes the same connection tokens from the host) | The gateway project (read and write) and nothing else |
+| Write access needed for | Host-side token refresh in the gateway project | Saving the tokens the gateway creates when a bank or health record is linked from chat |
+
+**What lives in the gateway project, and the setting that holds each id.** Create the project with a name of your choice and keep its id private.
+
+| Secret | Setting holding its id (Gateway User Secrets) |
+|---|---|
+| Document encryption key | `GuardianEye:Documents:EncryptionKeySecretId` |
+| Plaid client secret (and client id, if kept in Secrets Manager) | `GuardianEye:Plaid:ClientSecretSecretId`, `GuardianEye:Plaid:ClientIdSecretId` |
+| Each health portal's client secret (and client id, if kept in Secrets Manager) | `GuardianEye:HealthSystems:Systems:<slug>:ClientSecretId`, `...:ClientIdSecretId`; the legacy shared `GuardianEye:HealthSystems:ClientSecretId` and `ClientIdSecretId` if still set |
+| One refresh-token secret per health connection (created by the gateway) | The project is `GuardianEye:HealthSystems:TokenProjectId`; each secret's id is stored in `health.health_connection` |
+| One access-token secret per linked bank (created by the gateway) | The project is `GuardianEye:Plaid:TokenProjectId`; each secret's id is stored in `finance.plaid_item` |
+
+`GuardianEye:Plaid:TokenProjectId` and `GuardianEye:HealthSystems:TokenProjectId` must both be the gateway project's id: the gateway's secrets live in one project. Everything else stays in the host project, in particular the database connection secret (the installed gateway connects with its own `guardianeye_gateway` role from the settings file and never reads it), the bill-provider logins, and anything only the host's tools use. The verification below fails if a gateway secret is outside the gateway project or if the gateway token can read the database secret.
+
+**One-time setup (you do this; the repository cannot).** Do not paste tokens into chat, an Issue or a script.
+
+1. In Bitwarden Secrets Manager, create a project for the gateway and note its id.
+2. Create a machine account for the gateway and give it **Can read, write** on that project only. Create an access token for it, and save it in your password manager (Bitwarden shows it once).
+3. Give the existing host machine account **Can read, write** on the gateway project too, so host tools can still read the document key and refresh connection tokens.
+4. Move each secret in the table above into the gateway project: edit the secret and change its project. Editing keeps the secret's id, so no setting changes. If you create a new secret instead, update the id in User Secrets. Move the existing per-connection secrets as well (names such as `Plaid:Item:<item id>` and `HealthConnection:RefreshToken:<id>`); step 7 lists any you missed.
+5. Point both project settings at the gateway project:
+
+   ```powershell
+   dotnet user-secrets set 'GuardianEye:Plaid:TokenProjectId' '<gateway project id>' --project GuardianEye.Gateway
+   dotnet user-secrets set 'GuardianEye:HealthSystems:TokenProjectId' '<gateway project id>' --project GuardianEye.Gateway
+   ```
+
+6. In an elevated PowerShell as the installing user, install with the gateway's token. The installer refuses to continue without it and refuses a token equal to `BWS_ACCESS_TOKEN`:
+
+   ```powershell
+   $gatewayToken = Read-Host 'Gateway machine-account token' -AsSecureString
+   .\scripts\install-gateway-service.ps1 -SkipPublish -GatewayBwsAccessToken $gatewayToken
+   ```
+
+   (`GUARDIANEYE_GATEWAY_BWS_ACCESS_TOKEN` in the elevated session works instead of the parameter, and `republish-all.ps1` accepts the same parameter.) `-UseHostBwsToken` keeps the old behaviour of copying the host token into the settings file; it is a transitional escape hatch that warns on every run.
+7. Verify. This prints pass or fail per check and never a token or a secret value:
+
+   ```powershell
+   .\scripts\verify-gateway-secrets-access.ps1 -IncludeConnectionSecrets -CheckWrite -OutsideProjectId '<host project id>'
+   ```
+
+   It checks that the gateway token differs from the host token, sees exactly one project, reads every secret the gateway is configured with (and, with `-IncludeConnectionSecrets`, every per-connection secret the database refers to, asking for the `postgres` password for one read-only query), finds each in the gateway project, is refused the database connection secret, and (with `-CheckWrite`) can create and delete a throwaway secret in the gateway project but not in the host project. Exit code 0 means all passed. Set `BWS_ACCESS_TOKEN` first if you can: the check then confirms the "outside" secret exists, so a refusal means something.
+8. Confirm the broad token is not in the settings file (prints only True or False; the second must be False):
+
+   ```powershell
+   $raw = Get-Content "$env:ProgramData\GuardianEye\gateway.settings.json" -Raw
+   $raw.Contains('"BwsAccessToken"'); $raw.Contains($env:BWS_ACCESS_TOKEN)
+   ```
+
+9. From chat, link a bank and connect a health record, and confirm both still work.
+10. Issue #146's own check: in Secrets Manager remove the **host** account's access to the gateway project, confirm steps 7 and 9 still pass (the gateway no longer depends on the broad credential), then restore the host account's access.
+
+**Rotating.**
+
+- *Gateway token (routinely, or after any exposure of the settings file).* Create a new access token on the gateway machine account, run `install-gateway-service.ps1 -SkipPublish -GatewayBwsAccessToken <new>`, run the verification, then revoke the old token in Secrets Manager. A machine account can hold more than one token, so there is no gap.
+- *Host token.* Create a new token on the host machine account, replace it in your password manager and in every session or saved copy that holds it, then revoke the old one. The gateway is unaffected. Run the verification afterwards; its first check also confirms the gateway token is still not the host token.
+- *Suspected gateway compromise.* Revoke the gateway token first, then rotate what it could read: regenerate the Plaid and health portal client secrets in their dashboards and update the secrets, and expect people to reconnect banks and health records (refresh and access tokens are in the same project). This repository documents no rotation procedure for the document encryption key; do not replace that secret's value without recovering the data first ([document encryption](document-encryption.md)).
+- *Suspected host compromise.* Revoke the host token and treat every secret in both projects as exposed, including the database connection secret.
+
+**Keeping the broad token out of the user environment.** The service never reads your user environment, so the gateway no longer needs `BWS_ACCESS_TOKEN` to exist anywhere on the host. Your own tools still do. For script-driven work you can keep the host token in a Windows DPAPI-protected file instead of every program you start:
+
+```powershell
+. .\scripts\host-bws-token.ps1
+Save-HostBwsToken -Token (Read-Host 'Host token' -AsSecureString)
+Remove-UserBwsTokenEnvironment   # only removes the user variable after the file exists; programs already running keep their copy
+```
+
+The installer, `republish-all.ps1` and the verification script load the saved token for their own process when the variable is unset. This is a limited gain, not a cure: another program running as you can decrypt the file just as it could read the variable. Do **not** remove the user variable while you rely on programs that are started by something other than these scripts and read it from their environment: the local Lenses started by Claude Code or Claude Desktop, `sync-health-connections.ps1`, `setup-pets-database.ps1` and `add-household-member.ps1`. They stop working without it. Keep it there until each of those has its own way to get the token.
 
 ## 4. Backups
 
@@ -163,6 +247,8 @@ If a later step fails, the error identifies which parts already completed and gi
 
 **Shepherd Pet Portal import:** the owner's portal session is the source. The Shepherd Open API requires a clinic-issued API key and clinic participation, so the owner import does not call it. Have the owner sign in themself in a browser; never handle their password or email verification code. Use only records visible there, summarize the visits, weights, and vaccinations to import, and get confirmation before calling the local-only `import_pet_portal_records` tool. The tool validates the selected pet's records, stores a private JSON snapshot under the document root's `pets` folder, and links imported claims to it. It is not exposed by the remote Gateway. Portal users may see vaccine history and line-item service history without complete SOAP notes or lab results; request missing records from the clinic. Before routine use, verify that records visible in the authorized portal match the import summary.
 
+**Pet PDF extraction:** put a clinic record PDF (one pet per PDF) in the Pending folder and call the local-only `extract_pet_pdf_records` with the pet and file name. It reads the PDF text, keeps the original in the private document store and stages one candidate per line under the headings Vaccinations, Weights, Visits, Medications and Conditions, each beside its page and source line. Nothing becomes a pet record until the user approves a candidate with `approve_pet_extraction_candidate`; a value flagged missing, ambiguous or malformed (for example `03/04/2026`) must be supplied in the corrections, and a value that disagrees with the document or a saved record needs `confirmFlags=true`. `reject_pet_extraction_candidate` saves nothing and is final. `list_pet_extraction_candidates` shows pending candidates, or with `recordId` the PDF, page and line a saved record came from. A scanned or photographed record has no text to read and is refused; enter it with the `record_*` tools. The tools are not exposed by the remote Gateway. After a Gateway republish the migration `AddPetExtractionCandidates` creates `pets.extraction_candidate`. Verify with a synthetic PDF, never a real record, in a test household.
+
 **Running the tests:** `.\scripts\create-test-database.ps1 -Run` creates a scratch database (once) and runs the access and import tests against it. The tests never touch the real database.
 
 **Auth0 settings that matter** (they are easy to break):
@@ -216,7 +302,7 @@ dotnet user-secrets set "$($system):ClientId" '<registered OAuth client ID>' --p
 - **Split authorization host.** If the tenant's verified SMART metadata uses a different host for authorization or token exchange, set `TrustedAuthorizationHost` to that hostname under the slug.
 - **Shared registration.** Systems may inherit a shared `GuardianEye:HealthSystems:ClientId`, or use a `ClientIdSecretId` reference where a deployment already stores its client ID in Bitwarden. Prefer per-system client secret references so each confidential tenant uses the intended registration.
 
-Grant the gateway's Bitwarden machine account read access to the client secrets it needs and write access to the refresh-token project. Make `bws.exe` available on machine PATH and set `BWS_ACCESS_TOKEN` in the elevated installer session. Run `scripts/install-gateway-service.ps1` with `-SkipPublish` for a settings-only update to an already upgraded gateway. For a new release with migrations, use the full release procedure above. The installer copies settings to the restricted service configuration.
+Keep the client secrets and the refresh-token project in the gateway project, and give the gateway's own machine account (not the host's) read access to the client secrets and write access to the refresh-token project ([Gateway secrets access](#gateway-secrets-access)). Make `bws.exe` available on machine PATH and pass the gateway's token to the installer with `-GatewayBwsAccessToken`. Run `scripts/install-gateway-service.ps1` with `-SkipPublish` for a settings-only update to an already upgraded gateway. For a new release with migrations, use the full release procedure above. The installer copies settings to the restricted service configuration.
 
 After installing, reconnect the MCP client to refresh its tool list. Ask it to run `list_connectable_health_systems` and confirm the name and slug appear. The Health Lens provider must already exist (`add_health_provider` is local only). Ask to connect the health record. The assistant calls `start_health_connection` with the configured slug and the provider, and the patient or authorized guardian opens the one-use sign-in link within about 10 minutes. Check `list_health_providers` or `--health-status` afterward. For a failed callback, check the gateway log.
 
@@ -234,7 +320,7 @@ Only systems defined by the host operator appear in MCP. A user opts in to a con
 
 **Linking a bank (Plaid), from chat:** ask the assistant, for example "link my bank". It calls `start_plaid_link` and returns a link to the gateway's own page (`<PublicUrl>/plaid/link?state=...`). Open it on any device, sign in to the bank in Plaid's window, and the page says it is linked. Only the person themself, or a guardian of a child, can link; the link works once and expires in about 10 minutes. The accounts and transactions are then readable with `list_finance_accounts`, `get_account_balances` and `get_transactions`, visible to the owner, an active guardian, and anyone granted the `finance` domain (the same `core.access_grant` rules as health). `list_plaid_connections` shows each bank's status; a bank marked needs-reconnect is re-signed-in with `start_plaid_link` passing its item id as `reconnectItemId`. New transactions arrive when Plaid sends a `SYNC_UPDATES_AVAILABLE` webhook to `<PublicUrl>/plaid/webhook` (accepted only with a valid signed `Plaid-Verification` header); `sync_finance_item` pulls on demand. A background pass in the gateway (every 15 minutes) is the safety net: it syncs any active bank whose last sync failed, that has never synced, or that has not synced for 24 hours, backing off to at most 6 hours between attempts for one that keeps failing. So a missed or failed webhook heals itself; `list_plaid_connections` shows the last error while it is failing. Replaying a sync is safe: a changed transaction keeps its old version and a removed one is kept as history.
 
-*One-time setup:* get Plaid Production access. Put the public client ID directly in Gateway User Secrets as `GuardianEye:Plaid:ClientId`; create only the confidential secret in Bitwarden Secrets Manager as `Plaid:ClientSecret:Prod`. Set `GuardianEye:Plaid:ClientSecretSecretId` to that BWS item ID and `GuardianEye:Plaid:TokenProjectId` to the project where new access-token secrets are created. Production is the default; set `GuardianEye:Plaid:Environment` to `Sandbox` only when intentionally using test data, and configure the matching Sandbox client ID and client-secret ID. Set `BWS_ACCESS_TOKEN`, make sure `bws.exe` is on the machine PATH, and run `install-gateway-service.ps1` (or add `-SkipPublish`), which copies the configuration into `gateway.settings.json` with the machine-account token. Create the `finance` tables first with `dotnet run --project GuardianEye.Gateway -- --migrate` (it finds the database the same way the Lenses do, through `GuardianEye__Database__ConnectionStringSecretId`, and needs `BWS_ACCESS_TOKEN`; it also brings core, pets and health up to date, and is safe to repeat): the installer grants the gateway's database role on the `finance` schema and fails if it does not exist yet. No webhook address needs registering in the Plaid dashboard, because each link request carries it. A bank linked in Sandbox has a Sandbox access token and must be linked again after switching the gateway to Production. In Sandbox use Plaid's test institution and credentials from Plaid's docs; Sandbox data is made up. If the page says linking did not finish, read `<LogDir>\guardianeye-gateway.log`. After deployment with Production credentials, complete one authorized live bank link and confirm that account and transaction data sync.
+*One-time setup:* get Plaid Production access. Put the public client ID directly in Gateway User Secrets as `GuardianEye:Plaid:ClientId`; create only the confidential secret in Bitwarden Secrets Manager as `Plaid:ClientSecret:Prod`. Set `GuardianEye:Plaid:ClientSecretSecretId` to that BWS item ID and `GuardianEye:Plaid:TokenProjectId` to the project where new access-token secrets are created. Production is the default; set `GuardianEye:Plaid:Environment` to `Sandbox` only when intentionally using test data, and configure the matching Sandbox client ID and client-secret ID. Put the client secret and the token project in the gateway project ([Gateway secrets access](#gateway-secrets-access)), make sure `bws.exe` is on the machine PATH, and run `install-gateway-service.ps1 -GatewayBwsAccessToken <the gateway's own token>` (or add `-SkipPublish`), which copies the configuration into `gateway.settings.json` with the gateway's machine-account token (never the host's). Create the `finance` tables first with `dotnet run --project GuardianEye.Gateway -- --migrate` (it finds the database the same way the Lenses do, through `GuardianEye__Database__ConnectionStringSecretId`, and needs `BWS_ACCESS_TOKEN`; it also brings core, pets and health up to date, and is safe to repeat): the installer grants the gateway's database role on the `finance` schema and fails if it does not exist yet. No webhook address needs registering in the Plaid dashboard, because each link request carries it. A bank linked in Sandbox has a Sandbox access token and must be linked again after switching the gateway to Production. In Sandbox use Plaid's test institution and credentials from Plaid's docs; Sandbox data is made up. If the page says linking did not finish, read `<LogDir>\guardianeye-gateway.log`. After deployment with Production credentials, complete one authorized live bank link and confirm that account and transaction data sync.
 
 **Importing a credit report (Finance Lens), from chat:** get the report yourself from [AnnualCreditReport.com](https://www.annualcreditreport.com/) (checking your own report is a soft inquiry) and download one bureau's text-based PDF. Then ask the assistant to import it. It calls `start_credit_report_import` and returns a link to the gateway's own page (`<PublicUrl>/finance/credit-report/import#state=...`). Only the person themself, or an active guardian, can start an import. Open the link on any device and choose the PDF. The link expires in about 15 minutes and is used up when a PDF is accepted for review; a rejected file leaves it usable, so reopen the same link to try another file. GuardianEye never asks for bureau credentials. The upload page checks the PDF signature, 25 MB, 100 pages, 2,000,000 characters of selectable text and a recognisable Equifax, Experian or TransUnion report; scanned or image-only, encrypted and malformed PDFs are rejected with the cause and next step. The review page shows the extracted text of every page (editable), a best-effort grouping into sections and source label/value pairs, and the detected bureau and as-of date. Full SSNs, dates of birth and account identifiers are redacted or masked before anything is shown, and again after any edit. Nothing is saved until the person confirms; the review draft also expires in about 15 minutes. The PDF is processed in memory and never stored. Confirming saves one row in `finance.credit_report`: bureau, as-of date, import time, page count, the reviewed page text, its derived sections and a content hash. Confirming identical reviewed content again saves nothing new; changed content is kept as a separate snapshot.
 

@@ -15,7 +15,7 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0002 | mcp-context-forge as the Gateway | Superseded by 0016 |
 | 0003 | Tailscale Funnel for remote access | Accepted with security conditions |
 | 0004 | Sources have no shared interface | Accepted |
-| 0005 | Secrets via Bitwarden on host | Accepted |
+| 0005 | Secrets via Bitwarden on host | Accepted (amended by 0025) |
 | 0006 | Centralized persistence, domain-owned models | Accepted |
 | 0007 | Household identity and authorization | Proposed (gateway allow-list is the interim) |
 | 0008 | FHIR R4 for health interoperability | Proposed (Health Lens not started) |
@@ -35,3 +35,5 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0022 | Named health-system definitions | Proposed |
 | 0023 | Student-loan liability ingestion and provider boundary | Proposed (provider access and institution coverage unverified) |
 | 0024 | [Mobile client and platform boundaries](0024-mobile.md) | Proposed |
+| 0025 | [The gateway gets its own, narrower Secrets Manager credential](0025-gateway-secrets-access.md) | Accepted |
+| 0026 | [Reviewed extraction of pet records from PDFs](0026-reviewed-pet-pdf-extraction.md) | Accepted |

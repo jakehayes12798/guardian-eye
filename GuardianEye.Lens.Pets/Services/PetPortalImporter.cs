@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
-using GuardianEye.Core.Auditing;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Models;
 using Microsoft.EntityFrameworkCore;
@@ -178,8 +177,8 @@ public static class PetPortalImporter
             if (
                 existingVisits.Any(x =>
                     x.Date == item.Date
-                    && Compatible(x.Clinic, item.Clinic)
-                    && Compatible(x.Reason, item.Reason)
+                    && PetRecordMatching.Compatible(x.Clinic, item.Clinic)
+                    && PetRecordMatching.Compatible(x.Reason, item.Reason)
                 )
             )
                 continue;
@@ -204,7 +203,7 @@ public static class PetPortalImporter
                 document.Id,
                 "portal"
             );
-            Audit(db, "create", "visit", visit.Id, visit.PetId, new { }, visit);
+            PetAudit.Add(db, "create", "visit", visit.Id, visit.PetId, new { }, visit);
             existingVisits.Add(visit);
             importedVisits++;
         }
@@ -213,7 +212,8 @@ public static class PetPortalImporter
         {
             if (
                 existingWeights.Any(x =>
-                    x.ObservedOn == item.Date && SameWeight(x.Value, x.Unit, item.Value, item.Unit)
+                    x.ObservedOn == item.Date
+                    && PetRecordMatching.SameWeight(x.Value, x.Unit, item.Value, item.Unit)
                 )
             )
                 continue;
@@ -238,7 +238,7 @@ public static class PetPortalImporter
                 document.Id,
                 "portal"
             );
-            Audit(
+            PetAudit.Add(
                 db,
                 "create",
                 "measurement",
@@ -255,7 +255,7 @@ public static class PetPortalImporter
         {
             if (
                 existingVaccinations.Any(x =>
-                    Same(x.Vaccine, item.Vaccine) && x.AdministeredOn == item.Date
+                    PetRecordMatching.Same(x.Vaccine, item.Vaccine) && x.AdministeredOn == item.Date
                 )
             )
                 continue;
@@ -281,7 +281,7 @@ public static class PetPortalImporter
                 document.Id,
                 "portal"
             );
-            Audit(
+            PetAudit.Add(
                 db,
                 "create",
                 "vaccination",
@@ -351,16 +351,10 @@ public static class PetPortalImporter
             throw new ArgumentException(
                 $"weights[{index}].value must be greater than 0 and no more than 1000; received {value.Value.ToString(CultureInfo.InvariantCulture)}."
             );
-        var unit = value.Unit.Trim() switch
-        {
-            "kg" or "kilogram" or "kilograms" => "kg",
-            "g" or "gram" or "grams" => "g",
-            "lb" or "lbs" or "pound" or "pounds" or "[lb_av]" => "[lb_av]",
-            "oz" or "ounce" or "ounces" or "[oz_av]" => "[oz_av]",
-            _ => throw new ArgumentException(
+        var unit = PetRecordMatching.NormalizeWeightUnit(value.Unit)
+            ?? throw new ArgumentException(
                 $"weights[{index}].unit '{value.Unit}' is not a supported weight unit. Use kg, g, lb, or oz as shown in the portal."
-            ),
-        };
+            );
         var source = new PetPortalWeight
         {
             Date = date.ToString("yyyy-MM-dd"),
@@ -434,31 +428,6 @@ public static class PetPortalImporter
         return normalized;
     }
 
-    // A hand-entered record often lacks fields the portal shows, so a blank on either side is not a difference.
-    private static bool Compatible(string? left, string? right) =>
-        string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right) || Same(left, right);
-
-    // Weights match across units (55 lb is about 24.9 kg) within half a percent, which covers display rounding.
-    private static bool SameWeight(decimal left, string? leftUnit, decimal right, string rightUnit)
-    {
-        if (ToGrams(left, leftUnit) is not { } a || ToGrams(right, rightUnit) is not { } b)
-            return left == right && Same(leftUnit, rightUnit);
-        return Math.Abs(a - b) <= Math.Max(a, b) * 0.005m;
-    }
-
-    private static decimal? ToGrams(decimal value, string? unit) =>
-        unit?.Trim().ToLowerInvariant() switch
-        {
-            "kg" or "kilogram" or "kilograms" => value * 1000m,
-            "g" or "gram" or "grams" => value,
-            "lb" or "lbs" or "pound" or "pounds" or "[lb_av]" => value * 453.59237m,
-            "oz" or "ounce" or "ounces" or "[oz_av]" => value * 28.349523125m,
-            _ => null,
-        };
-
-    private static bool Same(string? left, string? right) =>
-        string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
-
     // The pet is part of the id: the same snapshot can legitimately be imported for two pets, and a shared id would collide.
     private static Guid StableId(string hash, Guid petId, string kind, string key)
     {
@@ -466,32 +435,5 @@ public static class PetPortalImporter
             System.Text.Encoding.UTF8.GetBytes($"{hash}|{petId:N}|{kind}|{key}")
         );
         return new Guid(bytes.AsSpan(0, 16));
-    }
-
-    private static void Audit(
-        PetsDbContext db,
-        string action,
-        string kind,
-        Guid id,
-        Guid petId,
-        object before,
-        object after
-    )
-    {
-        var identity = AuditContext.Current;
-        db.ChangeLog.Add(
-            new ChangeLogEntry
-            {
-                Action = action,
-                Kind = kind,
-                RecordId = id,
-                PetId = petId,
-                Before = JsonSerializer.Serialize(before),
-                After = JsonSerializer.Serialize(after),
-                Actor = identity.Actor,
-                Origin = identity.Origin,
-                RequestId = identity.RequestId,
-            }
-        );
     }
 }
