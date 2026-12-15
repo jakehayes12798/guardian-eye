@@ -51,7 +51,7 @@ Under the HIPAA right of access and the Cures Act, a patient can request their d
 ## Google Fit and Health Connect
 
 - Google says the Fit APIs, including the REST API, are being deprecated in 2026 and that new sign-ups closed in 2024. The exact shutdown date was not confirmed. Do not build on Fit.
-- Health Connect is an on-device Android store with no cloud API. A small companion app that the user installs would read it with per-type permissions and send the data to the gateway over HTTPS. Sideloading for personal use probably avoids store review (unverified).
+- Health Connect is an on-device Android store with no cloud API. A small companion app that the user installs would read it with per-type permissions and send the data to the gateway over HTTPS. Sideloading for personal use probably avoids store review (unverified; see [the Health Connect app evaluation](health-connect-app-evaluation.md) and [ADR-0027](../adr/0027-android-health-connect-collection.md)).
 - Google Takeout may export old Fit history as CSV and TCX files; the contents were not confirmed.
 
 ## Recommended order
