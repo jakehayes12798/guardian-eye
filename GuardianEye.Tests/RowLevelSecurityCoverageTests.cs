@@ -21,15 +21,10 @@ internal static class RlsCoverage
     ];
 
     /// <summary>
-    /// Tables that hold household data but are not covered yet. Tracked by issue #299; remove each entry in the migration that adds its
-    /// policy. <see cref="Problems">Problems</see> fails once a listed table is protected, so the list cannot go stale.
+    /// Tables that hold household data but are not covered yet, each with the issue that tracks it. Empty: add a table here only as a
+    /// short-lived exception. <see cref="Problems">Problems</see> fails once a listed table is protected, so the list cannot go stale.
     /// </summary>
-    public static readonly string[] KnownGaps =
-    [
-        "core.care_reminder",
-        "core.fact_claim",
-        "core.fact_conflict",
-    ];
+    public static readonly string[] KnownGaps = [];
 
     /// <summary>Compares the tables found in the database with the exempt and known-gap lists.</summary>
     /// <param name="tables">Every ordinary table found, as <c>schema.table</c>, with whether RLS is both enabled and forced on it.</param>
