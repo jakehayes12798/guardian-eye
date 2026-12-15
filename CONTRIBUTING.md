@@ -30,6 +30,15 @@ tests are skipped. The database name must contain `test`; the tests refuse to st
 they create synthetic people and providers that cannot be cleaned out of a real data store. CI runs the same tests against
 a PostgreSQL service on every pull request.
 
+## Runtime async
+
+Every project compiles with runtime-native async (`runtime-async=on`, .NET 11), set once in `Directory.Build.props`. A debugger,
+profiler or stack dump then shows an async method's own frames instead of compiler-generated state-machine frames; exception
+stack traces are the same either way. A new project gets it without any setting. If a project has to opt out, set
+`<UseRuntimeAsync>false</UseRuntimeAsync>` in its project file and say why in the pull request. A project that sets its own
+`Features` must append to it (`$(Features);...`) rather than replace it. `RuntimeAsyncTests` fails when a shipped assembly
+contains no runtime-async method.
+
 ## Tool errors
 
 The MCP library hides the message of every exception except `McpException`, so a remote assistant sees only "An error occurred
