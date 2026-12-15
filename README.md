@@ -77,6 +77,10 @@ The Media Lens adds optional, read-only Immich search tools to the authenticated
   machine-account token, with .NET User Secrets as a development fallback. Run
   [`scripts/setup-bitwarden-secrets-manager.sh`](scripts/setup-bitwarden-secrets-manager.sh)
   (Git Bash) to create the organization, project, secrets, and token.
+  The internet-facing gateway runs on its own, narrower machine account limited to
+  a project that holds only the secrets it needs, never the host's broad token
+  ([Gateway secrets access](docs/operations.md#gateway-secrets-access),
+  [ADR-0025](docs/adr/0025-gateway-secrets-access.md)).
 - **Logging** — shared Serilog configuration. MCP stdio mode does not write
   application logs to stdout.
 

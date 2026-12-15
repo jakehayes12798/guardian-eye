@@ -49,12 +49,8 @@ public static class HealthServiceCollectionExtensions
         DocumentFiles? documentFiles = null
     )
     {
-        // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.
-        if (
-            config["GuardianEye:HealthSystems:BwsAccessToken"] is { Length: > 0 } token
-            && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN"))
-        )
-            Environment.SetEnvironmentVariable("BWS_ACCESS_TOKEN", token);
+        // The service has no user profile to hold the machine-account token, so a locked-down settings file carries the gateway's own token into this process.
+        BwsAccessToken.Apply(config);
         var options = HealthSystemOptions.From(config);
         services.AddSingleton(options);
         services.AddSingleton<HealthSignInStore>();

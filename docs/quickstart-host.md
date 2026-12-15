@@ -199,11 +199,20 @@ used instead of `write` if the initial owner should only query data. Do not set
 Open **PowerShell as administrator while signed in as that same Windows user**.
 Check that `BWS_ACCESS_TOKEN` and
 `GuardianEye__Database__ConnectionStringSecretId` are both present without
-printing their values. Then preview and install:
+printing their values. `BWS_ACCESS_TOKEN` is the host's own token; the installer
+uses it only to read the database secret.
+
+If you use document encryption, Plaid or a health portal, the gateway also needs
+its **own** Secrets Manager machine account, limited to a separate project that holds
+only the secrets the gateway reads. Set that up first with
+[Gateway secrets access](operations.md#gateway-secrets-access); the installer refuses to
+run without the gateway's token rather than reuse the host's. Then preview and install:
 
 ```powershell
-.\scripts\install-gateway-service.ps1 -DryRun
-.\scripts\install-gateway-service.ps1
+$gatewayToken = Read-Host 'Gateway machine-account token' -AsSecureString
+.\scripts\install-gateway-service.ps1 -DryRun -GatewayBwsAccessToken $gatewayToken
+.\scripts\install-gateway-service.ps1 -GatewayBwsAccessToken $gatewayToken
+.\scripts\verify-gateway-secrets-access.ps1 -IncludeConnectionSecrets -CheckWrite -OutsideProjectId '<host project id>'
 ```
 
 The installer prompts for the PostgreSQL superuser password, publishes to the
