@@ -7,8 +7,11 @@
   Run from an ELEVATED PowerShell prompt (Windows PowerShell 5.1 or PowerShell 7), as the same Windows user whose User Secrets hold the gateway settings.
   What it does:
     1. Stops any hand-started gateway and the service, then publishes the gateway to -InstallDir (default C:\Dev\guardianeye\gateway).
-    2. Reads the gateway's User Secrets and the shared database connection string from Bitwarden Secrets Manager, then writes the Gateway:* settings (never the dev signing key) to
-       gateway.settings.json in -ConfigDir (default C:\ProgramData\GuardianEye), readable only by SYSTEM, Administrators and the service.
+    2. Reads the gateway's User Secrets and the shared database connection string from Bitwarden Secrets Manager (with the HOST's token, BWS_ACCESS_TOKEN, only to read that
+       one secret), then writes the Gateway:* settings (never the dev signing key) to gateway.settings.json in -ConfigDir (default C:\ProgramData\GuardianEye), readable only
+       by SYSTEM, Administrators and the service. When document encryption, Plaid or a health portal is configured, the file also carries the GATEWAY'S OWN Secrets Manager
+       token (a separate machine account limited to the gateway project): -GatewayBwsAccessToken or GUARDIANEYE_GATEWAY_BWS_ACCESS_TOKEN. The host's broad token is never
+       written there, and the installer refuses to run without a gateway token instead of falling back to it (see -UseHostBwsToken).
     3. Creates a least-privilege Postgres role (guardianeye_gateway): it can read, insert and update, but cannot
        delete (except pet aliases), cannot change the schema, and can only append to the change log. A new random
        password goes into the settings file and nowhere else. The Pets Lens you run locally keeps its own connection.
@@ -24,6 +27,13 @@
   once, first thing, so the rest runs unattended, and does not store it. The application's own login cannot create roles, by design.
 .PARAMETER PostgresAdminPassword
   Optional. Supplied by republish-all.ps1 so it can ask once at the start of a release; when omitted the script asks.
+.PARAMETER GatewayBwsAccessToken
+  The access token of the gateway's own Secrets Manager machine account, as a SecureString (for example: Read-Host 'Gateway token' -AsSecureString).
+  Alternative: set GUARDIANEYE_GATEWAY_BWS_ACCESS_TOKEN in the elevated session. Needed whenever document encryption, Plaid or a health portal is configured.
+  It must not be the same as BWS_ACCESS_TOKEN. To rotate it, run again with -SkipPublish and the new token.
+.PARAMETER UseHostBwsToken
+  Transitional escape hatch: copy the host's broad BWS_ACCESS_TOKEN into the gateway settings instead of a gateway token. Warns on every run. Not recommended: a
+  compromised gateway could then read every secret in the Secrets Manager project the host token reaches.
 .PARAMETER DryRun
   Reads the secrets and shows which settings it would write (values hidden), changing nothing. Needs no elevation.
 .PARAMETER SkipPublish
@@ -36,6 +46,8 @@ param(
     [switch]$DryRun, [switch]$SkipPublish, [switch]$Uninstall,
     [string]$PostgresAdmin = 'postgres',
     [securestring]$PostgresAdminPassword,
+    [securestring]$GatewayBwsAccessToken,
+    [switch]$UseHostBwsToken,
     [string]$InstallDir = 'C:\Dev\guardianeye\gateway',
     [string]$ConfigDir = 'C:\ProgramData\GuardianEye',
     [string]$LogDir = 'C:\Dev\logs',
@@ -53,6 +65,8 @@ $RepoRoot      = Split-Path -Parent $PSScriptRoot
 $Project       = Join-Path $RepoRoot 'GuardianEye.Gateway'
 $HealthUrl     = 'http://127.0.0.1:5180/healthz'
 . (Join-Path $PSScriptRoot 'set-private-folder-acl.ps1')
+. (Join-Path $PSScriptRoot 'gateway-bws-token.ps1')
+. (Join-Path $PSScriptRoot 'host-bws-token.ps1')
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
@@ -106,7 +120,9 @@ if (-not $connectionStringSecretId) {
 }
 if (-not $connectionStringSecretId) { throw "No database secret id: set the GuardianEye__Database__ConnectionStringSecretId environment variable (or GuardianEye:Database:ConnectionStringSecretId in the Gateway or Pets Lens User Secrets)." }
 if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { throw 'bws.exe is not on PATH.' }
-if (-not $env:BWS_ACCESS_TOKEN) { throw 'BWS_ACCESS_TOKEN is not set in this elevated session.' }
+# The host's own token (not the gateway's) reads the database connection secret, which is deliberately kept OUTSIDE the gateway project: the running gateway never reads it.
+if (-not $env:BWS_ACCESS_TOKEN) { [void](Import-HostBwsToken) }
+if (-not $env:BWS_ACCESS_TOKEN) { throw 'The host token is needed to read the database connection secret, and BWS_ACCESS_TOKEN is not set in this elevated session (nor saved with Save-HostBwsToken). Set it from your password manager, then run the installer again. It is used only to read that one secret and is not written to the gateway settings.' }
 $bwsOutput = & bws secret get $connectionStringSecretId 2>$null | Out-String
 if ($LASTEXITCODE -ne 0) { throw "Could not retrieve database secret '$connectionStringSecretId' from Bitwarden Secrets Manager." }
 try { $adminConn = ($bwsOutput | ConvertFrom-Json).value } catch { throw 'Bitwarden returned an unreadable database secret response.' }
@@ -145,15 +161,14 @@ $newPassword = -join ($pwBytes | ForEach-Object { '{0:x2}' -f $_ })
 $settings = [ordered]@{}
 foreach ($key in ($secrets.Keys | Sort-Object)) {
     if ($key -eq 'Gateway:DevSigningKey') { continue }
+    # The Secrets Manager token comes only from the resolver below, never from User Secrets: a token copied here could be the host's broad one.
+    if ($key -like '*:BwsAccessToken' -or $key -like 'GuardianEye:Secrets:*') {
+        Write-Warning "User Secrets key '$key' holds a Secrets Manager token. It is NOT copied to the service; the gateway's token comes from -GatewayBwsAccessToken. Remove it with: dotnet user-secrets remove '$key' --project GuardianEye.Gateway"
+        continue
+    }
     if ((Test-Copied $key)) { Set-Nested $settings $key $secrets[$key] }
 }
-# The gateway reads Secrets Manager through the bws CLI, which needs the machine-account token. A service has no user profile, so the token goes into
-# the same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. Only when portal sync is set up.
-$bwsToken = $env:BWS_ACCESS_TOKEN
-if ($secrets['GuardianEye:Documents:EncryptionKeySecretId']) {
-    if (-not $bwsToken) { throw 'Document encryption requires BWS_ACCESS_TOKEN. Set it in the installer session, then rerun.' }
-    Set-Nested $settings 'GuardianEye:Documents:BwsAccessToken' $bwsToken
-}
+$documentsOn = -not [string]::IsNullOrWhiteSpace($secrets['GuardianEye:Documents:EncryptionKeySecretId'])
 $hasHealthDefaultClient = $secrets.ContainsKey('GuardianEye:HealthSystems:ClientId') -or $secrets.ContainsKey('GuardianEye:HealthSystems:ClientIdSecretId')
 . (Join-Path $PSScriptRoot 'gateway-secret-prompts.ps1')
 $hasSystemClient = @(Get-ConfiguredHealthSystemSlugs -Secrets $secrets | Where-Object {
@@ -164,13 +179,17 @@ $healthSystemsOn = (Test-GatewayHealthSystemsConfigured -Secrets $secrets) -and
     ($hasHealthDefaultClient -or $hasSystemClient) -and $secrets.ContainsKey('GuardianEye:HealthSystems:TokenProjectId')
 $hasPlaidClient = $secrets.ContainsKey('GuardianEye:Plaid:ClientId') -or $secrets.ContainsKey('GuardianEye:Plaid:ClientIdSecretId')
 $plaidOn = $hasPlaidClient -and $secrets.ContainsKey('GuardianEye:Plaid:ClientSecretSecretId') -and $secrets.ContainsKey('GuardianEye:Plaid:TokenProjectId')
-if ($plaidOn -and $bwsToken) { Set-Nested $settings 'GuardianEye:Plaid:BwsAccessToken' $bwsToken }
-if ($plaidOn -and -not $bwsToken) { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot read the Plaid keys: linking a bank from chat will fail until you set it and re-run with -SkipPublish.' }
-if ($healthSystemsOn) {
-    if ($bwsToken) { Set-Nested $settings 'GuardianEye:HealthSystems:BwsAccessToken' $bwsToken }
-    else { Write-Warning 'BWS_ACCESS_TOKEN is not set in this session, so the gateway cannot save health-portal refresh tokens: connecting from chat will fail until you set it and re-run with -SkipPublish.' }
-    if (-not (Get-Command bws -ErrorAction SilentlyContinue)) { Write-Warning 'bws.exe is not on PATH. The service needs it on the machine PATH (not only your user PATH).' }
+# The gateway reads Secrets Manager through the bws CLI, which needs a machine-account token. A service has no user profile, so the token goes into the
+# same locked-down settings file (SYSTEM, Administrators and the service account only) and the gateway hands it to bws. It is the GATEWAY'S OWN token for a
+# machine account limited to the gateway project (docs/adr/0025-gateway-secrets-access.md); the resolver refuses to fall back to the host's broad token.
+$gatewayToken = Resolve-GatewayBwsAccessToken -ParameterToken $GatewayBwsAccessToken -EnvironmentToken $env:GUARDIANEYE_GATEWAY_BWS_ACCESS_TOKEN `
+    -HostToken $env:BWS_ACCESS_TOKEN -UseHostToken:$UseHostBwsToken -Required ($documentsOn -or $plaidOn -or $healthSystemsOn)
+if ($gatewayToken.Token) { Set-Nested $settings $script:GatewayBwsTokenSettingsKey $gatewayToken.Token }
+if ($gatewayToken.Source -eq 'host') {
+    Write-Warning 'The gateway will run on the HOST''s broad Secrets Manager token (-UseHostBwsToken). A compromise of the gateway process could read every secret that token reaches. Create the gateway machine account and re-run with -GatewayBwsAccessToken (docs/operations.md, ''Gateway secrets access'').'
 }
+Assert-NoHostTokenInSettings -Settings $settings -HostToken $env:BWS_ACCESS_TOKEN -AllowHostToken:($gatewayToken.Source -eq 'host')
+if (($healthSystemsOn -or $plaidOn) -and -not (Get-Command bws -ErrorAction SilentlyContinue)) { Write-Warning 'bws.exe is not on PATH. The service needs it on the machine PATH (not only your user PATH).' }
 Set-Nested $settings 'GuardianEye:Database:ConnectionString' "Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=$newPassword"
 $docRoot = if ($PSBoundParameters.ContainsKey('DocumentRoot')) { $DocumentRoot } elseif ($secrets['GuardianEye:Documents:Root']) { $secrets['GuardianEye:Documents:Root'] } else { $DocumentRoot }
 Set-Nested $settings 'GuardianEye:Documents:Root' $docRoot
@@ -186,7 +205,7 @@ if ($DryRun) {
             Write-Host "  $key = $v"
         }
     }
-    if ($healthSystemsOn) { Write-Host ('  GuardianEye:HealthSystems:BwsAccessToken = ' + $(if ($bwsToken) { '(from BWS_ACCESS_TOKEN)' } else { '(NOT SET)' })) }
+    Write-Host ("  $($script:GatewayBwsTokenSettingsKey) = " + $(if ($gatewayToken.Token) { "(gateway token from $($gatewayToken.Source); not the host token unless 'host')" } else { '(not needed: no document encryption, Plaid or health portal configured)' }))
     Write-Host "  GuardianEye:Database:ConnectionString = Host=$dbHost;Port=$dbPort;Database=$dbName;Username=$DbRole;Password=(new random)"
     $json = $settings | ConvertTo-Json -Depth 10
     Write-Host "JSON shape OK ($($json.Length) characters). Nothing was changed."

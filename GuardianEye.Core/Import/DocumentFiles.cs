@@ -9,7 +9,6 @@ namespace GuardianEye.Core.Import;
 public sealed class DocumentFiles
 {
     private const string SecretId = "GuardianEye:Documents:EncryptionKeySecretId";
-    private const string Token = "GuardianEye:Documents:BwsAccessToken";
     private const int NonceSize = 12;
     private const int TagSize = 16;
     private static ReadOnlySpan<byte> Magic => "GuardianEyeDocument\x01"u8;
@@ -35,8 +34,7 @@ public sealed class DocumentFiles
         var secretId = configuration[SecretId];
         if (string.IsNullOrWhiteSpace(secretId))
             return new();
-        if (configuration[Token] is { Length: > 0 } accessToken)
-            Environment.SetEnvironmentVariable("BWS_ACCESS_TOKEN", accessToken);
+        BwsAccessToken.Apply(configuration);
 
         var encoded = new ConfigurationBuilder()
             .AddSecretsManager([new SecretMapping(secretId, "Key")])
