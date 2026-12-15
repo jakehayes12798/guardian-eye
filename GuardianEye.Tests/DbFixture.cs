@@ -44,6 +44,7 @@ public sealed class DbFixture : IDisposable
     {
         if (ConnectionString is null)
             return;
+        EnsureScratchDatabase(ConnectionString);
         var services = new ServiceCollection();
         services.AddHealthLens(ConnectionString, DocumentRoot);
         services.AddSingleton<HealthTools>();
@@ -109,6 +110,21 @@ public sealed class DbFixture : IDisposable
     /// <summary>Builds a provider that can be saved repeatedly in a reusable scratch household.</summary>
     internal GuardianEye.Lens.Health.Models.Provider NewHealthProvider(string label) =>
         new() { HouseholdId = HouseholdId, Name = label + " " + Guid.NewGuid().ToString("N") };
+
+    /// <summary>
+    /// Refuses a connection string whose database is not clearly a scratch one. These tests create people, providers and grants and the audit
+    /// tables are append-only, so running them against the real database leaves junk behind that cannot be cleaned up.
+    /// </summary>
+    /// <param name="connectionString">The connection string named by <see cref="DbFactAttribute.Variable">GUARDIANEYE_TEST_DB</see>.</param>
+    /// <exception cref="InvalidOperationException">The database name does not contain "test".</exception>
+    internal static void EnsureScratchDatabase(string connectionString)
+    {
+        var database = new Npgsql.NpgsqlConnectionStringBuilder(connectionString).Database;
+        if (database is null || !database.Contains("test", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"{DbFactAttribute.Variable} points at the database '{database ?? "(none)"}', which is not clearly a scratch database: its name must contain 'test'. Running these tests there would leave synthetic people and providers in it. Next step: run scripts/create-test-database.ps1 -Run, or point {DbFactAttribute.Variable} at a database such as 'guardianeye_test'."
+            );
+    }
 
     /// <summary>Creates a person and a login for them; returns both.</summary>
     public (Guid Id, string Login, string Name) NewPerson(string prefix = "P")

@@ -9,7 +9,9 @@ using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using Serilog;
 
 namespace GuardianEye.Lens.Health.Tools;
 
@@ -853,10 +855,31 @@ public partial class HealthTools(
     [
         McpServerTool(Name = "list_health_providers", ReadOnly = true),
         Description(
-            "Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, whether it needs a new sign-in, and any last error with a next step. Report errors and next steps in plain words. When a system needs a new sign-in, or a person has none yet, offer start_health_connection: it returns a link the person opens on any device to sign in to their own patient portal. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected."
+            "Use this to find out which health systems the household has records from (for example 'which health systems do I have?') and which records refresh on their own: for each connected person and system it gives the status, when it last synced, whether it needs a new sign-in, and any last error with a next step. Each provider has an id that start_health_connection and import_health_file accept in place of its name. Connected providers come first. Machine-made test entries are hidden unless includeTestEntries is true; hiddenTestEntries says how many were left out. Narrow the list with nameContains (ignores case, spacing and punctuation), kind and connectedOnly; page with limit (default 50, at most 200) and offset, and providerTotal says how many match. Report errors and next steps in plain words. When a system needs a new sign-in, or a person has none yet, offer start_health_connection: it returns a link the person opens on any device to sign in to their own patient portal. Only people and systems the signed-in person may see are listed. Never guess; say when nothing is connected."
         )
     ]
-    public async Task<string> ListHealthProviders() => Ser(await directory.ListAsync());
+    public Task<string> ListHealthProviders(
+        string? nameContains = null,
+        string? kind = null,
+        bool connectedOnly = false,
+        bool includeTestEntries = false,
+        int limit = ProviderQuery.DefaultLimit,
+        int offset = 0
+    ) =>
+        HealthToolErrors.RunAsync("list_health_providers", async () =>
+            Ser(
+                await directory.ListAsync(
+                    new ProviderQuery(
+                        nameContains,
+                        kind,
+                        connectedOnly,
+                        includeTestEntries,
+                        limit,
+                        offset
+                    )
+                )
+            )
+        );
 
     [
         McpServerTool(Name = "search_health_records", ReadOnly = true),
@@ -1349,7 +1372,7 @@ public partial class HealthTools(
     }
 
     private const string HealthSystemsNotSetUp =
-        "Connecting a health record from chat is not set up. In GuardianEye:HealthSystems, configure TokenProjectId, an HTTPS RedirectUri and at least one definition under Systems. Set ClientId or ClientIdSecretId on the definition or as a shared default. See 'Opt in to a health system' in docs/operations.md.";
+        "Connecting a health record from chat is not set up. Next step: the household administrator must, in GuardianEye:HealthSystems, configure TokenProjectId, an HTTPS RedirectUri and at least one definition under Systems, and set ClientId or ClientIdSecretId on the definition or as a shared default. See 'Opt in to a health system' in docs/operations.md.";
 
     /// <summary>Lists configured health systems and the slugs accepted by the connection tool.</summary>
     [
@@ -1362,7 +1385,7 @@ public partial class HealthTools(
     {
         var web = healthSignIn is { IsConfigured: true }
             ? healthSignIn
-            : throw new InvalidOperationException(HealthSystemsNotSetUp);
+            : throw new McpException(HealthSystemsNotSetUp);
         return Ser(
             web.ConnectableSystems()
                 .Select(s => new
@@ -1381,30 +1404,30 @@ public partial class HealthTools(
     [
         McpServerTool(Name = "start_health_connection"),
         Description(
-            "Use this to connect a person's patient-portal health record so it refreshes on its own. person is a name or 'me'; provider is a health system already added with add_health_provider; systemSlug is that system's slug, taken from list_connectable_health_systems (it must be one the server is set up for). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their own portal, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection."
+            "Use this to connect a person's patient-portal health record so it refreshes on its own. person is a name or 'me'; provider is a provider already known to GuardianEye, given by its exact name or its id from list_health_providers (a near-miss name is not guessed: the error lists close matches to confirm with the person); systemSlug is that system's slug, taken from list_connectable_health_systems (it must be one the server is set up for; its display name also works). Only the person themself, or a guardian of a child, can connect. It returns a sign-in link and nothing secret: give the link to the person, who opens it on any device and signs in to their own portal, then sees a confirmation page. The link works once and expires in about 10 minutes. You never see a password, code or token. Afterwards list_health_providers shows the connection."
         )
     ]
-    public async Task<string> StartHealthConnection(
+    public Task<string> StartHealthConnection(
         string provider,
         string systemSlug,
         string? person = null
-    )
-    {
-        var web = healthSignIn is { IsConfigured: true }
-            ? healthSignIn
-            : throw new InvalidOperationException(HealthSystemsNotSetUp);
-        var started = await web.StartAsync(person, provider, systemSlug);
-        return Ser(
-            new
-            {
-                person = started.Person,
-                provider = started.Provider,
-                signInLink = started.Url,
-                expires = started.ExpiresAt,
-                next = "Give the person this link. They open it, sign in with their own patient portal login and approve access; a page then says they can close the tab. The link works once.",
-            }
-        );
-    }
+    ) => HealthToolErrors.RunAsync("start_health_connection", async () =>
+        {
+            var web = healthSignIn is { IsConfigured: true }
+                ? healthSignIn
+                : throw new HealthToolException(HealthSystemsNotSetUp);
+            var started = await web.StartAsync(person, provider, systemSlug);
+            return Ser(
+                new
+                {
+                    person = started.Person,
+                    provider = started.Provider,
+                    signInLink = started.Url,
+                    expires = started.ExpiresAt,
+                    next = "Give the person this link. They open it, sign in with their own patient portal login and approve access; a page then says they can close the tab. The link works once.",
+                }
+            );
+        });
 
     // --== Local-only tools: not on the gateway allow-list ==-- //
 
@@ -1451,56 +1474,215 @@ public partial class HealthTools(
     [
         McpServerTool(Name = "add_health_provider"),
         Description(
-            "LOCAL ONLY. Registers an organization that produces health records. defaultSensitivity is standard or sensitive; everything imported from a 'sensitive' provider is treated as sensitive (for example a psychiatry practice)."
+            "LOCAL ONLY. Registers an organization that produces health records. defaultSensitivity is standard or sensitive; everything imported from a 'sensitive' provider is treated as sensitive (for example a psychiatry practice). A name that differs from an existing provider only in case, spacing or punctuation reuses that provider instead of adding a duplicate. If the new name is close to existing providers, they are listed in similarExisting: check with the person that this is not one of them (merge_health_providers folds a duplicate in). Give a real organization a kind, such as 'Health system (Epic)'."
         )
     ]
-    public async Task<string> AddHealthProvider(
+    public Task<string> AddHealthProvider(
         string name,
         string? kind = null,
         string defaultSensitivity = "standard",
         string? notes = null
-    )
-    {
-        if (!Sensitivity.IsValid(defaultSensitivity))
-            throw new ArgumentException("defaultSensitivity must be standard or sensitive.");
-        if (string.IsNullOrWhiteSpace(name))
-            throw new ArgumentException("A provider needs a name.");
-        var hh = await access.HouseholdIdAsync();
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var existing = await db.Providers.FirstOrDefaultAsync(p =>
-            p.HouseholdId == hh && p.Name.ToLower() == name.Trim().ToLower()
-        );
-        if (existing is null)
+    ) => HealthToolErrors.RunAsync("add_health_provider", async () =>
         {
-            existing = new Provider
+            if (!Sensitivity.IsValid(defaultSensitivity))
+                throw new ArgumentException(
+                    $"defaultSensitivity must be 'standard' or 'sensitive', but '{defaultSensitivity}' was given. Retry with one of those two values."
+                );
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException(
+                    "A provider needs a name. Retry with the organization's full name, for example 'Example Community Health'."
+                );
+            var hh = await access.HouseholdIdAsync();
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var households = await db.Providers.Where(p => p.HouseholdId == hh).ToListAsync();
+            var wantedName = ProviderNameMatcher.Normalize(name);
+            var existing = households.FirstOrDefault(p =>
+                p.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)
+            )
+                ?? (
+                    wantedName.Length == 0
+                        ? null
+                        : households.FirstOrDefault(p =>
+                            ProviderNameMatcher.Normalize(p.Name) == wantedName
+                        )
+                );
+            var created = existing is null;
+            if (existing is null)
             {
-                HouseholdId = hh,
-                Name = name.Trim(),
-                Kind = kind,
-                DefaultSensitivity = defaultSensitivity,
-                Notes = notes,
-            };
-            db.Providers.Add(existing);
-        }
-        else
-        {
-            existing.Kind = kind ?? existing.Kind;
-            existing.Notes = notes ?? existing.Notes;
-            existing.DefaultSensitivity = Sensitivity.Max(
-                existing.DefaultSensitivity,
-                defaultSensitivity
-            );
-        }
-        await db.SaveChangesAsync();
-        return Ser(
-            new
-            {
-                provider = existing.Name,
-                existing.Kind,
-                existing.DefaultSensitivity,
+                existing = new Provider
+                {
+                    HouseholdId = hh,
+                    Name = name.Trim(),
+                    Kind = kind,
+                    DefaultSensitivity = defaultSensitivity,
+                    Notes = notes,
+                };
+                db.Providers.Add(existing);
             }
+            else
+            {
+                existing.Kind = kind ?? existing.Kind;
+                existing.Notes = notes ?? existing.Notes;
+                existing.DefaultSensitivity = Sensitivity.Max(
+                    existing.DefaultSensitivity,
+                    defaultSensitivity
+                );
+            }
+            // Close names are shown only for standard, real entries: naming a sensitive provider would reveal that it exists.
+            var similar = created
+                ? ProviderNameMatcher
+                    .Suggest(
+                        name,
+                        households
+                            .Where(p =>
+                                p.DefaultSensitivity == Sensitivity.Standard
+                                && !ProviderNameMatcher.IsTestEntry(p.Name, p.Kind)
+                            )
+                            .Select(p => new ProviderCandidate(p.Id, p.Name, p.Kind))
+                    )
+                    .Select(c => new { id = c.Id, name = c.Name })
+                    .ToList()
+                : [];
+            await db.SaveChangesAsync();
+            return Ser(
+                new
+                {
+                    id = existing.Id,
+                    provider = existing.Name,
+                    created,
+                    existing.Kind,
+                    existing.DefaultSensitivity,
+                    similarExisting = similar,
+                }
+            );
+        });
+
+    [
+        McpServerTool(Name = "merge_health_providers"),
+        Description(
+            "LOCAL ONLY. Folds a duplicate or leftover provider (from) into the one to keep (into): its records, sync history and connections move to the kept provider and the duplicate is removed. from and into are exact names or ids (see list_health_providers with includeTestEntries to find leftovers). Without confirm=true it only reports what would move, so show that to the person first. It refuses when both providers have a connection for the same person, and the kept provider's sensitivity can only go up, never down."
+        )
+    ]
+    public Task<string> MergeHealthProviders(string from, string into, bool confirm = false) =>
+        HealthToolErrors.RunAsync("merge_health_providers", async () =>
+        {
+            var caller = await access.GetCallerAsync();
+            if (caller.PersonId is null)
+                throw new UnauthorizedAccessException(
+                    "This login is not linked to a person, so it cannot change providers. Sign in as a household member and retry."
+                );
+            var hh = await access.HouseholdIdAsync();
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var source = await ProviderLookup.RequireAsync(db, hh, from);
+            var target = await ProviderLookup.RequireAsync(db, hh, into);
+            if (source.Id == target.Id)
+                throw new HealthToolException(
+                    $"'{from}' and '{into}' are the same provider ('{source.Name}', id {source.Id}), so there is nothing to merge. Give two different providers."
+                );
+            var usage = await ProviderUsageAsync(db, source.Id);
+            var targetPeople = await db
+                .HealthConnections.Where(c => c.ProviderId == target.Id)
+                .Select(c => c.SubjectId)
+                .ToListAsync();
+            var clashes = await db.HealthConnections.CountAsync(c =>
+                c.ProviderId == source.Id && targetPeople.Contains(c.SubjectId)
+            );
+            if (clashes > 0)
+                throw new HealthToolException(
+                    $"Both '{source.Name}' and '{target.Name}' have a connection for the same {clashes} person(s), and a person can have only one connection per provider. Nothing was changed. Next step: decide which connection to keep and reconnect with start_health_connection once the duplicate is resolved."
+                );
+            var sensitivity = Sensitivity.Max(target.DefaultSensitivity, source.DefaultSensitivity);
+            if (confirm)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync();
+                await db
+                    .Resources.Where(r => r.ProviderId == source.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.ProviderId, target.Id));
+                await db
+                    .IngestRuns.Where(r => r.ProviderId == source.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.ProviderId, target.Id));
+                await db
+                    .HealthConnections.Where(c => c.ProviderId == source.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.ProviderId, target.Id));
+                await db
+                    .Providers.Where(p => p.Id == target.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.DefaultSensitivity, sensitivity));
+                await db.Providers.Where(p => p.Id == source.Id).ExecuteDeleteAsync();
+                await tx.CommitAsync();
+                Log.Information(
+                    "Merged health provider {From} into {Into}: {Resources} records, {Runs} sync runs, {Connections} connections moved",
+                    source.Id,
+                    target.Id,
+                    usage.Resources,
+                    usage.IngestRuns,
+                    usage.Connections
+                );
+            }
+            return Ser(
+                new
+                {
+                    merged = confirm,
+                    from = new { id = source.Id, name = source.Name },
+                    into = new { id = target.Id, name = target.Name },
+                    records = usage.Resources,
+                    syncRuns = usage.IngestRuns,
+                    connections = usage.Connections,
+                    sensitivityAfter = sensitivity,
+                    next = confirm
+                        ? "The duplicate is gone; its records and connections now belong to the kept provider."
+                        : "Nothing was changed. Show this to the person and call again with confirm=true to merge.",
+                }
+            );
+        });
+
+    [
+        McpServerTool(Name = "delete_health_provider"),
+        Description(
+            "LOCAL ONLY. Removes a provider that has no records, sync history or connections, such as a leftover test entry. provider is an exact name or id. It refuses when the provider is in use (use merge_health_providers instead). Without confirm=true it only reports what would be removed."
+        )
+    ]
+    public Task<string> DeleteHealthProvider(string provider, bool confirm = false) =>
+        HealthToolErrors.RunAsync("delete_health_provider", async () =>
+        {
+            var caller = await access.GetCallerAsync();
+            if (caller.PersonId is null)
+                throw new UnauthorizedAccessException(
+                    "This login is not linked to a person, so it cannot change providers. Sign in as a household member and retry."
+                );
+            var hh = await access.HouseholdIdAsync();
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var found = await ProviderLookup.RequireAsync(db, hh, provider);
+            var usage = await ProviderUsageAsync(db, found.Id);
+            if (usage.Resources + usage.IngestRuns + usage.Connections > 0)
+                throw new HealthToolException(
+                    $"'{found.Name}' (id {found.Id}) is in use: {usage.Resources} records, {usage.IngestRuns} sync runs and {usage.Connections} connections refer to it, so it was not deleted. Next step: merge it into the provider to keep with merge_health_providers."
+                );
+            if (confirm)
+            {
+                await db.Providers.Where(p => p.Id == found.Id).ExecuteDeleteAsync();
+                Log.Information("Deleted unused health provider {Provider}", found.Id);
+            }
+            return Ser(
+                new
+                {
+                    deleted = confirm,
+                    provider = new { id = found.Id, name = found.Name },
+                    next = confirm
+                        ? "The provider is removed."
+                        : "Nothing was changed. Call again with confirm=true to delete it.",
+                }
+            );
+        });
+
+    private static async Task<(int Resources, int IngestRuns, int Connections)> ProviderUsageAsync(
+        HealthDbContext db,
+        Guid providerId
+    ) =>
+        (
+            await db.Resources.CountAsync(r => r.ProviderId == providerId),
+            await db.IngestRuns.CountAsync(r => r.ProviderId == providerId),
+            await db.HealthConnections.CountAsync(c => c.ProviderId == providerId)
         );
-    }
 
     [
         McpServerTool(Name = "import_health_file"),
@@ -1525,14 +1707,15 @@ public partial class HealthTools(
         var subject = await PersonByName(core, person, me);
         var hh = await access.HouseholdIdAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
-        var prov = await db
-            .Providers.AsNoTracking()
-            .FirstOrDefaultAsync(p =>
-                p.HouseholdId == hh && p.Name.ToLower() == provider.Trim().ToLower()
-            )
-            ?? throw new InvalidOperationException(
-                $"Unknown provider '{provider}'. Add it first with add_health_provider."
-            );
+        Provider prov;
+        try
+        {
+            prov = await ProviderLookup.RequireAsync(db, hh, provider);
+        }
+        catch (HealthToolException ex)
+        {
+            throw new McpException(ex.Message, ex);
+        }
         // Importing is writing: the caller must be the person or their active guardian.
         if (!await AccessService.CanManageAsync(core, me, subject.Id))
             throw new UnauthorizedAccessException(

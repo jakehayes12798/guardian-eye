@@ -361,6 +361,56 @@ public sealed class HealthSystemSignIn(
     public IReadOnlyList<(string Slug, string Name, string FhirBase)> ConnectableSystems() =>
         options.ConnectableSystems();
 
+    private (string Slug, HealthSystemDefinition System) ResolveSystem(string? requested)
+    {
+        var systems = options.ConnectableSystems();
+        var wanted = requested?.Trim();
+        if (!string.IsNullOrEmpty(wanted))
+        {
+            var normalized = ProviderNameMatcher.Normalize(wanted);
+            var hits = systems
+                .Where(s =>
+                    s.Slug.Equals(wanted, StringComparison.OrdinalIgnoreCase)
+                    || s.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)
+                    || (
+                        normalized.Length > 0
+                        && (
+                            ProviderNameMatcher.Normalize(s.Slug) == normalized
+                            || ProviderNameMatcher.Normalize(s.Name) == normalized
+                        )
+                    )
+                )
+                .ToList();
+            if (hits.Count == 1)
+                return (hits[0].Slug, options.Systems[hits[0].Slug]);
+        }
+        var available = string.Join("; ", systems.Select(s => $"{s.Slug} ({s.Name})"));
+        throw new ArgumentException(
+            (
+                string.IsNullOrEmpty(wanted)
+                    ? "No health system was given."
+                    : $"'{wanted}' is not a health system this server can connect."
+            )
+                + $" Available: {available}. Next step: retry with one of these slugs; list_connectable_health_systems also shows each FHIR address."
+        );
+    }
+
+    private async Task<string?> ReadClientIdAsync(
+        string secretId,
+        string purpose,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            return await readSecret(secretId, purpose, ct);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new HealthToolException(ex.Message, ex);
+        }
+    }
+
     /// <summary>Starts a sign-in for a person the caller may connect (themself or a child they are an active guardian of) and returns the address to open.</summary>
     public async Task<(
         string Url,
@@ -375,20 +425,11 @@ public sealed class HealthSystemSignIn(
     )
     {
         if (!options.IsConfigured)
-            throw new InvalidOperationException(
-                "Connecting a health record from chat is not set up on this server (see docs/operations.md)."
+            throw new HealthToolException(
+                "Connecting a health record from chat is not set up on this server. Next step: the household administrator must configure GuardianEye:HealthSystems (see 'Opt in to a health system' in docs/operations.md)."
             );
-        if (string.IsNullOrWhiteSpace(providerName))
-            throw new ArgumentException(
-                "Name the provider (add it first with add_health_provider)."
-            );
-        if (
-            string.IsNullOrWhiteSpace(systemSlug)
-            || !options.Systems.TryGetValue(systemSlug, out var system)
-        )
-            throw new ArgumentException(
-                "The health system slug is missing or unrecognized. Choose a slug from list_connectable_health_systems."
-            );
+        var (resolvedSlug, system) = ResolveSystem(systemSlug);
+        systemSlug = resolvedSlug;
 
         var (subject, caller) = await access.ResolveAsync(person, "start_health_connection");
         // Full reach is not enough: a person who was only shared someone's records cannot connect them. The person or their active guardian can.
@@ -407,24 +448,14 @@ public sealed class HealthSystemSignIn(
         var householdId = await access.HouseholdIdAsync();
         Provider provider;
         await using (var db = await healthFactory.CreateDbContextAsync(ct))
-            provider = await db
-                .Providers.AsNoTracking()
-                .FirstOrDefaultAsync(
-                    p =>
-                        p.HouseholdId == householdId
-                        && p.Name.ToLower() == providerName.Trim().ToLower(),
-                    ct
-                )
-                ?? throw new InvalidOperationException(
-                    $"Unknown provider '{providerName}'. Add it first with add_health_provider."
-                );
+            provider = await ProviderLookup.RequireAsync(db, householdId, providerName, ct);
 
         var origin = system.FhirBase.TrimEnd('/');
         string? clientId;
         string setting;
         if (!string.IsNullOrWhiteSpace(system.ClientIdSecretId))
         {
-            clientId = await readSecret(
+            clientId = await ReadClientIdAsync(
                 system.ClientIdSecretId,
                 $"OAuth client ID for {system.Name}",
                 ct
@@ -438,7 +469,7 @@ public sealed class HealthSystemSignIn(
         }
         else if (!string.IsNullOrWhiteSpace(options.ClientIdSecretId))
         {
-            clientId = await readSecret(
+            clientId = await ReadClientIdAsync(
                 options.ClientIdSecretId,
                 $"OAuth client ID for {system.Name}",
                 ct
@@ -452,12 +483,12 @@ public sealed class HealthSystemSignIn(
         }
 
         if (string.IsNullOrWhiteSpace(clientId))
-            throw new InvalidOperationException(
-                $"No OAuth client id is configured for {system.Name}. Set {setting} to a valid value and confirm its BWS item is readable."
+            throw new HealthToolException(
+                $"No OAuth client id is configured for {system.Name}. Next step: the household administrator must set {setting} to a valid value and confirm its BWS item is readable."
             );
         if (origin.Contains("fhir.epic.com", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                "Epic's sandbox holds made-up patients and cannot be connected to a real person."
+            throw new HealthToolException(
+                $"{system.Name} points at Epic's sandbox, which holds made-up patients and cannot be connected to a real person. Next step: choose a production health system from list_connectable_health_systems."
             );
         SmartFhirSync.SmartConfiguration smart;
         try
@@ -483,8 +514,8 @@ public sealed class HealthSystemSignIn(
                 origin,
                 ex.Message
             );
-            throw new InvalidOperationException(
-                "Could not reach that health system's sign-in. Try again later."
+            throw new HealthToolException(
+                $"Could not reach {system.Name}'s sign-in service ({ex.GetType().Name}). The full reason is in the Health Lens log. Next step: try again later; if it keeps failing, the household administrator should check the FHIR address for '{systemSlug}' in list_connectable_health_systems."
             );
         }
 
