@@ -32,6 +32,9 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         "core.grant_event",
         "core.access_log",
         "core.monitor_event",
+        "core.fact_claim",
+        "core.fact_conflict",
+        "core.care_reminder",
         "finance.plaid_item",
         "finance.account",
         "finance.finance_transaction",
@@ -412,6 +415,102 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             Assert.True((bool)(await petAuditReadCommand.ExecuteScalarAsync())!);
         }
         Assert.Equal(backendId, await ScalarAsync<int>(connection, "SELECT pg_backend_pid()"));
+    }
+
+    /// <summary>Fact claims, their conflicts and care reminders are invisible and unwritable from another household's scope.</summary>
+    [DbFact]
+    public async Task FactClaimsConflictsAndRemindersAreScopedToTheirHousehold()
+    {
+        var person = fx.NewPerson("RlsFacts");
+        var existing = new FactClaim
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            Lens = "health",
+            FactKey = "synthetic-existing",
+            Value = "{\"v\":1}",
+            Source = "synthetic",
+            IsEffective = true,
+        };
+        var incoming = new FactClaim
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            Lens = "health",
+            FactKey = "synthetic-existing",
+            Value = "{\"v\":2}",
+            Source = "synthetic",
+            ClaimStatus = "pending",
+        };
+        var conflict = new FactConflict
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            Lens = "health",
+            FactKey = "synthetic-existing",
+            ExistingClaimId = existing.Id,
+            IncomingClaimId = incoming.Id,
+        };
+        var reminder = new CareReminder
+        {
+            HouseholdId = fx.HouseholdId,
+            SubjectId = person.Id,
+            Domain = "health",
+            EventKey = "synthetic-" + Guid.NewGuid().ToString("N"),
+            ItemKind = "test",
+            ItemDisplay = "Synthetic reminder",
+        };
+        await using (var seed = fx.Core())
+        {
+            seed.FactClaims.AddRange(existing, incoming);
+            await seed.SaveChangesAsync();
+            seed.FactConflicts.Add(conflict);
+            seed.CareReminders.Add(reminder);
+            await seed.SaveChangesAsync();
+        }
+        var connectionString = new NpgsqlConnectionStringBuilder(fx.ConnectionString)
+        {
+            MaxPoolSize = 1,
+        }.ConnectionString;
+        var options = new DbContextOptionsBuilder<CoreDbContext>()
+            .UseGuardianEyePostgres(connectionString, CoreModel.Schema)
+            .Options;
+        await using var db = new CoreDbContext(options);
+        Assert.True(await db.FactClaims.AnyAsync(c => c.Id == existing.Id));
+        Assert.True(await db.FactConflicts.AnyAsync(c => c.Id == conflict.Id));
+        Assert.True(await db.CareReminders.AnyAsync(r => r.Id == reminder.Id));
+
+        var connection = db.Database.GetDbConnection();
+        await using (var settingCommand = connection.CreateCommand())
+        {
+            settingCommand.CommandText =
+                "SELECT set_config('guardianeye.household_id', @other_household, false)";
+            settingCommand.Parameters.Add(
+                new NpgsqlParameter<string>("other_household", Guid.NewGuid().ToString())
+            );
+            await settingCommand.ExecuteScalarAsync();
+        }
+        Assert.False(await db.FactClaims.AnyAsync(c => c.Id == existing.Id));
+        Assert.False(await db.FactConflicts.AnyAsync(c => c.Id == conflict.Id));
+        Assert.False(await db.CareReminders.AnyAsync(r => r.Id == reminder.Id));
+
+        db.CareReminders.Add(
+            new CareReminder
+            {
+                HouseholdId = Guid.NewGuid(),
+                SubjectId = person.Id,
+                Domain = "health",
+                EventKey = "synthetic-cross-" + Guid.NewGuid().ToString("N"),
+                ItemKind = "test",
+                ItemDisplay = "Synthetic cross-household reminder",
+            }
+        );
+        var rejected = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Contains(
+            "row-level security policy",
+            rejected.GetBaseException().Message,
+            StringComparison.OrdinalIgnoreCase
+        );
     }
 
     private static async Task<T> ScalarAsync<T>(
