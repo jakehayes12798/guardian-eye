@@ -197,7 +197,7 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
     /// <param name="id">The reminder identifier.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The reminder.</returns>
-    /// <exception cref="InvalidOperationException">No reminder in the requested domain has that identifier.</exception>
+    /// <exception cref="ToolException">No reminder in the requested domain has that identifier.</exception>
     public async Task<CareReminder> GetAsync(
         string domain,
         Guid id,
@@ -218,7 +218,7 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
     /// <param name="optedIn">Whether reminders should be enabled.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The updated reminder.</returns>
-    /// <exception cref="InvalidOperationException">The reminder identifier does not exist.</exception>
+    /// <exception cref="ToolException">The reminder identifier does not exist.</exception>
     public async Task<CareReminder> SetOptInAsync(
         string domain,
         Guid id,

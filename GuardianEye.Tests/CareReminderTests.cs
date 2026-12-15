@@ -416,6 +416,30 @@ public sealed class CareReminderTests(DbFixture fx)
 
     /// <summary>Rejects invalid Pets reminder arguments and exercises shared lifecycle validation.</summary>
     [DbFact]
+    public async Task A_health_reminder_id_that_does_not_exist_is_refused_and_audited_as_denied()
+    {
+        var owner = fx.NewPerson("ReminderUnknownId");
+        var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
+        using var _ = DbFixture.As(owner.Login);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tools.CompleteHealthReminder(Guid.NewGuid().ToString(), "me")
+        );
+
+        Assert.Contains("No Health Lens reminder that you may change has that id", ex.Message);
+        Assert.Contains("Refresh the reminder list", ex.Message);
+        await using var core = fx.Core();
+        Assert.True(
+            await core.AccessLog.AnyAsync(l =>
+                l.CallerPersonId == owner.Id
+                && l.SubjectId == owner.Id
+                && l.Tool == "complete_health_reminder"
+                && l.Outcome == "denied"
+            )
+        );
+    }
+
+    [DbFact]
     public async Task Pet_and_shared_reminder_rejections_preserve_state()
     {
         var name = $"ReminderValidationPet-{Guid.NewGuid():N}";

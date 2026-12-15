@@ -70,7 +70,7 @@ public class ToolErrorCoverageTests
                         : null,
                     null
                 );
-                if (target.DeclaringType == typeof(ToolErrors) && target.Name == "RunAsync")
+                if (target?.DeclaringType == typeof(ToolErrors) && target.Name == "RunAsync")
                     return true;
             }
             catch (Exception ex) when (ex is ArgumentException or BadImageFormatException)

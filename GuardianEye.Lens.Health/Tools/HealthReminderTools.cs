@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
@@ -263,7 +264,7 @@ public partial class HealthTools
         {
             row = await ReminderStore.GetAsync(ReminderDomain, id);
         }
-        catch (InvalidOperationException)
+        catch (ToolException)
         {
             await access.LogAsync(caller, subject.Id, tool, "denied", 0);
             throw new InvalidOperationException(
