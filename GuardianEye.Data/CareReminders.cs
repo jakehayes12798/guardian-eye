@@ -74,3 +74,8 @@ public sealed record CareDueEvent(
     string ItemDisplay,
     DateOnly? DueOn
 );
+
+/// <summary>The outcome of moving reminders between event key prefixes.</summary>
+/// <param name="Matching">How many reminders had an event key under the old prefix.</param>
+/// <param name="Clashes">How many of those already have a reminder under the new key, which blocks the move.</param>
+public sealed record ReminderRekeyResult(int Matching, int Clashes);

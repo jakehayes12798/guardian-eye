@@ -494,6 +494,51 @@ public static class FactClaims
         return effective;
     }
 
+    /// <summary>
+    /// Points claims at a renamed source identity so later assertions from the new identity count as the same source
+    /// (an update) instead of a competing one (a conflict). Values, status and history are untouched; only the source
+    /// text changes, as when two providers are merged and the old one stops existing.
+    /// </summary>
+    /// <param name="db">The core context; the caller owns its transaction.</param>
+    /// <param name="householdId">The household that owns the claims.</param>
+    /// <param name="lens">The Lens that owns the facts.</param>
+    /// <param name="oldPrefix">The current start of the claim source identities to move.</param>
+    /// <param name="newPrefix">The start the identities should have afterwards.</param>
+    /// <param name="apply">True to rewrite the sources, false to only count the claims.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>How many claims had a source under the old prefix.</returns>
+    public static async Task<int> RekeySourcesAsync(
+        CoreDbContext db,
+        Guid householdId,
+        string lens,
+        string oldPrefix,
+        string newPrefix,
+        bool apply,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        if (string.IsNullOrEmpty(oldPrefix) || string.IsNullOrEmpty(newPrefix))
+            throw new ArgumentException(
+                "Both source prefixes must be non-empty; pass the prefix that identifies the source being renamed.",
+                nameof(oldPrefix)
+            );
+        var moving = db.FactClaims.Where(c =>
+            c.HouseholdId == householdId && c.Lens == lens && c.Source.StartsWith(oldPrefix)
+        );
+        var matching = await moving.CountAsync(cancellationToken);
+        if (apply && matching > 0)
+            await moving.ExecuteUpdateAsync(
+                u =>
+                    u.SetProperty(
+                        c => c.Source,
+                        c => newPrefix + c.Source.Substring(oldPrefix.Length)
+                    ),
+                cancellationToken
+            );
+        return matching;
+    }
+
     /// <summary>Appends a stopped status for a self-reported claim or user correction while retaining its assertion.</summary>
     public static async Task<FactClaim> StopSelfReportAsync(
         CoreDbContext db,

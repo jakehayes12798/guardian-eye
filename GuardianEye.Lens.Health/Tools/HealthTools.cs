@@ -1561,7 +1561,7 @@ public partial class HealthTools(
     [
         McpServerTool(Name = "merge_health_providers"),
         Description(
-            "LOCAL ONLY. Folds a duplicate or leftover provider (from) into the one to keep (into): its records, sync history and connections move to the kept provider and the duplicate is removed. from and into are exact names or ids (see list_health_providers with includeTestEntries to find leftovers). Without confirm=true it only reports what would move, so show that to the person first. Requires management rights on every affected subject. It refuses overlapping resource histories or duplicate connections, and the kept provider's sensitivity can only go up."
+            "LOCAL ONLY. Folds a duplicate or leftover provider (from) into the one to keep (into): its records, sync history and connections move to the kept provider and the duplicate is removed. from and into are exact names or ids (see list_health_providers with includeTestEntries to find leftovers). Without confirm=true it only reports what would move, so show that to the person first. Reminders (due dates, opt-in, completion) and the sources of imported facts move with the records. Requires management rights on every affected subject. It refuses overlapping resource histories or duplicate connections, and the kept provider's sensitivity can only go up."
         )
     ]
     public Task<string> MergeHealthProviders(string from, string into, bool confirm = false) =>
@@ -1617,6 +1617,25 @@ public partial class HealthTools(
                     $"'{source.Name}' and '{target.Name}' have overlapping resource histories for the same person and FHIR record. Nothing was changed. Reconcile the versions on the home server before retrying the provider merge."
                 );
             var sensitivity = Sensitivity.Max(target.DefaultSensitivity, source.DefaultSensitivity);
+            var movedSubjects = await db
+                .Resources.Where(r => r.ProviderId == source.Id)
+                .Select(r => r.SubjectId)
+                .Distinct()
+                .ToListAsync();
+            await using var core = await coreFactory.CreateDbContextAsync();
+            await using var coreTx = await core.Database.BeginTransactionAsync();
+            var carried = await CarryProviderIdentitiesAsync(
+                core,
+                hh,
+                movedSubjects,
+                source.Id,
+                target.Id,
+                apply: false
+            );
+            if (carried.ReminderClashes > 0)
+                throw new HealthToolException(
+                    $"{carried.ReminderClashes} reminder(s) for '{source.Name}' records already exist under '{target.Name}', so moving them would overwrite their due dates or completion state. Nothing was changed. Next step: complete or dismiss the stale reminders for the kept provider, or keep both providers."
+                );
             if (confirm)
             {
                 await db
@@ -1632,14 +1651,27 @@ public partial class HealthTools(
                     .Providers.Where(p => p.Id == target.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(p => p.DefaultSensitivity, sensitivity));
                 await db.Providers.Where(p => p.Id == source.Id).ExecuteDeleteAsync();
+                // Core first: if this commit fails, nothing has moved and the merge can be retried. If the health
+                // commit fails after it, the retry finds the core rows already moved and carries nothing twice.
+                await CarryProviderIdentitiesAsync(
+                    core,
+                    hh,
+                    movedSubjects,
+                    source.Id,
+                    target.Id,
+                    apply: true
+                );
+                await coreTx.CommitAsync();
                 await tx.CommitAsync();
                 Log.Information(
-                    "Merged health provider {From} into {Into}: {Resources} records, {Runs} sync runs, {Connections} connections moved",
+                    "Merged health provider {From} into {Into}: {Resources} records, {Runs} sync runs, {Connections} connections, {Reminders} reminders and {Claims} claim sources moved",
                     source.Id,
                     target.Id,
                     usage.Resources,
                     usage.IngestRuns,
-                    usage.Connections
+                    usage.Connections,
+                    carried.Reminders,
+                    carried.Claims
                 );
             }
             return Ser(
@@ -1651,6 +1683,8 @@ public partial class HealthTools(
                     records = usage.Resources,
                     syncRuns = usage.IngestRuns,
                     connections = usage.Connections,
+                    reminders = carried.Reminders,
+                    importedFactSources = carried.Claims,
                     sensitivityAfter = sensitivity,
                     next = confirm
                         ? "The duplicate is gone; its records and connections now belong to the kept provider."
@@ -1737,6 +1771,52 @@ public partial class HealthTools(
         }
         foreach (var subject in subjects)
             await access.LogReadAsync(caller, subject, tool, 0);
+    }
+
+    /// <summary>
+    /// Moves the identities that embed a provider id (reminder event keys and imported-fact sources) from one provider
+    /// to another, so reminders keep their state and later syncs through the kept provider update the same facts
+    /// instead of conflicting with them.
+    /// </summary>
+    private static async Task<(
+        int Reminders,
+        int ReminderClashes,
+        int Claims
+    )> CarryProviderIdentitiesAsync(
+        CoreDbContext core,
+        Guid householdId,
+        IEnumerable<Guid> subjects,
+        Guid fromProviderId,
+        Guid toProviderId,
+        bool apply
+    )
+    {
+        var reminders = 0;
+        var clashes = 0;
+        foreach (var subject in subjects)
+        {
+            var result = await CareReminderService.RekeyEventsAsync(
+                core,
+                householdId,
+                ReminderDomain,
+                ProviderIdentities.ReminderKeyPrefix(subject, fromProviderId),
+                ProviderIdentities.ReminderKeyPrefix(subject, toProviderId),
+                apply
+            );
+            reminders += result.Matching;
+            clashes += result.Clashes;
+        }
+        var claims = 0;
+        foreach (var kind in ProviderIdentities.ClaimSourceKinds)
+            claims += await FactClaims.RekeySourcesAsync(
+                core,
+                householdId,
+                "health",
+                ProviderIdentities.ClaimSourcePrefix(kind, fromProviderId),
+                ProviderIdentities.ClaimSourcePrefix(kind, toProviderId),
+                apply
+            );
+        return (reminders, clashes, claims);
     }
 
     private static async Task<(int Resources, int IngestRuns, int Connections)> ProviderUsageAsync(

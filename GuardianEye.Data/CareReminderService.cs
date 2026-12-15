@@ -115,6 +115,62 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
         return row;
     }
 
+    /// <summary>
+    /// Moves every reminder whose event key starts with one prefix to the same key under another prefix, keeping its
+    /// due date, opt-in and lifecycle state. Used when a source Lens renames the identity its records hang from.
+    /// </summary>
+    /// <param name="db">The core context; the caller owns its transaction.</param>
+    /// <param name="householdId">The household that owns the reminders.</param>
+    /// <param name="domain">The source Lens name.</param>
+    /// <param name="oldPrefix">The current start of the event keys to move.</param>
+    /// <param name="newPrefix">The start the keys should have afterwards.</param>
+    /// <param name="apply">True to rewrite the keys, false to only count them and check for clashes.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>
+    /// How many reminders match, and how many of them already have a reminder under the new key. Nothing is rewritten
+    /// when any clash exists, because moving onto an existing reminder would overwrite its state.
+    /// </returns>
+    public static async Task<ReminderRekeyResult> RekeyEventsAsync(
+        CoreDbContext db,
+        Guid householdId,
+        string domain,
+        string oldPrefix,
+        string newPrefix,
+        bool apply,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        if (string.IsNullOrEmpty(oldPrefix) || string.IsNullOrEmpty(newPrefix))
+            throw new ArgumentException(
+                "Both event key prefixes must be non-empty; pass the prefix that identifies the records being moved.",
+                nameof(oldPrefix)
+            );
+        var moving = db.CareReminders.Where(x =>
+            x.HouseholdId == householdId && x.Domain == domain && x.EventKey.StartsWith(oldPrefix)
+        );
+        var matching = await moving.CountAsync(cancellationToken);
+        var clashes = await moving.CountAsync(
+            old =>
+                db.CareReminders.Any(other =>
+                    other.HouseholdId == old.HouseholdId
+                    && other.Domain == old.Domain
+                    && other.EventKey == newPrefix + old.EventKey.Substring(oldPrefix.Length)
+                ),
+            cancellationToken
+        );
+        if (apply && clashes == 0 && matching > 0)
+            await moving.ExecuteUpdateAsync(
+                u =>
+                    u.SetProperty(
+                        x => x.EventKey,
+                        x => newPrefix + x.EventKey.Substring(oldPrefix.Length)
+                    ),
+                cancellationToken
+            );
+        return new ReminderRekeyResult(matching, clashes);
+    }
+
     /// <summary>Returns all reminders for one source Lens and subject set.</summary>
     /// <param name="domain">The Lens name.</param>
     /// <param name="subjectIds">The subjects already authorized by the caller.</param>

@@ -271,7 +271,7 @@ public class ProviderDirectoryTests(DbFixture fx)
         Assert.Equal([gamma.Id], connected.Providers.Select(p => p.Id));
         Assert.Equal(
             gamma.Id,
-            Assert.Single(connected.Connections.Where(c => c.ProviderId == gamma.Id)).ProviderId
+            Assert.Single(connected.Connections, c => c.ProviderId == gamma.Id).ProviderId
         );
     }
 }

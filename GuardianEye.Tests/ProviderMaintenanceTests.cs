@@ -1,6 +1,8 @@
 using System.Text.Json;
+using GuardianEye.Data;
 using GuardianEye.Lens.Health;
 using GuardianEye.Lens.Health.Models;
+using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol;
@@ -327,5 +329,200 @@ public class ProviderMaintenanceTests(DbFixture fx)
 
         var name = await Assert.ThrowsAsync<McpException>(() => Tools.AddHealthProvider("  "));
         Assert.Contains("needs a name", name.Message);
+    }
+
+    private async Task AddMedication(Guid person, Provider provider, string fhirId)
+    {
+        var dueOn = DateOnly.FromDateTime(DateTime.Today.AddDays(30));
+        await using var db = fx.Health();
+        db.Resources.Add(
+            new HealthResource
+            {
+                HouseholdId = fx.HouseholdId,
+                SubjectId = person,
+                ProviderId = provider.Id,
+                ResourceType = "MedicationRequest",
+                FhirId = fhirId,
+                Resource =
+                    $$"""{"resourceType":"MedicationRequest","id":"{{fhirId}}","nextDueOn":"{{dueOn:yyyy-MM-dd}}"}""",
+                Display = "Synthetic maintenance medication",
+                ContentHash = Guid.NewGuid().ToString("N"),
+                MappingVersion = "test-v1",
+            }
+        );
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<CareReminder>> RemindersFor(Guid person)
+    {
+        await using var core = fx.Core();
+        return await core
+            .CareReminders.AsNoTracking()
+            .Where(r => r.SubjectId == person && r.Domain == "health")
+            .ToListAsync();
+    }
+
+    private async Task<Guid> FirstReminderId(Guid person)
+    {
+        using var listed = JsonDocument.Parse(await Tools.GetHealthReminders("me"));
+        return Assert.Single(listed.RootElement.EnumerateArray()).GetProperty("id").GetGuid();
+    }
+
+    [DbFact]
+    public async Task A_confirmed_merge_keeps_reminders_with_their_state_instead_of_orphaning_them()
+    {
+        var me = fx.NewPerson();
+        var duplicate = await NewProvider("Reminder duplicate");
+        var keep = await NewProvider("Reminder keeper");
+        var fhirId = "med-" + Tag();
+        await Use(me.Id, duplicate, resourceId: fhirId);
+        await AddMedication(me.Id, duplicate, "dose-" + Tag());
+        using var _ = DbFixture.As(me.Login);
+        var reminderId = await FirstReminderId(me.Id);
+        await Tools.SetHealthReminderOptIn(reminderId.ToString(), true, "me");
+        var before = Assert.Single(await RemindersFor(me.Id));
+
+        using var done = JsonDocument.Parse(
+            await Tools.MergeHealthProviders(duplicate.Name, keep.Name, confirm: true)
+        );
+
+        Assert.Equal(1, done.RootElement.GetProperty("reminders").GetInt32());
+        var after = Assert.Single(await RemindersFor(me.Id));
+        Assert.Equal(before.Id, after.Id);
+        Assert.True(after.OptedIn);
+        Assert.Equal(before.DueOn, after.DueOn);
+        Assert.StartsWith(ProviderIdentities.ReminderKeyPrefix(me.Id, keep.Id), after.EventKey);
+        Assert.Equal(reminderId, await FirstReminderId(me.Id));
+        Assert.Single(await RemindersFor(me.Id));
+    }
+
+    [DbFact]
+    public async Task A_confirmed_merge_points_imported_fact_sources_at_the_kept_provider_so_a_sync_updates_them()
+    {
+        var me = fx.NewPerson();
+        var duplicate = await NewProvider("Claim duplicate");
+        var keep = await NewProvider("Claim keeper");
+        var fhirId = "obs-" + Tag();
+        await Use(me.Id, duplicate, resourceId: fhirId);
+        var factKey = "Observation|http://loinc.org|" + Tag() + "|2030-01-01";
+        await using (var core = fx.Core())
+            await FactClaims.AssertAsync(
+                core,
+                fx.HouseholdId,
+                me.Id,
+                "health",
+                factKey,
+                """{"value":"5 mg"}""",
+                "portal",
+                ProviderIdentities.ClaimSource("portal", duplicate.Id, fhirId),
+                assertedAt: DateTimeOffset.UtcNow.AddDays(-10)
+            );
+        using var _ = DbFixture.As(me.Login);
+
+        using var done = JsonDocument.Parse(
+            await Tools.MergeHealthProviders(duplicate.Name, keep.Name, confirm: true)
+        );
+
+        Assert.Equal(1, done.RootElement.GetProperty("importedFactSources").GetInt32());
+        await using var check = fx.Core();
+        var moved = await check.FactClaims.AsNoTracking().SingleAsync(c => c.FactKey == factKey);
+        Assert.Equal(ProviderIdentities.ClaimSource("portal", keep.Id, fhirId), moved.Source);
+        var update = await FactClaims.AssertAsync(
+            check,
+            fx.HouseholdId,
+            me.Id,
+            "health",
+            factKey,
+            """{"value":"10 mg"}""",
+            "portal",
+            ProviderIdentities.ClaimSource("portal", keep.Id, fhirId),
+            assertedAt: DateTimeOffset.UtcNow
+        );
+        Assert.Null(update.Conflict);
+        Assert.True(update.Claim.IsEffective);
+    }
+
+    [DbFact]
+    public async Task A_merge_preview_counts_reminders_and_fact_sources_but_moves_none()
+    {
+        var me = fx.NewPerson();
+        var duplicate = await NewProvider("Preview identity duplicate");
+        var keep = await NewProvider("Preview identity keeper");
+        var fhirId = "obs-" + Tag();
+        await Use(me.Id, duplicate, resourceId: fhirId);
+        await AddMedication(me.Id, duplicate, "dose-" + Tag());
+        var factKey = "Observation|http://loinc.org|" + Tag() + "|2030-01-01";
+        await using (var core = fx.Core())
+            await FactClaims.AssertAsync(
+                core,
+                fx.HouseholdId,
+                me.Id,
+                "health",
+                factKey,
+                """{"value":"5 mg"}""",
+                "document",
+                ProviderIdentities.ClaimSource("document", duplicate.Id, fhirId)
+            );
+        using var _ = DbFixture.As(me.Login);
+        await FirstReminderId(me.Id);
+        var keyBefore = Assert.Single(await RemindersFor(me.Id)).EventKey;
+
+        using var plan = JsonDocument.Parse(
+            await Tools.MergeHealthProviders(duplicate.Name, keep.Name)
+        );
+
+        Assert.False(plan.RootElement.GetProperty("merged").GetBoolean());
+        Assert.Equal(1, plan.RootElement.GetProperty("reminders").GetInt32());
+        Assert.Equal(1, plan.RootElement.GetProperty("importedFactSources").GetInt32());
+        Assert.Equal(keyBefore, Assert.Single(await RemindersFor(me.Id)).EventKey);
+        await using var check = fx.Core();
+        Assert.StartsWith(
+            ProviderIdentities.ClaimSourcePrefix("document", duplicate.Id),
+            (await check.FactClaims.AsNoTracking().SingleAsync(c => c.FactKey == factKey)).Source
+        );
+        Assert.True(await Exists(duplicate));
+    }
+
+    [DbFact]
+    public async Task A_merge_that_would_overwrite_an_existing_reminder_is_refused_and_moves_nothing()
+    {
+        var me = fx.NewPerson();
+        var duplicate = await NewProvider("Clash duplicate");
+        var keep = await NewProvider("Clash keeper");
+        var fhirId = "med-" + Tag();
+        await Use(me.Id, duplicate, resourceId: fhirId);
+        await AddMedication(me.Id, duplicate, fhirId);
+        using var _ = DbFixture.As(me.Login);
+        await FirstReminderId(me.Id);
+        var moving = Assert.Single(await RemindersFor(me.Id));
+        var suffix = moving.EventKey[
+            ProviderIdentities.ReminderKeyPrefix(me.Id, duplicate.Id).Length..
+        ];
+        await fx.Get<CareReminderService>()
+            .EnsureAsync(
+                new CareDueEvent(
+                    fx.HouseholdId,
+                    me.Id,
+                    "health",
+                    ProviderIdentities.ReminderKeyPrefix(me.Id, keep.Id) + suffix,
+                    "medication",
+                    "Synthetic stale reminder",
+                    null
+                )
+            );
+        var countsBefore = await CountsFor(duplicate);
+
+        var ex = await Assert.ThrowsAsync<McpException>(() =>
+            Tools.MergeHealthProviders(duplicate.Name, keep.Name, confirm: true)
+        );
+
+        Assert.Contains("overwrite", ex.Message);
+        Assert.Contains("Nothing was changed", ex.Message);
+        Assert.True(await Exists(duplicate));
+        Assert.Equal(countsBefore, await CountsFor(duplicate));
+        Assert.Equal(
+            moving.EventKey,
+            (await RemindersFor(me.Id)).Single(r => r.Id == moving.Id).EventKey
+        );
     }
 }
