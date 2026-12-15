@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { mobileModule } from "./screen.mjs";
 const require = createRequire(import.meta.url);
 const file = require.resolve("../../mobile/app.config.js");
 function readConfig(env = {}) {
@@ -26,6 +27,48 @@ test("offline prototype has no gateway and production requires public configurat
     /Set AUTH0_DOMAIN/,
   );
 });
+test("Android startup initializes Auth0 only with complete runtime metadata", () => {
+  const appConfig = readConfig(valid).extra.gateway;
+  const calls = [];
+  function boot(gateway) {
+    return mobileModule("native.ts", {
+      "react-native": { Platform: { OS: "android" } },
+      "expo-constants": { expoConfig: { extra: { gateway } } },
+      "expo/fetch": {
+        fetch: () => {
+          throw Error("Startup should never make a gateway request");
+        },
+      },
+      "react-native-auth0": class {
+        constructor(options) {
+          calls.push(options);
+          if (
+            typeof options.domain !== "string" ||
+            typeof options.clientId !== "string"
+          ) {
+            throw Error("Incomplete native Auth0 configuration");
+          }
+        }
+      },
+    }).client;
+  }
+  for (const malformed of [
+    undefined,
+    null,
+    {},
+    [],
+    { domain: valid.AUTH0_DOMAIN },
+    { ...appConfig, audience: "" },
+    { ...appConfig, customScheme: 42 },
+  ]) {
+    assert.equal(boot(malformed), null);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(typeof boot(appConfig).gateway, "function");
+  assert.deepEqual(calls, [
+    { domain: valid.AUTH0_DOMAIN, clientId: valid.AUTH0_CLIENT_ID },
+  ]);
+});
 test("native callbacks are isolated by variant and platform identifiers match", () => {
   const dev = readConfig(valid);
   const prod = readConfig({
@@ -45,7 +88,9 @@ test("native callbacks are isolated by variant and platform identifiers match", 
       app.android.package + ".auth0",
     );
     assert.equal(app.android.allowBackup, false);
-    const build = app.plugins.find(([name]) => name === "expo-build-properties");
+    const build = app.plugins.find(
+      ([name]) => name === "expo-build-properties",
+    );
     assert.equal(build?.[1].android.minSdkVersion, 26);
     assert.ok(!JSON.stringify(app).includes("private-example"));
   }

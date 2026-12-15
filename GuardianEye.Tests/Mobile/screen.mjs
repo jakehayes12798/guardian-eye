@@ -9,9 +9,9 @@ const renderer = fromMobile("react-test-renderer");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 export const { act } = React;
 
-// Mount the real screen with host components in place of the native bridge.
-export function screen(name, dependencies = {}) {
-  const source = readFileSync(new URL("src/" + name + ".tsx", root), "utf8");
+// Load a mobile module with substitutes for the native bridge.
+export function mobileModule(file, dependencies = {}) {
+  const source = readFileSync(new URL("src/" + file, root), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -31,7 +31,12 @@ export function screen(name, dependencies = {}) {
       ? modules[id]
       : fromMobile(id.startsWith(".") ? "./src/" + id.slice(2) + ".ts" : id);
   new Function("require", "exports", outputText)(load, exports);
-  return exports[name];
+  return exports;
+}
+
+// Mount the real screen with host components in place of the native bridge.
+export function screen(name, dependencies = {}) {
+  return mobileModule(name + ".tsx", dependencies)[name];
 }
 export async function mount(Component, props) {
   let tree;

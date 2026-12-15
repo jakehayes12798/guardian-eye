@@ -12,6 +12,18 @@ type Config = {
   origin: string;
   customScheme: string;
 };
+function isConfig(value: unknown): value is Config {
+  if (!value || typeof value !== "object") return false;
+  const config = value as Partial<Config>;
+  return [
+    config.domain,
+    config.clientId,
+    config.audience,
+    config.origin,
+    config.customScheme,
+  ].every((field) => typeof field === "string" && field.trim().length > 0);
+}
+
 function createClient(config: Config) {
   const auth = new Auth0({ domain: config.domain, clientId: config.clientId });
   const account = session(
@@ -39,5 +51,6 @@ function createClient(config: Config) {
       ),
   };
 }
-const config = Constants.expoConfig?.extra?.gateway as Config | undefined;
-export const client = config ? createClient(config) : null;
+// Expo's public manifest can represent the unset gateway entry as an empty object.
+const config: unknown = Constants.expoConfig?.extra?.gateway;
+export const client = isConfig(config) ? createClient(config) : null;
