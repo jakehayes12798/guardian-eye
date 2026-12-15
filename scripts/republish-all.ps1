@@ -10,8 +10,8 @@
   BWS secret/project IDs used by the configured Gateway integrations and saves them to Gateway
   User Secrets. Use -RepromptAllSecrets to replace every applicable ID interactively.
   It then stops the gateway and local Lenses, applies core, pets, health and finance migrations,
-  publishes the local Lenses, and runs install-gateway-service.ps1 to publish the gateway,
-  refresh its database grants, and restart the service.
+  publishes and restarts the gateway with refreshed database grants, then replaces the local Lens builds.
+  A Lens publish failure after migrations leaves the gateway available.
   A migration failure stops the release before publishing. Inspect and repair the database before
   restarting the old service: some schemas may already have migrated.
   Stopped Lenses are not restarted here: Claude Code starts them again when you reconnect with /mcp (or restart Claude).
@@ -149,6 +149,12 @@ if ($fullRelease) {
     Start-Sleep -Seconds 2
 }
 
+if (-not $SkipGateway) {
+    Write-Step 'Publishing and restarting the gateway'
+    & $gatewayInstaller -PostgresAdminPassword $adminPassword @gatewayPathArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
+}
+
 if (-not $SkipLenses) {
     Write-Step 'Publishing the Pets Lens'
     $petsLensArgs = @{}
@@ -158,12 +164,6 @@ if (-not $SkipLenses) {
     $healthLensArgs = @{}
     if ($PSBoundParameters.ContainsKey('HealthLensDir')) { $healthLensArgs['Output'] = $HealthLensDir }
     & (Join-Path $PSScriptRoot 'publish-health-lens.ps1') @healthLensArgs
-}
-
-if (-not $SkipGateway) {
-    Write-Step 'Publishing and restarting the gateway'
-    & $gatewayInstaller -PostgresAdminPassword $adminPassword @gatewayPathArgs
-    if ($LASTEXITCODE -ne 0) { throw 'Gateway install or health check failed.' }
 }
 
 Write-Step 'Published builds'

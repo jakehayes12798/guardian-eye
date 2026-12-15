@@ -126,6 +126,10 @@ jobs:
         shell: pwsh
         run: ./GuardianEye.Tests/HostHealthChecks.Tests.ps1
 
+      - name: Test Lens publishing and rollback
+        shell: pwsh
+        run: ./GuardianEye.Tests/PublishLens.Tests.ps1
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
