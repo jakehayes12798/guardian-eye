@@ -30,6 +30,15 @@ tests are skipped. The database name must contain `test`; the tests refuse to st
 they create synthetic people and providers that cannot be cleaned out of a real data store. CI runs the same tests against
 a PostgreSQL service on every pull request.
 
+## Tool errors
+
+The MCP library hides the message of every exception except `McpException`, so a remote assistant sees only "An error occurred
+invoking" unless a tool converts its failures. Run every `[McpServerTool]` body through `ToolErrors.RunAsync("tool_name", ...)`
+(`GuardianEye.Core.Tools`). It keeps the message of a `ToolException`, an `ArgumentException`, an `UnauthorizedAccessException` or
+an exception that implements `ICallerFacingException`, and reports anything else with its type and a log reference. Throw
+`ToolException` for a failure the caller can act on, with what failed, the specific cause and the next step, and no secret or personal
+data. A test fails when a Pets, Finance, Bills or Media tool skips the wrapper.
+
 ## Formatting
 
 Restore the pinned CSharpier tool, then format before opening a pull request:

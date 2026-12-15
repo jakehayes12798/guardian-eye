@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Interfaces;
 using GuardianEye.Lens.Finance.Models;
@@ -112,7 +113,7 @@ public sealed class PlaidWebLink(
     )
     {
         if (!options.IsConfigured)
-            throw new InvalidOperationException(
+            throw new ToolException(
                 "Linking a bank from chat is not set up on this server (see docs/operations.md)."
             );
         var (subject, caller) = await access.ResolveAsync(person, "start_plaid_link");
@@ -138,7 +139,7 @@ public sealed class PlaidWebLink(
                     i => i.SubjectId == subject.Id && i.ItemId == reconnectItemId,
                     ct
                 )
-                ?? throw new InvalidOperationException(
+                ?? throw new ToolException(
                     "No such connection for that person. List connections with list_plaid_connections."
                 );
             updateToken = await tokens.ReadAsync(item.AccessTokenSecretId, ct);
@@ -157,9 +158,7 @@ public sealed class PlaidWebLink(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warning("Plaid link token could not be created: {Reason}", ex.Message);
-            throw new InvalidOperationException(
-                "Could not start linking with Plaid. Try again later."
-            );
+            throw new ToolException("Could not start linking with Plaid. Try again later.");
         }
         var pending = store.Add(
             link.LinkToken,
@@ -224,9 +223,7 @@ public sealed class PlaidWebLink(
                             i.SubjectId == pending.SubjectId && i.ItemId == pending.ReconnectItemId,
                         ct
                     )
-                    ?? throw new InvalidOperationException(
-                        "The connection being repaired no longer exists."
-                    );
+                    ?? throw new ToolException("The connection being repaired no longer exists.");
                 // The sync sets the item back to active on success, and keeps it flagged if the login still does not work.
                 await SyncAsync(broken.Id, ct);
                 return new PlaidCallbackResult(
@@ -358,7 +355,7 @@ public sealed class PlaidWebLink(
                 accounts = await source.GetAccountsAsync(accessToken, ct);
                 var stillUnknown = UnknownAccounts(added, modified, accounts);
                 if (stillUnknown.Count > 0)
-                    throw new InvalidOperationException(
+                    throw new ToolException(
                         $"Plaid returned transactions for {stillUnknown.Count} account(s) it did not list. Nothing was merged and the sync will try again."
                     );
             }
@@ -367,7 +364,7 @@ public sealed class PlaidWebLink(
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var current = await LockItemAsync(db, plaidItemId, ct);
             if (current is null)
-                throw new InvalidOperationException(
+                throw new ToolException(
                     "The Plaid connection was removed while syncing. Reconnect it before syncing again."
                 );
             if (current.Cursor != item.Cursor || current.LastSyncedAt != item.LastSyncedAt)

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Tools;
 using Microsoft.Extensions.Configuration;
 
 namespace GuardianEye.Core.Import;
@@ -253,4 +254,5 @@ public sealed class DocumentFiles
 
 /// <summary>A document-store failure with an operator-safe cause and remediation message.</summary>
 public sealed class DocumentFileException(string message, Exception? innerException = null)
-    : IOException(message, innerException);
+    : IOException(message, innerException),
+        ICallerFacingException;

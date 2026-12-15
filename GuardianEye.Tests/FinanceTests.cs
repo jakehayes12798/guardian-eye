@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Gateway;
 using GuardianEye.Lens.Finance;
@@ -11,6 +12,7 @@ using GuardianEye.Lens.Finance.Services;
 using GuardianEye.Lens.Finance.Tools;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -308,7 +310,7 @@ public class FinanceTests(DbFixture fx)
     )
     {
         var tools = new FinanceTools(null!, null!);
-        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var error = await Assert.ThrowsAsync<McpException>(() =>
             tools.GetSpendingSummary(start, end)
         );
         Assert.Contains(expectedMessage, error.Message);
@@ -324,7 +326,7 @@ public class FinanceTests(DbFixture fx)
         var stranger = fx.NewPerson();
         var tools = fx.Get<FinanceTools>();
         using var who = DbFixture.As(stranger.Login);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<McpException>(() =>
             tools.GetSpendingSummary("2026-12", person: owner.Id.ToString())
         );
     }
@@ -616,7 +618,7 @@ public class FinanceTests(DbFixture fx)
         source.Pages.Enqueue(Page(added: [Txn(Uid("t"), Uid("other-acc"))], next: "c1"));
 
         using (DbFixture.As("local"))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<ToolException>(() =>
                 fx.Get<PlaidWebLink>().SyncAsync(item.Id)
             );
 
@@ -887,16 +889,10 @@ public class FinanceTests(DbFixture fx)
 
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.ListFinanceAccounts(owner.Name)
-            );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.GetAccountBalances(owner.Name)
-            );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.GetTransactions(owner.Name)
-            );
-            var deniedId = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() => tools.ListFinanceAccounts(owner.Name));
+            await Assert.ThrowsAsync<McpException>(() => tools.GetAccountBalances(owner.Name));
+            await Assert.ThrowsAsync<McpException>(() => tools.GetTransactions(owner.Name));
+            var deniedId = await Assert.ThrowsAsync<McpException>(() =>
                 tools.GetTransactions(owner.Id.ToString())
             );
             Assert.Equal(
@@ -904,15 +900,9 @@ public class FinanceTests(DbFixture fx)
                 deniedId.Message
             );
             Assert.DoesNotContain(owner.Id.ToString(), deniedId.Message);
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.ListPlaidConnections(owner.Name)
-            );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.SyncFinanceItem(owner.Name)
-            );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.StartPlaidLink(owner.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => tools.ListPlaidConnections(owner.Name));
+            await Assert.ThrowsAsync<McpException>(() => tools.SyncFinanceItem(owner.Name));
+            await Assert.ThrowsAsync<McpException>(() => tools.StartPlaidLink(owner.Name));
             Assert.DoesNotContain("Secret Merchant", await tools.GetTransactions("me"));
         }
 
@@ -1027,18 +1017,14 @@ public class FinanceTests(DbFixture fx)
         }
 
         using (DbFixture.As(healthOnly.Login))
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.GetTransactions(owner.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => tools.GetTransactions(owner.Name));
         using (DbFixture.As(financeGrantee.Login))
             Assert.Contains("Shared Merchant", await tools.GetTransactions(owner.Name));
         using (DbFixture.As(guardian.Login))
             Assert.Contains("Shared Merchant", await tools.GetTransactions(owner.Name));
         // A grantee can read but cannot link or reconnect someone else's bank.
         using (DbFixture.As(financeGrantee.Login))
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.StartPlaidLink(owner.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => tools.StartPlaidLink(owner.Name));
     }
 
     /// <summary>

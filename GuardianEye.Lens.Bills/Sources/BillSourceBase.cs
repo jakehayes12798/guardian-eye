@@ -1,3 +1,4 @@
+using GuardianEye.Core.Tools;
 using GuardianEye.Lens.Bills.Interfaces;
 using GuardianEye.Lens.Bills.Models;
 using Microsoft.Playwright;
@@ -33,4 +34,6 @@ public abstract class BillSourceBase(string sourceName) : IBillSource
             );
 }
 
-internal sealed class BillRefreshException(string message) : Exception(message);
+internal sealed class BillRefreshException(string message)
+    : Exception(message),
+        ICallerFacingException;

@@ -7,6 +7,7 @@ using GuardianEye.Lens.Finance.Models;
 using GuardianEye.Lens.Finance.Services;
 using GuardianEye.Lens.Finance.Tools;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -417,10 +418,8 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         var stranger = fx.NewPerson();
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.ListCreditReports(person.Name)
-            );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() => tools.ListCreditReports(person.Name));
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.DeleteCreditReport(saved.ReportId.ToString(), person.Name)
             );
         }
@@ -451,9 +450,7 @@ public sealed class CreditReportImportFlowTests(DbFixture fx)
         }
         using (DbFixture.As(standardShare.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                tools.ListCreditReports(person.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => tools.ListCreditReports(person.Name));
             using var balances = JsonDocument.Parse(await tools.GetAccountBalances(person.Name));
             Assert.False(
                 balances

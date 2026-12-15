@@ -1,3 +1,4 @@
+using GuardianEye.Core.Tools;
 using Microsoft.EntityFrameworkCore;
 
 namespace GuardianEye.Data;
@@ -196,7 +197,7 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
     /// <param name="id">The reminder identifier.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The reminder.</returns>
-    /// <exception cref="InvalidOperationException">No reminder in the requested domain has that identifier.</exception>
+    /// <exception cref="ToolException">No reminder in the requested domain has that identifier.</exception>
     public async Task<CareReminder> GetAsync(
         string domain,
         Guid id,
@@ -207,7 +208,7 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
         return await db
             .CareReminders.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == id && x.Domain == domain, cancellationToken)
-            ?? throw new InvalidOperationException(
+            ?? throw new ToolException(
                 $"No reminder with id '{id}' exists in the {domain} Lens. Refresh that Lens's reminder list and use its current id."
             );
     }
@@ -217,7 +218,7 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
     /// <param name="optedIn">Whether reminders should be enabled.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The updated reminder.</returns>
-    /// <exception cref="InvalidOperationException">The reminder identifier does not exist.</exception>
+    /// <exception cref="ToolException">The reminder identifier does not exist.</exception>
     public async Task<CareReminder> SetOptInAsync(
         string domain,
         Guid id,
@@ -228,11 +229,11 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
         await using var db = await coreFactory.CreateDbContextAsync(cancellationToken);
         var row = await FindAsync(db, domain, id, cancellationToken);
         if (optedIn && row.DueOn is null)
-            throw new InvalidOperationException(
+            throw new ToolException(
                 $"Reminder '{id}' has no scheduled due date, so it cannot be opted in. Set an explicit due date and retry."
             );
         if (optedIn && row.Status != CareReminder.Active)
-            throw new InvalidOperationException(
+            throw new ToolException(
                 $"Reminder '{id}' is already {row.Status} and cannot be opted in again. Record a new due event with a new due date first."
             );
         row.OptedIn = optedIn;
@@ -303,7 +304,7 @@ public sealed class CareReminderService(IDbContextFactory<CoreDbContext> coreFac
             x => x.Id == id && x.Domain == domain,
             cancellationToken
         )
-        ?? throw new InvalidOperationException(
+        ?? throw new ToolException(
             $"No reminder with id '{id}' exists. Refresh the reminder list and use its current id."
         );
 }

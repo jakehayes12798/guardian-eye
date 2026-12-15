@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Import;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Pets.Models;
 using Microsoft.EntityFrameworkCore;
@@ -55,7 +56,7 @@ public class DocumentStore(
                 nameof(fileName)
             );
         if (content.Length == 0 || content.Length > MaxImportedContentBytes)
-            throw new InvalidOperationException(
+            throw new ToolException(
                 $"The structured import contains {content.Length} bytes; it must contain 1 to {MaxImportedContentBytes} bytes. Send only the selected pet's visible medical and weight records."
             );
 
@@ -105,9 +106,7 @@ public class DocumentStore(
                 StringComparison.OrdinalIgnoreCase
             )
         )
-            throw new InvalidOperationException(
-                "The import file must be inside the Pending folder."
-            );
+            throw new ToolException("The import file must be inside the Pending folder.");
 
         var info = new FileInfo(sourcePath);
         if (!info.Exists)
@@ -116,11 +115,9 @@ public class DocumentStore(
             (info.Attributes & FileAttributes.ReparsePoint) != 0
             || info.ResolveLinkTarget(returnFinalTarget: true) is not null
         )
-            throw new InvalidOperationException(
-                "Symbolic links and reparse points are not accepted."
-            );
+            throw new ToolException("Symbolic links and reparse points are not accepted.");
         if (!AllowedTypes.TryGetValue(info.Extension, out var contentType))
-            throw new InvalidOperationException(
+            throw new ToolException(
                 $"Unsupported file type '{info.Extension}'. Allowed: {string.Join(", ", AllowedTypes.Keys)}"
             );
 
@@ -143,7 +140,7 @@ public class DocumentStore(
             while ((read = await input.ReadAsync(chunk)) > 0)
             {
                 if (buffer.Length + read > MaxBytes)
-                    throw new InvalidOperationException("File is larger than 50 MB.");
+                    throw new ToolException("File is larger than 50 MB.");
                 await buffer.WriteAsync(chunk.AsMemory(0, read));
             }
             bytes = buffer.ToArray();

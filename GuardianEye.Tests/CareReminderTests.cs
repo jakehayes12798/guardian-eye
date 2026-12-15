@@ -1,11 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Pets.Models;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -381,7 +383,7 @@ public sealed class CareReminderTests(DbFixture fx)
                 && r.Domain == "health"
                 && r.EventKey.EndsWith("Immunization:" + unscheduledId.ToString("N"))
             );
-            var noDueDate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var noDueDate = await Assert.ThrowsAsync<ToolException>(() =>
                 tools.SetHealthReminderOptIn(unscheduled.Id.ToString(), true, "me")
             );
             Assert.Contains("has no scheduled due date", noDueDate.Message);
@@ -393,7 +395,7 @@ public sealed class CareReminderTests(DbFixture fx)
             );
             var scheduledReminderId = scheduled.GetProperty("id").GetGuid();
             await tools.CompleteHealthReminder(scheduledReminderId.ToString(), "me");
-            var completed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var completed = await Assert.ThrowsAsync<ToolException>(() =>
                 tools.SetHealthReminderOptIn(scheduledReminderId.ToString(), true, "me")
             );
             Assert.Contains("already completed", completed.Message);
@@ -414,43 +416,63 @@ public sealed class CareReminderTests(DbFixture fx)
 
     /// <summary>Rejects invalid Pets reminder arguments and exercises shared lifecycle validation.</summary>
     [DbFact]
+    public async Task A_health_reminder_id_that_does_not_exist_is_refused_and_audited_as_denied()
+    {
+        var owner = fx.NewPerson("ReminderUnknownId");
+        var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
+        using var _ = DbFixture.As(owner.Login);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tools.CompleteHealthReminder(Guid.NewGuid().ToString(), "me")
+        );
+
+        Assert.Contains("No Health Lens reminder that you may change has that id", ex.Message);
+        Assert.Contains("Refresh the reminder list", ex.Message);
+        await using var core = fx.Core();
+        Assert.True(
+            await core.AccessLog.AnyAsync(l =>
+                l.CallerPersonId == owner.Id
+                && l.SubjectId == owner.Id
+                && l.Tool == "complete_health_reminder"
+                && l.Outcome == "denied"
+            )
+        );
+    }
+
+    [DbFact]
     public async Task Pet_and_shared_reminder_rejections_preserve_state()
     {
         var name = $"ReminderValidationPet-{Guid.NewGuid():N}";
         var tools = fx.Get<GuardianEye.Lens.Pets.Tools.PetsTools>();
         await tools.AddPet(name, "Cat");
-        var tooSmall = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            tools.GetUpcomingDue(-1)
-        );
+        var tooSmall = await Assert.ThrowsAsync<McpException>(() => tools.GetUpcomingDue(-1));
         Assert.Contains("between 0 and 3650", tooSmall.Message);
         Assert.Contains("Choose a smaller date window", tooSmall.Message);
-        var tooLarge = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            tools.GetUpcomingDue(3651)
-        );
+        var tooLarge = await Assert.ThrowsAsync<McpException>(() => tools.GetUpcomingDue(3651));
         Assert.Contains("between 0 and 3650", tooLarge.Message);
         Assert.Contains("Choose a smaller date window", tooLarge.Message);
 
-        var malformedId = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var malformedId = await Assert.ThrowsAsync<McpException>(() =>
             tools.SetPetCareReminderOptIn("not-a-reminder-id", true)
         );
         Assert.Contains("reminder id", malformedId.Message);
         Assert.Contains("Copy the id", malformedId.Message);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAsync<McpException>(() =>
             tools.CompletePetCareReminder("not-a-reminder-id")
         );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAsync<McpException>(() =>
             tools.DismissPetCareReminder("not-a-reminder-id")
         );
 
         var pet = await AddSharedReminderEventAsync(name, "pet-unscheduled", null);
         var reminders = fx.Get<CareReminderService>();
         var unscheduled = await reminders.EnsureAsync(pet);
-        var noDueDate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var noDueDate = await Assert.ThrowsAsync<ToolException>(() =>
             reminders.SetOptInAsync("pets", unscheduled.Id, true)
         );
         Assert.Contains("has no scheduled due date", noDueDate.Message);
         Assert.Contains("Set an explicit due date", noDueDate.Message);
-        var petAdapterNoDueDate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var petAdapterNoDueDate = await Assert.ThrowsAsync<McpException>(() =>
             tools.SetPetCareReminderOptIn(unscheduled.Id.ToString(), true)
         );
         Assert.Contains("has no scheduled due date", petAdapterNoDueDate.Message);
@@ -462,13 +484,13 @@ public sealed class CareReminderTests(DbFixture fx)
         );
         var completed = await reminders.EnsureAsync(completedEvent);
         await reminders.SetStatusAsync("pets", completed.Id, CareReminder.Completed);
-        var cannotReenable = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var cannotReenable = await Assert.ThrowsAsync<ToolException>(() =>
             reminders.SetOptInAsync("pets", completed.Id, true)
         );
         Assert.Contains("already completed", cannotReenable.Message);
         Assert.Contains("Record a new due event", cannotReenable.Message);
         await tools.CompletePetCareReminder(completed.Id.ToString());
-        var petAdapterCannotReenable = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var petAdapterCannotReenable = await Assert.ThrowsAsync<McpException>(() =>
             tools.SetPetCareReminderOptIn(completed.Id.ToString(), true)
         );
         Assert.Contains("already completed", petAdapterCannotReenable.Message);
