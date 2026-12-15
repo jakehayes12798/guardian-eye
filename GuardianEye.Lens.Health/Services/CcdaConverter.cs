@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using GuardianEye.Core.Tools;
 
 namespace GuardianEye.Lens.Health.Services;
 
@@ -67,7 +68,9 @@ public static class CcdaConverter
         var doc = Load(xml);
         var warnings = new List<string>();
         if (doc.Root?.Name != H + "ClinicalDocument")
-            throw new InvalidOperationException("Not a C-CDA ClinicalDocument.");
+            throw new ToolException(
+                "The file is XML but not a C-CDA ClinicalDocument, so nothing was imported. Export the record as a C-CDA or FHIR file from the health system's portal and retry."
+            );
         var ctx = new Ctx(doc);
 
         foreach (var section in doc.Descendants(H + "section"))

@@ -25,40 +25,46 @@ public partial class HealthTools
             "Lists upcoming and overdue vaccine and medication reminders for a person the caller may access. Uses only an explicit due date stored on the FHIR resource or set with set_health_reminder_due_date. Completed and dismissed reminders remain visible with their status."
         )
     ]
-    public async Task<string> GetHealthReminders(string? person = null, int days = 365)
-    {
-        CareReminderService.ValidateLookAheadDays(days);
-        var (subject, caller) = await access.ResolveAsync(person, "get_health_reminders");
-        var resources = await ReminderSources(subject);
-        var sourceRecordCount = resources.Count;
-        var householdId = await access.HouseholdIdAsync();
-        foreach (var resource in resources)
+    public Task<string> GetHealthReminders(string? person = null, int days = 365) =>
+        ToolErrors.RunAsync("get_health_reminders", async () =>
         {
-            var dueOn = ExplicitDueDate(resource.Resource);
-            await ReminderStore.EnsureAsync(ToDueEvent(resource, dueOn, householdId));
-        }
-        var rows = await ReminderStore.ListAsync(ReminderDomain, [subject.Id]);
-        var currentEventKeys = resources.Select(EventKey).ToHashSet(StringComparer.Ordinal);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var horizon = today.AddDays(days);
-        var visible = rows.Where(r =>
-                currentEventKeys.Contains(r.EventKey) && r.DueOn is { } due && due <= horizon
-            )
-            .ToList();
-        await access.LogReadAsync(caller, subject.Id, "get_health_reminders", sourceRecordCount);
-        return Ser(
-            visible.Select(r => new
+            CareReminderService.ValidateLookAheadDays(days);
+            var (subject, caller) = await access.ResolveAsync(person, "get_health_reminders");
+            var resources = await ReminderSources(subject);
+            var sourceRecordCount = resources.Count;
+            var householdId = await access.HouseholdIdAsync();
+            foreach (var resource in resources)
             {
-                id = r.Id,
-                person = subject.Name,
-                item = r.ItemDisplay,
-                kind = r.ItemKind,
-                dueOn = r.DueOn,
-                status = r.DisplayStatus(today),
-                r.OptedIn,
-            })
-        );
-    }
+                var dueOn = ExplicitDueDate(resource.Resource);
+                await ReminderStore.EnsureAsync(ToDueEvent(resource, dueOn, householdId));
+            }
+            var rows = await ReminderStore.ListAsync(ReminderDomain, [subject.Id]);
+            var currentEventKeys = resources.Select(EventKey).ToHashSet(StringComparer.Ordinal);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var horizon = today.AddDays(days);
+            var visible = rows.Where(r =>
+                    currentEventKeys.Contains(r.EventKey) && r.DueOn is { } due && due <= horizon
+                )
+                .ToList();
+            await access.LogReadAsync(
+                caller,
+                subject.Id,
+                "get_health_reminders",
+                sourceRecordCount
+            );
+            return Ser(
+                visible.Select(r => new
+                {
+                    id = r.Id,
+                    person = subject.Name,
+                    item = r.ItemDisplay,
+                    kind = r.ItemKind,
+                    dueOn = r.DueOn,
+                    status = r.DisplayStatus(today),
+                    r.OptedIn,
+                })
+            );
+        });
 
     private async Task<List<HealthResource>> ReminderSources(AccessibleSubject subject)
     {
@@ -107,42 +113,44 @@ public partial class HealthTools
             "Sets a date for a vaccine or medication reminder when the source record has no explicit due date. This changes reminder scheduling only, not the imported health record."
         )
     ]
-    public async Task<string> SetHealthReminderDueDate(
+    public Task<string> SetHealthReminderDueDate(
         [Description("Record id returned by search_health_records")] string sourceResourceId,
         [Description("Due date in yyyy-MM-dd format")] string dueOn,
         string? person = null
-    )
-    {
-        var (subject, caller, resource) = await FindDueResourceAsync(
-            sourceResourceId,
-            person,
-            "set_health_reminder_due_date"
-        );
-        await RequireManageAsync(subject, caller);
-        if (
-            !DateOnly.TryParseExact(
-                dueOn,
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var date
-            )
-        )
-            throw new ArgumentException(
-                $"'{dueOn}' is not a due date in yyyy-MM-dd format. Provide a complete calendar date and retry.",
-                nameof(dueOn)
+    ) => ToolErrors.RunAsync("set_health_reminder_due_date", async () =>
+        {
+            var (subject, caller, resource) = await FindDueResourceAsync(
+                sourceResourceId,
+                person,
+                "set_health_reminder_due_date"
             );
-        var row = await ReminderStore.EnsureAsync(ToDueEvent(resource, date, resource.HouseholdId));
-        row = await ReminderStore.SetDueDateAsync(ReminderDomain, row.Id, date);
-        return Ser(
-            new
-            {
-                id = row.Id,
-                dueOn = row.DueOn,
-                item = row.ItemDisplay,
-            }
-        );
-    }
+            await RequireManageAsync(subject, caller);
+            if (
+                !DateOnly.TryParseExact(
+                    dueOn,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var date
+                )
+            )
+                throw new ArgumentException(
+                    $"'{dueOn}' is not a due date in yyyy-MM-dd format. Provide a complete calendar date and retry.",
+                    nameof(dueOn)
+                );
+            var row = await ReminderStore.EnsureAsync(
+                ToDueEvent(resource, date, resource.HouseholdId)
+            );
+            row = await ReminderStore.SetDueDateAsync(ReminderDomain, row.Id, date);
+            return Ser(
+                new
+                {
+                    id = row.Id,
+                    dueOn = row.DueOn,
+                    item = row.ItemDisplay,
+                }
+            );
+        });
 
     /// <summary>Opts in or out of a Health Lens reminder.</summary>
     /// <param name="id">The reminder id returned by <c>get_health_reminders</c>.</param>
@@ -155,25 +163,25 @@ public partial class HealthTools
             "Opts in or out of a scheduled Health Lens reminder. Only the person or their active guardian may change the setting."
         )
     ]
-    public async Task<string> SetHealthReminderOptIn(
+    public Task<string> SetHealthReminderOptIn(
         [Description("Reminder id returned by get_health_reminders")] string id,
         bool optedIn,
         string? person = null
-    )
-    {
-        var (subject, caller) = await ResolveReminderAsync(
-            id,
-            person,
-            "set_health_reminder_opt_in"
-        );
-        await RequireManageAsync(subject, caller);
-        var row = await ReminderStore.SetOptInAsync(
-            ReminderDomain,
-            ParseGuid(id, "reminder"),
-            optedIn
-        );
-        return Ser(new { row.Id, row.OptedIn });
-    }
+    ) => ToolErrors.RunAsync("set_health_reminder_opt_in", async () =>
+        {
+            var (subject, caller) = await ResolveReminderAsync(
+                id,
+                person,
+                "set_health_reminder_opt_in"
+            );
+            await RequireManageAsync(subject, caller);
+            var row = await ReminderStore.SetOptInAsync(
+                ReminderDomain,
+                ParseGuid(id, "reminder"),
+                optedIn
+            );
+            return Ser(new { row.Id, row.OptedIn });
+        });
 
     /// <summary>Marks a Health Lens reminder completed without editing the source record.</summary>
     /// <param name="id">The reminder id returned by <c>get_health_reminders</c>.</param>
@@ -185,18 +193,23 @@ public partial class HealthTools
             "Marks a Health Lens reminder completed without changing the imported health record. Only the person or their active guardian may make this change."
         )
     ]
-    public async Task<string> CompleteHealthReminder(string id, string? person = null)
-    {
-        var (subject, caller) = await ResolveReminderAsync(id, person, "complete_health_reminder");
-        await RequireManageAsync(subject, caller);
-        return Ser(
-            await ReminderStore.SetStatusAsync(
-                ReminderDomain,
-                ParseGuid(id, "reminder"),
-                CareReminder.Completed
-            )
-        );
-    }
+    public Task<string> CompleteHealthReminder(string id, string? person = null) =>
+        ToolErrors.RunAsync("complete_health_reminder", async () =>
+        {
+            var (subject, caller) = await ResolveReminderAsync(
+                id,
+                person,
+                "complete_health_reminder"
+            );
+            await RequireManageAsync(subject, caller);
+            return Ser(
+                await ReminderStore.SetStatusAsync(
+                    ReminderDomain,
+                    ParseGuid(id, "reminder"),
+                    CareReminder.Completed
+                )
+            );
+        });
 
     /// <summary>Dismisses a Health Lens reminder without editing the source record.</summary>
     /// <param name="id">The reminder id returned by <c>get_health_reminders</c>.</param>
@@ -208,18 +221,23 @@ public partial class HealthTools
             "Dismisses a Health Lens reminder without changing the imported health record. Only the person or their active guardian may make this change."
         )
     ]
-    public async Task<string> DismissHealthReminder(string id, string? person = null)
-    {
-        var (subject, caller) = await ResolveReminderAsync(id, person, "dismiss_health_reminder");
-        await RequireManageAsync(subject, caller);
-        return Ser(
-            await ReminderStore.SetStatusAsync(
-                ReminderDomain,
-                ParseGuid(id, "reminder"),
-                CareReminder.Dismissed
-            )
-        );
-    }
+    public Task<string> DismissHealthReminder(string id, string? person = null) =>
+        ToolErrors.RunAsync("dismiss_health_reminder", async () =>
+        {
+            var (subject, caller) = await ResolveReminderAsync(
+                id,
+                person,
+                "dismiss_health_reminder"
+            );
+            await RequireManageAsync(subject, caller);
+            return Ser(
+                await ReminderStore.SetStatusAsync(
+                    ReminderDomain,
+                    ParseGuid(id, "reminder"),
+                    CareReminder.Dismissed
+                )
+            );
+        });
 
     private CareReminderService ReminderStore =>
         reminders
@@ -244,7 +262,7 @@ public partial class HealthTools
             || !Allowed(subject.Reach, resource.Sensitivity)
             || !IsDueItem(resource.ResourceType)
         )
-            throw new InvalidOperationException(
+            throw new ToolException(
                 "No accessible vaccine or medication record has that id. Use search_health_records to find an eligible record."
             );
         await access.LogReadAsync(caller, subject.Id, tool, 1);
@@ -267,7 +285,7 @@ public partial class HealthTools
         catch (ToolException)
         {
             await access.LogAsync(caller, subject.Id, tool, "denied", 0);
-            throw new InvalidOperationException(
+            throw new ToolException(
                 "No Health Lens reminder that you may change has that id. Refresh the reminder list and use its current id."
             );
         }

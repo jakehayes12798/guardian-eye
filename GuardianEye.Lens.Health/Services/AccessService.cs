@@ -1,4 +1,5 @@
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -219,7 +220,10 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
         await using var core = await coreFactory.CreateDbContextAsync();
         var grant = await core.AccessGrants.FirstOrDefaultAsync(g =>
             g.Id == grantId && g.Domain == Domain
-        ) ?? throw new InvalidOperationException("No such share.");
+        )
+            ?? throw new ToolException(
+                "No health share with that id exists. Call list_health_shares for the current share ids and retry."
+            );
         if (grant.GranteeId != me && !await CanManageAsync(core, me, grant.SubjectId))
             throw new UnauthorizedAccessException("You cannot change that share.");
         if (grant.RevokedAt is not null)

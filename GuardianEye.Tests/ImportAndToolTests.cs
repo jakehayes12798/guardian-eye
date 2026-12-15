@@ -1,9 +1,11 @@
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -224,7 +226,7 @@ public class ImportAndToolTests(DbFixture fx)
             Pending("f.json", content),
             null
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<ToolException>(async () =>
             await Importer.ImportAsync(
                 fx.HouseholdId,
                 b.Id,
@@ -291,7 +293,7 @@ public class ImportAndToolTests(DbFixture fx)
             Assert.DoesNotContain("Major depressive", shared); // sensitive one withheld
         }
         using (DbFixture.As(stranger.Login))
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+            await Assert.ThrowsAsync<McpException>(async () =>
                 await Tools.SearchHealthRecords(owner.Name)
             );
 
@@ -340,7 +342,7 @@ public class ImportAndToolTests(DbFixture fx)
                 )
             ).Id;
         using (DbFixture.As(friend.Login))
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<McpException>(async () =>
                 await Tools.GetHealthRecord(id.ToString())
             );
     }

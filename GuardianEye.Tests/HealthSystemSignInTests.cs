@@ -500,7 +500,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         );
         using var _ = DbFixture.As(login);
 
-        var discovery = tools.ListConnectableHealthSystems();
+        var discovery = await tools.ListConnectableHealthSystems();
         Assert.Contains("\"slug\":\"example-health\"", discovery);
         Assert.DoesNotContain("system-secret-id", discovery);
         var json = await tools.StartHealthConnection(provider.Name, "example-health");

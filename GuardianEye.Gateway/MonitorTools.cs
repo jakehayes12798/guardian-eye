@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
@@ -44,46 +45,47 @@ public sealed class MonitorTools(
         McpServerTool(Name = "get_mobile_authority", ReadOnly = true),
         Description("Show your personal reminder monitor, pending consent and action history.")
     ]
-    public async Task<string> Inspect(CancellationToken ct)
-    {
-        var caller = MobileSession.Require(http.HttpContext);
-        await using var db = await factory.CreateDbContextAsync(ct);
-        if (
-            !await db.PersonAccounts.AnyAsync(
-                a =>
-                    a.Id == caller.AccountId
-                    && a.PersonId == caller.PersonId
-                    && a.Login == AuditContext.Current.Actor,
-                ct
+    public Task<string> Inspect(CancellationToken ct) =>
+        ToolErrors.RunAsync("get_mobile_authority", async () =>
+        {
+            var caller = MobileSession.Require(http.HttpContext);
+            await using var db = await factory.CreateDbContextAsync(ct);
+            if (
+                !await db.PersonAccounts.AnyAsync(
+                    a =>
+                        a.Id == caller.AccountId
+                        && a.PersonId == caller.PersonId
+                        && a.Login == AuditContext.Current.Actor,
+                    ct
+                )
             )
-        )
-            throw new UnauthorizedAccessException(
-                "The mobile login link changed. Sign in again before inspecting automation."
-            );
-        var history = await History(db, caller).ToListAsync(ct);
-        var latest = history.FirstOrDefault();
-        return JsonSerializer.Serialize(
-            new
-            {
-                scope = "Health · my opted-in care reminders due today (UTC) or overdue",
-                trigger = "When I open Home. Only show a count here. No messages or record changes.",
-                version = latest?.Version ?? Guid.Empty,
-                state = latest?.State ?? "off",
-                intervalDays = latest?.IntervalDays,
-                expiresAt = latest?.State == "pending"
-                    ? latest.At + Lifetime
-                    : (DateTimeOffset?)null,
-                history = history.Select(e => new
+                throw new UnauthorizedAccessException(
+                    "The mobile login link changed. Sign in again before inspecting automation."
+                );
+            var history = await History(db, caller).ToListAsync(ct);
+            var latest = history.FirstOrDefault();
+            return JsonSerializer.Serialize(
+                new
                 {
-                    e.Operation,
-                    e.At,
-                    e.IntervalDays,
-                    reference = e.Operation == "check failed" ? e.Version.ToString("N") : null,
-                }),
-            },
-            Json
-        );
-    }
+                    scope = "Health · my opted-in care reminders due today (UTC) or overdue",
+                    trigger = "When I open Home. Only show a count here. No messages or record changes.",
+                    version = latest?.Version ?? Guid.Empty,
+                    state = latest?.State ?? "off",
+                    intervalDays = latest?.IntervalDays,
+                    expiresAt = latest?.State == "pending"
+                        ? latest.At + Lifetime
+                        : (DateTimeOffset?)null,
+                    history = history.Select(e => new
+                    {
+                        e.Operation,
+                        e.At,
+                        e.IntervalDays,
+                        reference = e.Operation == "check failed" ? e.Version.ToString("N") : null,
+                    }),
+                },
+                Json
+            );
+        });
 
     /// <summary>Applies an explicit decision to a specific version of the personal monitor.</summary>
     [
@@ -93,7 +95,7 @@ public sealed class MonitorTools(
         )
     ]
     public Task<string> Change(string operation, Guid version, CancellationToken ct) =>
-        Apply(operation, version, false, ct);
+        ToolErrors.RunAsync("change_mobile_monitor", () => Apply(operation, version, false, ct));
 
     /// <summary>Checks only the signed-in member's own opted-in reminders when due under current consent.</summary>
     [
@@ -102,7 +104,8 @@ public sealed class MonitorTools(
             "Run the foreground reminder monitor only if the signed-in member has approved it and the interval elapsed."
         )
     ]
-    public Task<string> Check(CancellationToken ct) => Apply("check", null, true, ct);
+    public Task<string> Check(CancellationToken ct) =>
+        ToolErrors.RunAsync("run_mobile_monitor", () => Apply("check", null, true, ct));
 
     private async Task<string> Apply(
         string operation,
@@ -116,7 +119,7 @@ public sealed class MonitorTools(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Serialize consent and checks across all devices. Never accept a person from the client.
         var accounts = await db
-            .PersonAccounts.FromSqlInterpolated(
+            .PersonAccounts.FromSql(
                 $"""
                 SELECT * FROM core.person_account
                 WHERE "Id"={caller.AccountId} AND "PersonId"={caller.PersonId} AND "Login"={AuditContext.Current.Actor}
@@ -175,7 +178,7 @@ public sealed class MonitorTools(
         else
         {
             if (operation != "emergency" && version != (previous?.Version ?? Guid.Empty))
-                throw new InvalidOperationException(
+                throw new ToolException(
                     "Consent changed on another device. Refresh the authority center before deciding."
                 );
             state = operation switch
@@ -190,14 +193,14 @@ public sealed class MonitorTools(
                 "revoke" when state is "active" or "paused" or "pending" or "emergency" =>
                     "revoked",
                 "emergency" => "emergency",
-                _ => throw new InvalidOperationException(
+                _ => throw new ToolException(
                     "The requested transition is invalid or the approval expired. Refresh and prepare a new proposal."
                 ),
             };
             if (operation is "daily" or "weekly")
                 days = operation == "daily" ? 1 : 7;
         }
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO core.monitor_event ("Version","HouseholdId","PersonId","AccountId","SessionId","State","Operation","IntervalDays","At","LastCheck")
             VALUES ({next},{account.HouseholdId},{account.PersonId},{account.Id},{caller.Id},{state},{operation},{days},{now},{last})

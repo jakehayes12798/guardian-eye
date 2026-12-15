@@ -37,7 +37,7 @@ invoking" unless a tool converts its failures. Run every `[McpServerTool]` body 
 (`GuardianEye.Core.Tools`). It keeps the message of a `ToolException`, an `ArgumentException`, an `UnauthorizedAccessException` or
 an exception that implements `ICallerFacingException`, and reports anything else with its type and a log reference. Throw
 `ToolException` for a failure the caller can act on, with what failed, the specific cause and the next step, and no secret or personal
-data. A test fails when a Pets, Finance, Bills or Media tool skips the wrapper.
+data. A test fails when any tool in a Lens or the Gateway skips the wrapper.
 
 ## Formatting
 
