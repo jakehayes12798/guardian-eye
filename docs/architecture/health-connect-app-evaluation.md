@@ -1,6 +1,6 @@
 # Android Health Connect to GuardianEye: app evaluation
 
-DRAFT research for [ADR-0025](../adr/0025-android-health-connect-collection.md), read on 2026-12-15 for Issue #134. Review by a person is needed before the decision is accepted. Every statement below comes from the source named beside it. Anything not confirmed says "Not verified". Statements about what an app does are the publisher's own unless a test is mentioned; no app was installed or run for this evaluation.
+DRAFT research for [ADR-0027](../adr/0027-android-health-connect-collection.md), read on 2026-12-15 for Issue #134. Review by a person is needed before the decision is accepted. Every statement below comes from the source named beside it. Anything not confirmed says "Not verified". Statements about what an app does are the publisher's own unless a test is mentioned; no app was installed or run for this evaluation.
 
 GitHub figures (licence, last push, release) come from the GitHub API. "Open" counts include pull requests. Google Play pages are script-rendered and could not be read directly, so Play prices and Data safety sections are mostly Not verified.
 

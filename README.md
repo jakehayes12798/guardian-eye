@@ -56,7 +56,10 @@ persistent historical store described below is planned, not yet implemented.
 A species-agnostic medical record for household pets on PostgreSQL (schemas `core` and `pets`), exposed as
 MCP tools over stdio: `list_pets`, `get_pet_record`, `get_measurement_history`, `get_upcoming_due`,
 `add_pet`, `update_pet`, `record_visit`, `record_vaccination`, `record_medication`, `record_condition`,
-`record_measurement`, `import_document` (filename in the Pending folder), `list_documents`. See
+`record_measurement`, `import_document` (filename in the Pending folder), `list_documents`. A clinic PDF can be read into
+candidates for review: `extract_pet_pdf_records` stages each proposed visit, vaccination, medication, condition or weight
+beside its page and source line, and nothing is saved until `approve_pet_extraction_candidate` (with corrections for any
+flagged value) or `reject_pet_extraction_candidate`; see [ADR-0026](docs/adr/0026-reviewed-pet-pdf-extraction.md). See
 [ADR-0014](docs/adr/0014-pets-lens-and-veterinary-data-model.md). Set up the database with
 [`scripts/setup-pets-database.ps1`](scripts/setup-pets-database.ps1) after installing PostgreSQL. It runs
 locally only, without authentication, until the access work in ADR-0012 is done.
@@ -66,6 +69,19 @@ locally only, without authentication, until the access work in ADR-0012 is done.
 Links bank accounts through Plaid and keeps balances and transactions in the `finance` schema, hosted in-process by the Gateway (ADR-0016). `start_plaid_link` (remote, like the Health Lens's `start_health_connection`, ADR-0019) returns a one-use link to the Gateway's hosted Plaid Link page; the Gateway exchanges Plaid's public token server-side, stores the access token in Secrets Manager (the database keeps only its id) and runs the first sync. Plaid's `SYNC_UPDATES_AVAILABLE` webhook (signature-verified) and `sync_finance_item` run `/transactions/sync`; the merge is idempotent and keeps superseded and removed transactions as history (ADR-0009). Read tools: `list_plaid_connections`, `list_finance_accounts`, `get_account_balances`, `get_transactions`, and `get_spending_summary` (monthly categories and top merchants by currency). Access reuses the ADR-0017 model with `Domain = "finance"`. `IFinanceSource` is the Source seam named in ADR-0004; `PlaidFinanceSource` is its one implementation. Setup is in [the operations guide](docs/operations.md). A separate Finance process (#65) is planned.
 
 A person can also import a manually obtained Equifax, Experian or TransUnion credit report: `start_credit_report_import` returns a one-use upload link, the page shows redacted extracted text for review, and only the reviewed text is kept as a snapshot (the PDF is never retained). `list_credit_reports`, `get_credit_report_data`, `search_credit_report_data` and `delete_credit_report` read and remove snapshots, and the Finance read tools remind when the newest report is at least 90 days past its as-of date.
+
+### Call recordings (`GuardianEye.Lens.Health` tools, `GuardianEye.Data` service)
+
+Phone call recordings are kept with the person or pet they concern. Put a `.m4a`, `.mp3` or `.wav` file in the
+`Pending` folder and ask the local Claude Code to run `import_call_recording` (host only, never remote). The file's
+header is checked, not just its extension, and its duration is read from that header. The audio is stored encrypted under
+`<DocumentRoot>\recordings`, so the import is refused until `GuardianEye:Documents:EncryptionKeySecretId` is set. The
+metadata (who, counterparty, call time, direction, how it was captured, a consent note, an optional expiry date) lives in
+`core.call_recording`. `list_call_recordings` and `delete_call_recording` also work from the phone, and no tool returns audio.
+Recordings are their own access domain: a person's recordings are visible to that person and their guardians, and to
+others only through a `recordings` grant, so a health share never includes them. Pet recordings are visible to the whole household, as other pet records are.
+Recording consent differs by place; the consent note is yours to keep, and a missing note never blocks an import. See
+[docs/call-recordings.md](docs/call-recordings.md).
 
 ### Media Lens (`GuardianEye.Lens.Media`)
 
@@ -77,6 +93,10 @@ The Media Lens adds optional, read-only Immich search tools to the authenticated
   machine-account token, with .NET User Secrets as a development fallback. Run
   [`scripts/setup-bitwarden-secrets-manager.sh`](scripts/setup-bitwarden-secrets-manager.sh)
   (Git Bash) to create the organization, project, secrets, and token.
+  The internet-facing gateway runs on its own, narrower machine account limited to
+  a project that holds only the secrets it needs, never the host's broad token
+  ([Gateway secrets access](docs/operations.md#gateway-secrets-access),
+  [ADR-0025](docs/adr/0025-gateway-secrets-access.md)).
 - **Logging** — shared Serilog configuration. MCP stdio mode does not write
   application logs to stdout.
 

@@ -2,7 +2,8 @@
 .SYNOPSIS
   Applies migrations and republishes the gateway and local Lenses.
 .DESCRIPTION
-  Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the gateway installer needs both).
+  Run from an ELEVATED PowerShell prompt with BWS_ACCESS_TOKEN set (the host's token: it reads the database secret) and the gateway's own
+  Secrets Manager token available (-GatewayBwsAccessToken, or GUARDIANEYE_GATEWAY_BWS_ACCESS_TOKEN). The gateway installer needs both.
   A full run checks the gateway configuration and builds the solution before stopping anything.
   The migrator uses the same database secret id as the installer (Gateway User Secrets, then
   environment, then Pets User Secrets). Direct connection-string overrides are rejected.
@@ -24,10 +25,16 @@
   Republish only the gateway. Partial runs do not apply migrations.
 .PARAMETER RepromptAllSecrets
   Prompt for every applicable Gateway BWS secret/project ID, including IDs already set.
+.PARAMETER GatewayBwsAccessToken
+  Passed to install-gateway-service.ps1: the access token (a SecureString) of the gateway's own Secrets Manager machine account.
+.PARAMETER UseHostBwsToken
+  Passed to install-gateway-service.ps1: transitional escape hatch that runs the gateway on the host's broad token. Warns on every run.
 #>
 [CmdletBinding()]
 param(
     [switch]$SkipGateway, [switch]$SkipLenses, [switch]$RepromptAllSecrets,
+    [securestring]$GatewayBwsAccessToken,
+    [switch]$UseHostBwsToken,
     [string]$InstallDir,
     [string]$ConfigDir,
     [string]$LogDir,
@@ -44,6 +51,9 @@ $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIde
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this from an elevated (Run as administrator) PowerShell prompt.' }
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
+# The migrator and the installer read the database secret with the host token. Load a token saved with Save-HostBwsToken when the variable is not set.
+. (Join-Path $PSScriptRoot 'host-bws-token.ps1')
+[void](Import-HostBwsToken)
 
 $fullRelease = -not $SkipGateway -and -not $SkipLenses
 $gatewayInstaller = Join-Path $PSScriptRoot 'install-gateway-service.ps1'
@@ -53,6 +63,10 @@ $gatewayPathArgs = @{}
 foreach ($name in 'InstallDir', 'ConfigDir', 'LogDir', 'DocumentRoot') {
     if ($PSBoundParameters.ContainsKey($name)) { $gatewayPathArgs[$name] = $PSBoundParameters[$name] }
 }
+
+# Forward the gateway's Secrets Manager credential choice. Nothing is forwarded unless the caller chose it, so the installer's own rules apply.
+if ($PSBoundParameters.ContainsKey('GatewayBwsAccessToken')) { $gatewayPathArgs['GatewayBwsAccessToken'] = $GatewayBwsAccessToken }
+if ($UseHostBwsToken) { $gatewayPathArgs['UseHostBwsToken'] = $true }
 
 $repo = Split-Path -Parent $PSScriptRoot
 $gatewayProject = Join-Path $repo 'GuardianEye.Gateway'

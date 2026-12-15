@@ -29,18 +29,9 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
 
     public async Task<Caller> GetCallerAsync()
     {
-        var login = AuditContext.Current.Actor;
         await using var core = await coreFactory.CreateDbContextAsync();
-        var account = await core
-            .PersonAccounts.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Login == login);
-        if (account is null)
-            return new Caller(login, null, null);
-        var name = await core
-            .DataSubjects.Where(s => s.Id == account.PersonId)
-            .Select(s => s.DisplayName)
-            .FirstAsync();
-        return new Caller(login, account.PersonId, name);
+        var caller = await HouseholdAccess.ResolveCallerAsync(core);
+        return new Caller(caller.Login, caller.PersonId, caller.Name);
     }
 
     public async Task<Guid> HouseholdIdAsync()
@@ -155,23 +146,16 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
         int count
     )
     {
-        var id = AuditContext.Current;
         await using var core = await coreFactory.CreateDbContextAsync();
-        core.AccessLog.Add(
-            new AccessLogEntry
-            {
-                CallerPersonId = caller.PersonId,
-                Actor = caller.Login,
-                SubjectId = subjectId,
-                Domain = Domain,
-                Tool = tool,
-                Outcome = outcome,
-                Count = count,
-                Origin = id.Origin,
-                RequestId = id.RequestId,
-            }
+        await HouseholdAccess.WriteAccessLogAsync(
+            core,
+            new HouseholdCaller(caller.Login, caller.PersonId, caller.Name),
+            subjectId,
+            Domain,
+            tool,
+            outcome,
+            count
         );
-        await core.SaveChangesAsync();
     }
 
     // --== Grants ==-- //
@@ -237,19 +221,11 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
 
     public static async Task<bool> CanManageAsync(CoreDbContext core, Guid caller, Guid subject)
     {
-        if (caller == subject)
-            return true;
-        return await ActiveGuardianships(core)
-            .AnyAsync(g => g.GuardianId == caller && g.ChildId == subject);
+        return await HouseholdAccess.CanManageAsync(core, caller, subject);
     }
 
-    internal static IQueryable<Guardianship> ActiveGuardianships(CoreDbContext core)
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        return core
-            .Guardianships.AsNoTracking()
-            .Where(g => g.StartsOn <= today && (g.EndsOn == null || g.EndsOn >= today));
-    }
+    internal static IQueryable<Guardianship> ActiveGuardianships(CoreDbContext core) =>
+        HouseholdAccess.ActiveGuardianships(core);
 
     private static GrantEvent Event(
         AccessGrant g,

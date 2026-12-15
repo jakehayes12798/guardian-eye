@@ -207,6 +207,48 @@ public static class CoreModel
                     .HasForeignKey(x => x.ResolvedBy)
                     .OnDelete(DeleteBehavior.Restrict);
             });
+            b.Entity<CallRecording>(e =>
+            {
+                e.ToTable("call_recording", Schema);
+                e.HasKey(x => x.Id);
+                e.Property(x => x.FileName).IsRequired().HasMaxLength(255);
+                e.Property(x => x.ContentType).IsRequired().HasMaxLength(100);
+                e.Property(x => x.Sha256).IsRequired().HasMaxLength(64);
+                e.Property(x => x.StoragePath).IsRequired().HasMaxLength(1000);
+                e.Property(x => x.Counterparty).HasMaxLength(200);
+                e.Property(x => x.Direction).IsRequired().HasMaxLength(20);
+                e.Property(x => x.CapturedHow).IsRequired().HasMaxLength(30);
+                e.Property(x => x.Source).HasMaxLength(200);
+                e.Property(x => x.ConsentNote).IsRequired().HasMaxLength(500);
+                e.Property(x => x.Notes).HasMaxLength(2000);
+                e.Property(x => x.ImportedBy).IsRequired().HasMaxLength(400);
+                e.HasIndex(x => new { x.HouseholdId, x.Sha256 }).IsUnique();
+                e.HasIndex(x => new { x.SubjectId, x.CalledAt });
+                e.HasOne<Household>()
+                    .WithMany()
+                    .HasForeignKey(x => x.HouseholdId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                e.HasOne<DataSubject>()
+                    .WithMany()
+                    .HasForeignKey(x => x.SubjectId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+            b.Entity<CallRecordingAuditEntry>(e =>
+            {
+                e.ToTable("call_recording_audit", Schema);
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Action).IsRequired().HasMaxLength(20);
+                e.Property(x => x.Sha256).IsRequired().HasMaxLength(64);
+                e.Property(x => x.Actor).IsRequired().HasMaxLength(400);
+                e.Property(x => x.Origin).IsRequired().HasMaxLength(20);
+                e.Property(x => x.RequestId).IsRequired().HasMaxLength(100);
+                e.HasIndex(x => x.RecordingId);
+                e.HasIndex(x => x.SubjectId);
+                e.HasOne<Household>()
+                    .WithMany()
+                    .HasForeignKey(x => x.HouseholdId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
         }
     }
 }
@@ -226,6 +268,8 @@ public class CoreDbContext(DbContextOptions<CoreDbContext> options) : DbContext(
 
     /// <summary>Gets shared reminders for scheduled care events.</summary>
     public DbSet<CareReminder> CareReminders => Set<CareReminder>();
+    public DbSet<CallRecording> CallRecordings => Set<CallRecording>();
+    public DbSet<CallRecordingAuditEntry> CallRecordingAudit => Set<CallRecordingAuditEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

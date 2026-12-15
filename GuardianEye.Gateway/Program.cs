@@ -84,10 +84,23 @@ if (args.Contains("--encrypt-document-store") || args.Contains("--verify-documen
     await using var health = await documentHost
         .Services.GetRequiredService<IDbContextFactory<HealthDbContext>>()
         .CreateDbContextAsync();
+    await using var core = await documentHost
+        .Services.GetRequiredService<IDbContextFactory<CoreDbContext>>()
+        .CreateDbContextAsync();
     var completed = 0;
     var failed = 0;
     await ProcessDocumentsAsync(pets.SourceDocuments.AsNoTracking());
     await ProcessDocumentsAsync(health.SourceDocuments.AsNoTracking());
+    // Call recordings are stored encrypted from their first import, so this reads them to confirm the key still opens each one.
+    await ProcessDocumentsAsync(
+        core.CallRecordings.AsNoTracking()
+            .Select(r => new SourceDocument
+            {
+                Id = r.Id,
+                StoragePath = r.StoragePath,
+                Sha256 = r.Sha256,
+            })
+    );
     Console.WriteLine($"Document store: {completed} verified, {failed} failed.");
     Environment.ExitCode = failed == 0 ? 0 : 1;
     return;
@@ -188,6 +201,38 @@ builder.Configuration.AddUserSecrets<GatewayOptions>(optional: true);
 builder.Host.UseWindowsService();
 
 LoadServiceConfiguration(builder.Configuration);
+
+// --== Administrative: prove the gateway's own Secrets Manager token reaches only the gateway project (Issue #146) ==-- //
+// Run elevated with GUARDIANEYE_GATEWAY_CONFIG pointing at the installed settings file, so it checks the token and ids the service really uses.
+// Prints pass or fail per check and never a secret's value.
+if (args.Contains("--verify-secrets-access"))
+{
+    GatewaySecretsAccessOptions accessOptions;
+    try
+    {
+        accessOptions = GatewaySecretsAccessOptions.Parse(args);
+    }
+    catch (ArgumentException ex)
+    {
+        Console.WriteLine(ex.Message);
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    var hostToken = Environment.GetEnvironmentVariable(BwsAccessToken.EnvironmentVariable);
+    var gatewayToken = BwsAccessToken.FromConfiguration(builder.Configuration);
+    var accessChecks = await new GatewaySecretsAccessVerification(
+        builder.Configuration,
+        new BwsSecretsProbe(gatewayToken ?? ""),
+        hostToken is { Length: > 0 } && hostToken != gatewayToken
+            ? new BwsSecretsProbe(hostToken)
+            : null,
+        hostToken
+    ).CheckAsync(accessOptions);
+    Console.WriteLine(SetupVerification.FormatReport(accessChecks));
+    Environment.ExitCode = accessChecks.All(result => result.Passed) ? 0 : 1;
+    return;
+}
 
 var options = GatewayOptions.From(builder.Configuration);
 if (args.Contains("--verify-setup"))
@@ -478,6 +523,7 @@ var mcpServer = builder
     .WithTools<HealthTools>()
     .WithTools<FinanceTools>()
     .WithTools<VersionTools>()
+    .WithTools<CallRecordingTools>()
     .WithTools<MobileDevices>()
     .WithTools<MonitorTools>()
     .WithTools<SetupVerification>()
