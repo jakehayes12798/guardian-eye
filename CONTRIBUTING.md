@@ -26,7 +26,9 @@ dotnet build GuardianEye.slnx
 
 The database tests run against a scratch database named by the `GUARDIANEYE_TEST_DB` environment variable (a normal
 connection string). `scripts\create-test-database.ps1 -Run` creates one and runs the tests; without the variable, those
-tests are skipped. CI runs the same tests against a PostgreSQL service on every pull request.
+tests are skipped. The database name must contain `test`; the tests refuse to start against any other database, because
+they create synthetic people and providers that cannot be cleaned out of a real data store. CI runs the same tests against
+a PostgreSQL service on every pull request.
 
 ## Formatting
 

@@ -10,6 +10,8 @@ namespace GuardianEye.Tests;
 [Collection("db")]
 public class ProviderDirectoryTests(DbFixture fx)
 {
+    private static readonly ProviderQuery AllProviders = new(Limit: ProviderQuery.MaxLimit);
+
     private ProviderDirectory Directory() =>
         new(fx.Get<IDbContextFactory<HealthDbContext>>(), fx.Get<AccessService>());
 
@@ -72,7 +74,7 @@ public class ProviderDirectoryTests(DbFixture fx)
         await Connect(other.Id, mine);
 
         using var _ = DbFixture.As(me.Login);
-        var overview = await Directory().ListAsync();
+        var overview = await Directory().ListAsync(AllProviders);
 
         var mineRow = Assert.Single(overview.Connections, c => c.Provider == mine.Name);
         Assert.Equal(me.Name, mineRow.Person);
@@ -129,7 +131,7 @@ public class ProviderDirectoryTests(DbFixture fx)
         }
 
         using var _ = DbFixture.As(friend.Login);
-        var overview = await Directory().ListAsync();
+        var overview = await Directory().ListAsync(AllProviders);
 
         Assert.Contains(overview.Connections, c => c.Provider == standard.Name);
         Assert.DoesNotContain(overview.Connections, c => c.Provider == sensitive.Name);
@@ -144,7 +146,7 @@ public class ProviderDirectoryTests(DbFixture fx)
             "https://test.example/|test|nobody-" + Guid.NewGuid().ToString("N")[..8]
         );
 
-        var overview = await Directory().ListAsync();
+        var overview = await Directory().ListAsync(AllProviders);
 
         Assert.Empty(overview.Providers);
         Assert.Empty(overview.Connections);
@@ -159,11 +161,11 @@ public class ProviderDirectoryTests(DbFixture fx)
         await Connect(owner.Id, sensitive);
 
         using (DbFixture.As(owner.Login))
-            Assert.Contains((await Directory().ListAsync()).Providers, p =>
+            Assert.Contains((await Directory().ListAsync(AllProviders)).Providers, p =>
                 p.Name == sensitive.Name
             );
         using (DbFixture.As(stranger.Login))
-            Assert.DoesNotContain((await Directory().ListAsync()).Providers, p =>
+            Assert.DoesNotContain((await Directory().ListAsync(AllProviders)).Providers, p =>
                 p.Name == sensitive.Name
             );
     }
@@ -202,5 +204,74 @@ public class ProviderDirectoryTests(DbFixture fx)
         var entry = Assert.Single(logged);
         Assert.Equal(friend.Id, entry.CallerPersonId);
         Assert.Equal(1, entry.Count);
+    }
+
+    private async Task<Provider> Named(string name, string? kind)
+    {
+        await using var db = fx.Health();
+        var p = new Provider
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = name,
+            Kind = kind,
+        };
+        db.Providers.Add(p);
+        await db.SaveChangesAsync();
+        return p;
+    }
+
+    [DbFact]
+    public async Task Test_entries_are_hidden_by_default_counted_and_shown_on_request()
+    {
+        var me = fx.NewPerson();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        await Named($"Zed Alpha {tag}", "Health system");
+        await Named($"Zed Leftover {tag}", ProviderNameMatcher.TestKind);
+        using var _ = DbFixture.As(me.Login);
+
+        var hidden = await Directory().ListAsync(new ProviderQuery(NameContains: tag));
+        var shown = await Directory()
+            .ListAsync(new ProviderQuery(NameContains: tag, IncludeTestEntries: true));
+
+        Assert.Equal([$"Zed Alpha {tag}"], hidden.Providers.Select(p => p.Name));
+        Assert.Equal(1, hidden.HiddenTestEntries);
+        Assert.Equal(1, hidden.ProviderTotal);
+        Assert.Equal(2, shown.Providers.Count);
+        Assert.Equal(0, shown.HiddenTestEntries);
+        Assert.All(shown.Providers, p => Assert.NotEqual(Guid.Empty, p.Id));
+    }
+
+    [DbFact]
+    public async Task The_list_can_be_filtered_paged_and_shows_connected_providers_first()
+    {
+        var me = fx.NewPerson();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        await Named($"Zed Alpha {tag}", "Hospital");
+        await Named($"Zed Beta {tag}", "Clinic");
+        var gamma = await Named($"Zed Gamma {tag}", "Clinic");
+        await Connect(me.Id, gamma);
+        using var _ = DbFixture.As(me.Login);
+
+        var first = await Directory().ListAsync(new ProviderQuery(NameContains: tag, Limit: 2));
+        var rest = await Directory()
+            .ListAsync(new ProviderQuery(NameContains: tag, Limit: 2, Offset: 2));
+        var clinics = await Directory()
+            .ListAsync(new ProviderQuery(NameContains: tag, Kind: "clinic"));
+        var connected = await Directory()
+            .ListAsync(new ProviderQuery(NameContains: tag, ConnectedOnly: true));
+
+        Assert.Equal(3, first.ProviderTotal);
+        Assert.True(first.HasMore);
+        Assert.Equal([$"Zed Gamma {tag}", $"Zed Alpha {tag}"], first.Providers.Select(p => p.Name));
+        Assert.True(first.Providers[0].Connected);
+        Assert.False(first.Providers[1].Connected);
+        Assert.Equal([$"Zed Beta {tag}"], rest.Providers.Select(p => p.Name));
+        Assert.False(rest.HasMore);
+        Assert.Equal(2, clinics.ProviderTotal);
+        Assert.Equal([gamma.Id], connected.Providers.Select(p => p.Id));
+        Assert.Equal(
+            gamma.Id,
+            Assert.Single(connected.Connections, c => c.ProviderId == gamma.Id).ProviderId
+        );
     }
 }

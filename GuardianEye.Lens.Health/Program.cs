@@ -228,13 +228,12 @@ try
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>
                 >()
                 .CreateDbContextAsync();
-            var provider = await health.Providers.FirstOrDefaultAsync(p =>
-                p.Name.ToLower() == providerName.ToLower()
-            )
-                ?? throw new InvalidOperationException(
-                    $"Unknown provider '{providerName}'. Add it first with add_health_provider."
-                );
             var householdId = await core.Households.Select(h => h.Id).FirstAsync();
+            var provider = await GuardianEye.Lens.Health.Services.ProviderLookup.RequireAsync(
+                health,
+                householdId,
+                providerName
+            );
             var secretId = Arg(args, "--health-secret-id");
             var clientSecret = ReadVaultSecret(
                 secretId ?? defaultSecretId,
@@ -359,13 +358,12 @@ try
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>
                 >()
                 .CreateDbContextAsync();
-            var provider = await health.Providers.FirstOrDefaultAsync(p =>
-                p.Name.ToLower() == providerName.ToLower()
-            )
-                ?? throw new InvalidOperationException(
-                    $"Unknown provider '{providerName}'. Add it first with add_health_provider."
-                );
             var hh = await core.Households.Select(h => h.Id).FirstAsync();
+            var provider = await GuardianEye.Lens.Health.Services.ProviderLookup.RequireAsync(
+                health,
+                hh,
+                providerName
+            );
             var oneOff = new GuardianEye.Lens.Health.Services.HealthSystemConnector(
                 host.Services.GetRequiredService<
                     IDbContextFactory<GuardianEye.Lens.Health.HealthDbContext>

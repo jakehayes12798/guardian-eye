@@ -380,7 +380,7 @@ public class HealthImporter(
                 code ?? display ?? "",
                 effectiveFactKey
             );
-            var claimSource = $"{sourceKind}:{provider.Id}:{fhirId}";
+            var claimSource = ProviderIdentities.ClaimSource(sourceKind, provider.Id, fhirId);
             if (type is not ("Provenance" or "List" or "DocumentReference"))
             {
                 if (current?.FactClaimId is { } previousClaimId)

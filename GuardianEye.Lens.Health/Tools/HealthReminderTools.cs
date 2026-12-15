@@ -327,7 +327,10 @@ public partial class HealthTools
         );
 
     private static string EventKey(HealthResource resource) =>
-        $"health-resource:{resource.SubjectId:N}:{resource.ProviderId?.ToString("N") ?? resource.SourceDocumentId?.ToString("N") ?? "local"}:{resource.ResourceType}:{resource.FhirId}";
+        resource.ProviderId is { } providerId
+            ? ProviderIdentities.ReminderKeyPrefix(resource.SubjectId, providerId)
+                + $"{resource.ResourceType}:{resource.FhirId}"
+            : $"health-resource:{resource.SubjectId:N}:{resource.SourceDocumentId?.ToString("N") ?? "local"}:{resource.ResourceType}:{resource.FhirId}";
 
     private static DateOnly? ExplicitDueDate(string json)
     {

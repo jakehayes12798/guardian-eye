@@ -468,15 +468,18 @@ public class HealthSystemSignInTests(DbFixture fx)
         var s = Make();
         using var _ = DbFixture.As(login);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var unknown = await Assert.ThrowsAsync<HealthToolException>(() =>
             s.Web.StartAsync("me", "No such provider", "example-health")
         );
+        Assert.Contains("No such provider", unknown.Message);
+        Assert.Contains("add_health_provider", unknown.Message);
         await Assert.ThrowsAsync<ArgumentException>(() =>
             s.Web.StartAsync("me", provider.Name, "https://elsewhere.example.net/R4")
         ); // the secret would go to that host
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var notSetUp = await Assert.ThrowsAsync<HealthToolException>(() =>
             Make(configured: false).Web.StartAsync("me", provider.Name, "example-health")
         );
+        Assert.Contains("GuardianEye:HealthSystems", notSetUp.Message);
         Assert.Empty(s.Server.TokenRequests);
     }
 
@@ -511,9 +514,70 @@ public class HealthSystemSignInTests(DbFixture fx)
             fx.Get<HealthImporter>(),
             fx.Get<ProviderDirectory>()
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var notAvailable = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() =>
             bare.StartHealthConnection(provider.Name, "example-health")
         );
+        Assert.Contains("GuardianEye:HealthSystems", notAvailable.Message);
+    }
+
+    [DbFact]
+    public async Task A_near_miss_provider_name_lists_close_matches_instead_of_guessing()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        await using (var db = fx.Health())
+        {
+            db.Providers.Add(
+                new Provider
+                {
+                    HouseholdId = fx.HouseholdId,
+                    Name = $"Axess Pointe Community Health {tag}",
+                    Kind = "Community health center",
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+        var s = Make();
+        using var _ = DbFixture.As(login);
+
+        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
+            s.Web.StartAsync("me", "AxxessPoint Community Health", "example-health")
+        );
+
+        Assert.Contains($"Axess Pointe Community Health {tag}", error.Message);
+        Assert.Contains("Ask the person which one they mean", error.Message);
+        Assert.Empty(s.Server.TokenRequests);
+    }
+
+    [DbFact]
+    public async Task A_provider_id_and_a_health_system_display_name_are_accepted()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make();
+        using var _ = DbFixture.As(login);
+
+        var started = await s.Web.StartAsync("me", provider.Id.ToString(), "example health");
+
+        Assert.Equal(provider.Name, started.Provider);
+        Assert.False(string.IsNullOrWhiteSpace(started.Url));
+    }
+
+    [DbFact]
+    public async Task An_unlisted_health_system_error_lists_the_systems_that_can_be_connected()
+    {
+        var (_, login, _) = fx.NewPerson();
+        var provider = await NewProvider();
+        var s = Make();
+        using var _ = DbFixture.As(login);
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            s.Web.StartAsync("me", provider.Name, "no-such-system")
+        );
+
+        Assert.Contains("'no-such-system'", error.Message);
+        Assert.Contains("example-health (Example Health)", error.Message);
+        Assert.Contains("list_connectable_health_systems", error.Message);
     }
 
     // --== Finishing ==-- //
@@ -688,7 +752,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         );
         using var _ = DbFixture.As(login);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
             setup.Web.StartAsync("me", provider.Name, "example-health")
         );
 
@@ -717,7 +781,7 @@ public class HealthSystemSignInTests(DbFixture fx)
         );
         using var _ = DbFixture.As(login);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<HealthToolException>(() =>
             setup.Web.StartAsync("me", provider.Name, "example-health")
         );
 
