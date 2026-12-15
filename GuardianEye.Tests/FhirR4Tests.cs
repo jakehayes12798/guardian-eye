@@ -26,7 +26,10 @@ public class FhirR4Tests
                         };
                 await start.Task;
                 var outcome = FhirR4.Validate(resource);
-                Assert.True(outcome.Success, string.Join(", ", outcome.Issue.Select(issue => issue.Diagnostics)));
+                Assert.True(
+                    outcome.Success,
+                    string.Join(", ", outcome.Issue.Select(issue => issue.Diagnostics))
+                );
             })
             .ToList();
         start.SetResult();
