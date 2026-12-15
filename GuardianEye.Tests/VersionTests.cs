@@ -18,7 +18,7 @@ public class VersionTests
     }
 
     [Fact]
-    public void The_version_tool_lists_every_component_and_the_runtime()
+    public async Task The_version_tool_lists_every_component_and_the_runtime()
     {
         var tools = new VersionTools([
             new("gateway", "v2026.12.08"),
@@ -27,7 +27,7 @@ public class VersionTests
             new("finance", "v2026.12.08"),
             new("media", "v2026.12.08"),
         ]);
-        using var doc = JsonDocument.Parse(tools.GetVersion());
+        using var doc = JsonDocument.Parse(await tools.GetVersion());
         var components = doc
             .RootElement.GetProperty("components")
             .EnumerateArray()

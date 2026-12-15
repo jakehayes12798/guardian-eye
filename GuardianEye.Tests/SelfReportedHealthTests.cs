@@ -2,6 +2,7 @@ using System.Text.Json;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -65,7 +66,7 @@ public class SelfReportedHealthTests(DbFixture fixture)
         }
         var stranger = fixture.NewPerson("SyntheticStranger");
         using (DbFixture.As(stranger.Login))
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.AddSelfReportedHealthFact(resource, child.Name)
             );
         using (var core = fixture.Core())
@@ -227,13 +228,11 @@ public class SelfReportedHealthTests(DbFixture fixture)
         var tools = fixture.Get<HealthTools>();
         using (DbFixture.As(person.Login))
         {
-            await Assert.ThrowsAsync<ArgumentException>(() =>
-                tools.AddSelfReportedHealthFact("{bad")
-            );
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            await Assert.ThrowsAsync<McpException>(() => tools.AddSelfReportedHealthFact("{bad"));
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.AddSelfReportedHealthFact("{\"resourceType\":\"Observation\"}")
             );
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.AddSelfReportedHealthFact("{\"resourceType\":\"MedicationStatement\"}")
             );
         }

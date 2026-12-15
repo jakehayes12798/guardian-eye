@@ -5,6 +5,7 @@ using GuardianEye.Gateway;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -94,15 +95,13 @@ public sealed class MobileDeviceTests(DbFixture fx)
         Assert.DoesNotContain(other.Id.ToString(), list);
         Assert.DoesNotContain("session-one", list);
         foreach (var invalid in new[] { " ", new string('a', 49), "a\nb" })
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.RenameDevice(first.Id, invalid, default)
             );
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<McpException>(() =>
             tools.RenameDevice(other.Id, "Tablet", default)
         );
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            tools.RevokeDevice(other.Id, default)
-        );
+        await Assert.ThrowsAsync<McpException>(() => tools.RevokeDevice(other.Id, default));
         await tools.RenameDevice(second.Id, "Tablet", default);
         Assert.Contains("Tablet", await tools.ListDevices(default));
         await tools.RevokeDevice(second.Id, default);
@@ -147,35 +146,27 @@ public sealed class MobileDeviceTests(DbFixture fx)
         Assert.Equal("[]", await tools.Check(default));
         using (DbFixture.As(other.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.Inspect(default));
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() => tools.Inspect(default));
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.Change("approve", proposal, default)
             );
             http.HttpContext!.Features.Set(unrelated);
             Assert.Equal(Guid.Empty, Version(await tools.Inspect(default)));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.Change("approve", proposal, default)
             );
             Assert.Equal("[]", await tools.Check(default));
         }
         http.HttpContext!.Features.Set(second);
         var denied = Version(await tools.Change("deny", proposal, default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tools.Change("approve", proposal, default)
-        );
+        await Assert.ThrowsAsync<McpException>(() => tools.Change("approve", proposal, default));
         proposal = Version(await tools.Change("daily", denied, default));
         clock.Now = clock.Now.AddMinutes(11);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tools.Change("approve", proposal, default)
-        );
+        await Assert.ThrowsAsync<McpException>(() => tools.Change("approve", proposal, default));
         var updated = Version(await tools.Change("weekly", proposal, default));
         var active = Version(await tools.Change("approve", updated, default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tools.Change("approve", updated, default)
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tools.Change("daily", active, default)
-        );
+        await Assert.ThrowsAsync<McpException>(() => tools.Change("approve", updated, default));
+        await Assert.ThrowsAsync<McpException>(() => tools.Change("daily", active, default));
         var results = await Task.WhenAll(tools.Check(default), tools.Check(default));
         Assert.Single(results, x => x.Contains("\"due\":0"));
         Assert.Single(results, x => x == "[]");
@@ -189,16 +180,12 @@ public sealed class MobileDeviceTests(DbFixture fx)
         );
         clock.Now = clock.Now.AddDays(8);
         Assert.Equal("[]", await tools.Check(default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tools.Change("approve", paused, default)
-        );
+        await Assert.ThrowsAsync<McpException>(() => tools.Change("approve", paused, default));
         var daily = Version(await tools.Change("daily", paused, default));
         await tools.Change("approve", daily, default);
         var stopped = Version(await tools.Change("emergency", Guid.Empty, default));
         Assert.Equal("[]", await tools.Check(default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            tools.Change("approve", daily, default)
-        );
+        await Assert.ThrowsAsync<McpException>(() => tools.Change("approve", daily, default));
         await tools.Change("revoke", stopped, default);
         Assert.Equal("[]", await tools.Check(default));
         var history = await tools.Inspect(default);
@@ -216,10 +203,10 @@ public sealed class MobileDeviceTests(DbFixture fx)
                 .ToListAsync();
             Assert.Contains(stopped, events);
         }
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.Inspect(default));
+        await Assert.ThrowsAsync<McpException>(() => tools.Inspect(default));
         Assert.DoesNotContain(owner.Login, history);
         Assert.DoesNotContain(owner.Name, history);
         http.HttpContext.Features.Set<MobileSession>(null);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.Check(default));
+        await Assert.ThrowsAsync<McpException>(() => tools.Check(default));
     }
 }

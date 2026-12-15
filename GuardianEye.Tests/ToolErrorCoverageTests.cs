@@ -1,7 +1,9 @@
 using System.Reflection;
 using GuardianEye.Core.Tools;
+using GuardianEye.Gateway;
 using GuardianEye.Lens.Bills.Tools;
 using GuardianEye.Lens.Finance.Tools;
+using GuardianEye.Lens.Health.Tools;
 using GuardianEye.Lens.Media.Tools;
 using GuardianEye.Lens.Pets.Tools;
 using ModelContextProtocol.Server;
@@ -11,7 +13,7 @@ namespace GuardianEye.Tests;
 /// <summary>
 /// The MCP library hides the message of every exception except <c>McpException</c>, so a tool that does not run its work through
 /// <see cref="ToolErrors">ToolErrors</see> gives a remote assistant only "An error occurred invoking". This guard fails when a tool in the
-/// Pets, Finance, Bills or Media Lens skips the wrapper, including a tool added later. Pure, no database.
+/// Pets, Finance, Bills, Health or Media Lens, or in the Gateway itself, skips the wrapper, including a tool added later. Pure, no database.
 /// </summary>
 public class ToolErrorCoverageTests
 {
@@ -23,7 +25,9 @@ public class ToolErrorCoverageTests
             typeof(PetsTools).Assembly,
             typeof(FinanceTools).Assembly,
             typeof(BillsTool).Assembly,
+            typeof(HealthTools).Assembly,
             typeof(MediaTools).Assembly,
+            typeof(VersionTools).Assembly,
         }
             .SelectMany(a => a.GetTypes())
             .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() is not null)

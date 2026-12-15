@@ -306,7 +306,7 @@ public sealed class CareReminderTests(DbFixture fx)
                 .GetProperty("id")
                 .GetGuid()
                 .ToString();
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.CompleteHealthReminder(id, owner.Name)
             );
         }
@@ -342,38 +342,38 @@ public sealed class CareReminderTests(DbFixture fx)
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
         using (DbFixture.As(owner.Login))
         {
-            var tooSmall = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            var tooSmall = await Assert.ThrowsAsync<McpException>(() =>
                 tools.GetHealthReminders("me", -1)
             );
             Assert.Contains("between 0 and 3650", tooSmall.Message);
             Assert.Contains("Choose a smaller date window", tooSmall.Message);
-            var tooLarge = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            var tooLarge = await Assert.ThrowsAsync<McpException>(() =>
                 tools.GetHealthReminders("me", 3651)
             );
             Assert.Contains("between 0 and 3650", tooLarge.Message);
             Assert.Contains("Choose a smaller date window", tooLarge.Message);
 
-            var badDueDate = await Assert.ThrowsAsync<ArgumentException>(() =>
+            var badDueDate = await Assert.ThrowsAsync<McpException>(() =>
                 tools.SetHealthReminderDueDate(unscheduledId.ToString(), "2030-13-40", "me")
             );
             Assert.Contains("yyyy-MM-dd", badDueDate.Message);
             Assert.Contains("complete calendar date", badDueDate.Message);
-            var badRecordId = await Assert.ThrowsAsync<ArgumentException>(() =>
+            var badRecordId = await Assert.ThrowsAsync<McpException>(() =>
                 tools.SetHealthReminderDueDate("not-a-record-id", "2030-01-02", "me")
             );
             Assert.Contains("health record id", badRecordId.Message);
             Assert.Contains("Copy an id", badRecordId.Message);
 
             await tools.GetHealthReminders("me");
-            var malformedReminderId = await Assert.ThrowsAsync<ArgumentException>(() =>
+            var malformedReminderId = await Assert.ThrowsAsync<McpException>(() =>
                 tools.SetHealthReminderOptIn("not-a-reminder-id", true, "me")
             );
             Assert.Contains("reminder id", malformedReminderId.Message);
             Assert.Contains("Copy an id", malformedReminderId.Message);
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.CompleteHealthReminder("not-a-reminder-id", "me")
             );
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 tools.DismissHealthReminder("not-a-reminder-id", "me")
             );
 
@@ -383,7 +383,7 @@ public sealed class CareReminderTests(DbFixture fx)
                 && r.Domain == "health"
                 && r.EventKey.EndsWith("Immunization:" + unscheduledId.ToString("N"))
             );
-            var noDueDate = await Assert.ThrowsAsync<ToolException>(() =>
+            var noDueDate = await Assert.ThrowsAsync<McpException>(() =>
                 tools.SetHealthReminderOptIn(unscheduled.Id.ToString(), true, "me")
             );
             Assert.Contains("has no scheduled due date", noDueDate.Message);
@@ -395,7 +395,7 @@ public sealed class CareReminderTests(DbFixture fx)
             );
             var scheduledReminderId = scheduled.GetProperty("id").GetGuid();
             await tools.CompleteHealthReminder(scheduledReminderId.ToString(), "me");
-            var completed = await Assert.ThrowsAsync<ToolException>(() =>
+            var completed = await Assert.ThrowsAsync<McpException>(() =>
                 tools.SetHealthReminderOptIn(scheduledReminderId.ToString(), true, "me")
             );
             Assert.Contains("already completed", completed.Message);
@@ -422,7 +422,7 @@ public sealed class CareReminderTests(DbFixture fx)
         var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
         using var _ = DbFixture.As(owner.Login);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAsync<McpException>(() =>
             tools.CompleteHealthReminder(Guid.NewGuid().ToString(), "me")
         );
 

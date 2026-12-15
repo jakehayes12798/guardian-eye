@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
@@ -63,7 +64,7 @@ public sealed record MobileSession(Guid AccountId, Guid PersonId, Guid Id)
         };
         var id = Guid.NewGuid();
         // A concurrent first launch creates only one row. Revoked rows remain tombstones.
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO core.mobile_session ("Id","HouseholdId","PersonId","AccountId","LoginHash","SessionHash","Platform","Label","LastSeen")
             VALUES ({id},{account.HouseholdId},{account.PersonId},{account.Id},{loginHash},{digest},{os},{os},now())
@@ -115,30 +116,31 @@ public sealed class MobileDevices(
         McpServerTool(Name = "list_mobile_devices", ReadOnly = true),
         Description("List the current member's active mobile sessions and last contact times.")
     ]
-    public async Task<string> ListDevices(CancellationToken ct)
-    {
-        var caller = Session;
-        await using var db = await factory.CreateDbContextAsync(ct);
-        var devices = await db
-            .Database.SqlQuery<Device>(
-                $"""
-                SELECT "Id","Label","Platform","LastSeen" FROM core.mobile_session
-                WHERE "AccountId"={caller.AccountId} AND "PersonId"={caller.PersonId} AND "RevokedAt" IS NULL
-                ORDER BY "LastSeen" DESC
-                """
-            )
-            .ToListAsync(ct);
-        return JsonSerializer.Serialize(
-            devices.Select(d => new
-            {
-                id = d.Id,
-                label = d.Label,
-                platform = d.Platform,
-                lastSeen = d.LastSeen,
-                current = d.Id == caller.Id,
-            })
-        );
-    }
+    public Task<string> ListDevices(CancellationToken ct) =>
+        ToolErrors.RunAsync("list_mobile_devices", async () =>
+        {
+            var caller = Session;
+            await using var db = await factory.CreateDbContextAsync(ct);
+            var devices = await db
+                .Database.SqlQuery<Device>(
+                    $"""
+                    SELECT "Id","Label","Platform","LastSeen" FROM core.mobile_session
+                    WHERE "AccountId"={caller.AccountId} AND "PersonId"={caller.PersonId} AND "RevokedAt" IS NULL
+                    ORDER BY "LastSeen" DESC
+                    """
+                )
+                .ToListAsync(ct);
+            return JsonSerializer.Serialize(
+                devices.Select(d => new
+                {
+                    id = d.Id,
+                    label = d.Label,
+                    platform = d.Platform,
+                    lastSeen = d.LastSeen,
+                    current = d.Id == caller.Id,
+                })
+            );
+        });
 
     private sealed record Device(Guid Id, string Label, string Platform, DateTimeOffset LastSeen);
 
@@ -149,23 +151,24 @@ public sealed class MobileDevices(
             "Rename a mobile session identified by list_mobile_devices. Use a short non-personal label."
         )
     ]
-    public async Task<string> RenameDevice(Guid id, string label, CancellationToken ct)
-    {
-        var caller = Session;
-        if (string.IsNullOrWhiteSpace(label) || label.Length > 48 || label.Any(char.IsControl))
-            throw new ArgumentException(
-                "Device label is empty, longer than 48 characters or contains control characters. Enter a short single-line name."
+    public Task<string> RenameDevice(Guid id, string label, CancellationToken ct) =>
+        ToolErrors.RunAsync("rename_mobile_device", async () =>
+        {
+            var caller = Session;
+            if (string.IsNullOrWhiteSpace(label) || label.Length > 48 || label.Any(char.IsControl))
+                throw new ArgumentException(
+                    "Device label is empty, longer than 48 characters or contains control characters. Enter a short single-line name."
+                );
+            await using var db = await factory.CreateDbContextAsync(ct);
+            var changed = await db.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE core.mobile_session SET "Label"={label.Trim()}
+                WHERE "Id"={id} AND "PersonId"={caller.PersonId} AND "AccountId"={caller.AccountId} AND "RevokedAt" IS NULL
+                """,
+                ct
             );
-        await using var db = await factory.CreateDbContextAsync(ct);
-        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            UPDATE core.mobile_session SET "Label"={label.Trim()}
-            WHERE "Id"={id} AND "PersonId"={caller.PersonId} AND "AccountId"={caller.AccountId} AND "RevokedAt" IS NULL
-            """,
-            ct
-        );
-        return Result(id, changed);
-    }
+            return Result(id, changed);
+        });
 
     /// <summary>Blocks subsequent gateway requests carrying this specific signed session.</summary>
     [
@@ -174,19 +177,20 @@ public sealed class MobileDevices(
             "Disconnect one of your active mobile sessions. Confirm the exact device before revoking it."
         )
     ]
-    public async Task<string> RevokeDevice(Guid id, CancellationToken ct)
-    {
-        var caller = Session;
-        await using var db = await factory.CreateDbContextAsync(ct);
-        var changed = await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            UPDATE core.mobile_session SET "RevokedAt"=now()
-            WHERE "Id"={id} AND "PersonId"={caller.PersonId} AND "AccountId"={caller.AccountId} AND "RevokedAt" IS NULL
-            """,
-            ct
-        );
-        return Result(id, changed);
-    }
+    public Task<string> RevokeDevice(Guid id, CancellationToken ct) =>
+        ToolErrors.RunAsync("revoke_mobile_device", async () =>
+        {
+            var caller = Session;
+            await using var db = await factory.CreateDbContextAsync(ct);
+            var changed = await db.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE core.mobile_session SET "RevokedAt"=now()
+                WHERE "Id"={id} AND "PersonId"={caller.PersonId} AND "AccountId"={caller.AccountId} AND "RevokedAt" IS NULL
+                """,
+                ct
+            );
+            return Result(id, changed);
+        });
 
     private static string Result(Guid id, int changed) =>
         changed == 1

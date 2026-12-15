@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using GuardianEye.Core.Configuration;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Finance;
 using GuardianEye.Lens.Health;
@@ -37,8 +38,10 @@ public sealed class SetupVerification(
     [Description(
         "Reports pass or fail and next steps for the GuardianEye installation, without including credentials or household records."
     )]
-    public async Task<string> VerifyAsync(CancellationToken cancellationToken = default) =>
-        FormatReport(await CheckAsync(cancellationToken));
+    public Task<string> VerifyAsync(CancellationToken cancellationToken = default) =>
+        ToolErrors.RunAsync("verify_guardianeye_setup", async () =>
+            FormatReport(await CheckAsync(cancellationToken))
+        );
 
     /// <summary>Returns the individual setup results to the console entry point.</summary>
     public async Task<IReadOnlyList<SetupCheck>> CheckAsync(

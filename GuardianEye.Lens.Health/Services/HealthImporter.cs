@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using GuardianEye.Core.Auditing;
 using GuardianEye.Core.Import;
+using GuardianEye.Core.Tools;
 using GuardianEye.Data;
 using GuardianEye.Lens.Health.Models;
 using Hl7.Fhir.Serialization;
@@ -226,8 +227,8 @@ public class HealthImporter(
         );
         var alreadyImported = doc is not null;
         if (doc is not null && doc.SubjectId != subjectId)
-            throw new InvalidOperationException(
-                "This exact file was already imported for a different person. It was not imported again."
+            throw new ToolException(
+                "This exact file was already imported for a different person. It was not imported again. Next step: import it for the person it was first imported for, or use a different export."
             );
         if (doc is not null && _files.EncryptionEnabled)
             await _files.VerifyOrRestoreAsync(root, doc.StoragePath, file.Bytes, file.Sha256);

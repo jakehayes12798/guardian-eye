@@ -4,6 +4,7 @@ using GuardianEye.Lens.Health.Models;
 using GuardianEye.Lens.Health.Services;
 using GuardianEye.Lens.Health.Tools;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace GuardianEye.Tests;
 
@@ -89,20 +90,20 @@ public class MemberIsolationTests(DbFixture fx)
 
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                Tools.SearchHealthRecords(owner.Name)
-            );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() => Tools.SearchHealthRecords(owner.Name));
+            await Assert.ThrowsAsync<McpException>(() =>
                 Tools.GetCurrentHealthList("medications", owner.Name)
             );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                Tools.ListHealthDocuments(owner.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => Tools.ListHealthDocuments(owner.Name));
             // Even a standard record cannot be fetched by id without a grant, and the refusal does not say whether it exists.
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var refused = await Assert.ThrowsAsync<McpException>(() =>
                 Tools.GetHealthRecord(observationId.ToString())
             );
-            Assert.Equal("No such record that you may see.", refused.Message);
+            Assert.Contains(
+                "No health record with that id exists that you may see",
+                refused.Message
+            );
+            Assert.Contains("Use search_health_records", refused.Message);
         }
 
         await using var core = fx.Core();
@@ -150,7 +151,7 @@ public class MemberIsolationTests(DbFixture fx)
 
         using (DbFixture.As(stranger.Login))
         {
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 Tools.ImportHealthFile(file, provider.Name, owner.Name)
             );
             // Sharing someone else's records with a third person is refused, and no grant is created.
@@ -182,7 +183,7 @@ public class MemberIsolationTests(DbFixture fx)
         {
             Assert.Contains("Systolic", await Tools.SearchHealthRecords(owner.Name));
             // Being shared with is one way: the friend still cannot read a third member, who shared nothing.
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 Tools.GetCurrentHealthList("medications", stranger.Name)
             );
         }
@@ -224,7 +225,7 @@ public class MemberIsolationTests(DbFixture fx)
                 "Synthetic sensitive datum",
                 firstRecords.RootElement.GetRawText()
             );
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 Tools.GetHealthRecord(firstSensitiveId.ToString())
             );
             using var visiblePeople = JsonDocument.Parse(await Tools.ListHealthPeople());
@@ -261,7 +262,7 @@ public class MemberIsolationTests(DbFixture fx)
                 "Synthetic sensitive datum",
                 secondRecords.RootElement.GetRawText()
             );
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<McpException>(() =>
                 Tools.GetHealthRecord(secondSensitiveId.ToString())
             );
         }
@@ -300,17 +301,13 @@ public class MemberIsolationTests(DbFixture fx)
 
         // Revoking the reverse grant removes first's access to second on the next request.
         using (DbFixture.As(first.Login))
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                Tools.SearchHealthRecords(second.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => Tools.SearchHealthRecords(second.Name));
 
         // Revoking the sensitive grant removes second's access to first on the next request.
         using (DbFixture.As(first.Login))
             await Tools.RevokeHealthShare(sensitiveShare);
         using (DbFixture.As(second.Login))
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-                Tools.SearchHealthRecords(first.Name)
-            );
+            await Assert.ThrowsAsync<McpException>(() => Tools.SearchHealthRecords(first.Name));
     }
 
     [DbFact]
@@ -326,7 +323,7 @@ public class MemberIsolationTests(DbFixture fx)
             await Assert.ThrowsAnyAsync<Exception>(() =>
                 Tools.GetHealthRecord(observationId.ToString())
             );
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Tools.ListHealthShares());
+            await Assert.ThrowsAsync<McpException>(() => Tools.ListHealthShares());
         }
     }
 }
