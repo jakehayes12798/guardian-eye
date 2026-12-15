@@ -35,6 +35,11 @@ public static class HealthServiceCollectionExtensions
             documentRoot,
             documentFiles
         ));
+        services.TryAddSingleton(sp => new CallRecordingService(
+            sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
+            documentRoot,
+            documentFiles ?? new DocumentFiles()
+        ));
         return services;
     }
 

@@ -1,6 +1,8 @@
 # Encrypt the GuardianEye document store
 
 The Pets and Health Lenses and the Gateway can encrypt retained source documents with a shared key.
+Call recordings are always stored encrypted: importing one is refused until this key is configured.
+`--encrypt-document-store` and `--verify-document-store` cover recordings as well as documents.
 Existing database references, SHA-256 digests of the original bytes, and deduplication continue to work.
 Document metadata remains in PostgreSQL. Run the host and encrypted backups with their existing disk
 protection. Pending files are plaintext staging inputs until a successful import.
