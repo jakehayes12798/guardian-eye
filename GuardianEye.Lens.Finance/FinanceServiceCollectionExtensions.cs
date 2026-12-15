@@ -42,12 +42,8 @@ public static class FinanceServiceCollectionExtensions
             config["Gateway:PublicUrl"] ?? "http://127.0.0.1:5180"
         ));
 
-        // The service has no user profile to hold the machine-account token, so a locked-down settings file may carry it into this process.
-        if (
-            config["GuardianEye:Plaid:BwsAccessToken"] is { Length: > 0 } token
-            && string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("BWS_ACCESS_TOKEN"))
-        )
-            System.Environment.SetEnvironmentVariable("BWS_ACCESS_TOKEN", token);
+        // The service has no user profile to hold the machine-account token, so a locked-down settings file carries the gateway's own token into this process.
+        BwsAccessToken.Apply(config);
         var options = PlaidLinkOptions.From(config);
         services.AddSingleton(options);
         services.AddSingleton<PlaidLinkStore>();

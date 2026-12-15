@@ -1,6 +1,6 @@
 # Secrets resolved via Bitwarden Secrets Manager, not an unlocked CLI session
 
-- Status: Accepted
+- Status: Accepted (amended by [ADR-0025](0025-gateway-secrets-access.md): the gateway now has its own, narrower machine account)
 
 Every secret GuardianEye needs — each Lens's own provider credentials (FirstEnergy,
 Plaid, ...) and the Gateway's own bearer token that authenticates incoming client
