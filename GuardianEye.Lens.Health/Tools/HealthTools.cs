@@ -1557,10 +1557,11 @@ public partial class HealthTools(
             );
         });
 
+    /// <summary>Previews or merges providers for subjects the caller can manage, when their resource histories do not overlap.</summary>
     [
         McpServerTool(Name = "merge_health_providers"),
         Description(
-            "LOCAL ONLY. Folds a duplicate or leftover provider (from) into the one to keep (into): its records, sync history and connections move to the kept provider and the duplicate is removed. from and into are exact names or ids (see list_health_providers with includeTestEntries to find leftovers). Without confirm=true it only reports what would move, so show that to the person first. It refuses when both providers have a connection for the same person, and the kept provider's sensitivity can only go up, never down."
+            "LOCAL ONLY. Folds a duplicate or leftover provider (from) into the one to keep (into): its records, sync history and connections move to the kept provider and the duplicate is removed. from and into are exact names or ids (see list_health_providers with includeTestEntries to find leftovers). Without confirm=true it only reports what would move, so show that to the person first. Requires management rights on every affected subject. It refuses overlapping resource histories or duplicate connections, and the kept provider's sensitivity can only go up."
         )
     ]
     public Task<string> MergeHealthProviders(string from, string into, bool confirm = false) =>
@@ -1573,12 +1574,22 @@ public partial class HealthTools(
                 );
             var hh = await access.HouseholdIdAsync();
             await using var db = await dbFactory.CreateDbContextAsync();
+            await using var tx = await db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.RepeatableRead
+            );
             var source = await ProviderLookup.RequireAsync(db, hh, from);
             var target = await ProviderLookup.RequireAsync(db, hh, into);
             if (source.Id == target.Id)
                 throw new HealthToolException(
                     $"'{from}' and '{into}' are the same provider ('{source.Name}', id {source.Id}), so there is nothing to merge. Give two different providers."
                 );
+            await DemandProviderManagementAsync(
+                db,
+                caller,
+                "merge_health_providers",
+                source.Id,
+                target.Id
+            );
             var usage = await ProviderUsageAsync(db, source.Id);
             var targetPeople = await db
                 .HealthConnections.Where(c => c.ProviderId == target.Id)
@@ -1591,10 +1602,23 @@ public partial class HealthTools(
                 throw new HealthToolException(
                     $"Both '{source.Name}' and '{target.Name}' have a connection for the same {clashes} person(s), and a person can have only one connection per provider. Nothing was changed. Next step: decide which connection to keep and reconnect with start_health_connection once the duplicate is resolved."
                 );
+            if (
+                await db.Resources.AnyAsync(r =>
+                    r.ProviderId == source.Id
+                    && db.Resources.Any(other =>
+                        other.ProviderId == target.Id
+                        && other.SubjectId == r.SubjectId
+                        && other.ResourceType == r.ResourceType
+                        && other.FhirId == r.FhirId
+                    )
+                )
+            )
+                throw new HealthToolException(
+                    $"'{source.Name}' and '{target.Name}' have overlapping resource histories for the same person and FHIR record. Nothing was changed. Reconcile the versions on the home server before retrying the provider merge."
+                );
             var sensitivity = Sensitivity.Max(target.DefaultSensitivity, source.DefaultSensitivity);
             if (confirm)
             {
-                await using var tx = await db.Database.BeginTransactionAsync();
                 await db
                     .Resources.Where(r => r.ProviderId == source.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(r => r.ProviderId, target.Id));
@@ -1635,6 +1659,7 @@ public partial class HealthTools(
             );
         });
 
+    /// <summary>Previews or deletes an unused provider after checking access to its usage.</summary>
     [
         McpServerTool(Name = "delete_health_provider"),
         Description(
@@ -1651,7 +1676,11 @@ public partial class HealthTools(
                 );
             var hh = await access.HouseholdIdAsync();
             await using var db = await dbFactory.CreateDbContextAsync();
+            await using var tx = await db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.RepeatableRead
+            );
             var found = await ProviderLookup.RequireAsync(db, hh, provider);
+            await DemandProviderManagementAsync(db, caller, "delete_health_provider", found.Id);
             var usage = await ProviderUsageAsync(db, found.Id);
             if (usage.Resources + usage.IngestRuns + usage.Connections > 0)
                 throw new HealthToolException(
@@ -1660,6 +1689,7 @@ public partial class HealthTools(
             if (confirm)
             {
                 await db.Providers.Where(p => p.Id == found.Id).ExecuteDeleteAsync();
+                await tx.CommitAsync();
                 Log.Information("Deleted unused health provider {Provider}", found.Id);
             }
             return Ser(
@@ -1673,6 +1703,41 @@ public partial class HealthTools(
                 }
             );
         });
+
+    private async Task DemandProviderManagementAsync(
+        HealthDbContext db,
+        Caller caller,
+        string tool,
+        params Guid[] providerIds
+    )
+    {
+        var subjects = await db
+            .Resources.Where(r => r.ProviderId.HasValue && providerIds.Contains(r.ProviderId.Value))
+            .Select(r => r.SubjectId)
+            .Union(
+                db.IngestRuns.Where(r =>
+                        r.ProviderId.HasValue && providerIds.Contains(r.ProviderId.Value)
+                    )
+                    .Select(r => r.SubjectId)
+            )
+            .Union(
+                db.HealthConnections.Where(c => providerIds.Contains(c.ProviderId))
+                    .Select(c => c.SubjectId)
+            )
+            .ToArrayAsync();
+        await using var core = await coreFactory.CreateDbContextAsync();
+        foreach (var subject in subjects)
+        {
+            if (caller.PersonId is { } me && await AccessService.CanManageAsync(core, me, subject))
+                continue;
+            await access.LogAsync(caller, subject, tool, "denied", 0);
+            throw new UnauthorizedAccessException(
+                "Provider maintenance would affect records you cannot manage. Only a person or their active guardian can manage those records. Choose providers used only by people you manage and retry."
+            );
+        }
+        foreach (var subject in subjects)
+            await access.LogReadAsync(caller, subject, tool, 0);
+    }
 
     private static async Task<(int Resources, int IngestRuns, int Connections)> ProviderUsageAsync(
         HealthDbContext db,

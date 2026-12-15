@@ -33,10 +33,15 @@ public class ProviderMaintenanceTests(DbFixture fx)
         return p;
     }
 
-    private async Task Use(Guid person, Provider provider, bool connect = true)
+    private async Task Use(
+        Guid person,
+        Provider provider,
+        bool connect = true,
+        string? resourceId = null
+    )
     {
         await using var db = fx.Health();
-        var fhirId = Guid.NewGuid().ToString("N");
+        var fhirId = resourceId ?? Guid.NewGuid().ToString("N");
         db.Resources.Add(
             new HealthResource
             {
@@ -155,6 +160,81 @@ public class ProviderMaintenanceTests(DbFixture fx)
         Assert.Contains("Nothing was changed", error.Message);
         Assert.True(await Exists(duplicate));
         Assert.Equal((1, 1, 1), await CountsFor(duplicate));
+    }
+
+    /// <summary>Preview and confirmation require management of everyone affected, including the kept provider's subjects.</summary>
+    [DbFact]
+    public async Task Merge_hides_usage_and_audits_denials_for_both_providers()
+    {
+        var caller = fx.NewPerson();
+        var other = fx.NewPerson();
+        var own = await NewProvider("Caller clinic");
+        var foreign = await NewProvider("Other clinic");
+        await Use(caller.Id, own, connect: false);
+        await Use(other.Id, foreign, connect: false);
+        using var _ = DbFixture.As(caller.Login);
+
+        foreach (var (source, target) in new[] { (own, foreign), (foreign, own) })
+        foreach (var confirm in new[] { false, true })
+        {
+            var error = await Assert.ThrowsAsync<McpException>(() =>
+                Tools.MergeHealthProviders(source.Id.ToString(), target.Id.ToString(), confirm)
+            );
+            Assert.Contains("Only a person or their active guardian", error.Message);
+            Assert.DoesNotContain(other.Name, error.Message);
+            Assert.DoesNotContain(foreign.Name, error.Message);
+        }
+        var delete = await Assert.ThrowsAsync<McpException>(() =>
+            Tools.DeleteHealthProvider(foreign.Id.ToString(), confirm: false)
+        );
+        Assert.Contains("Only a person or their active guardian", delete.Message);
+        Assert.DoesNotContain(foreign.Name, delete.Message);
+
+        await using var core = fx.Core();
+        Assert.Equal(
+            4,
+            await core.AccessLog.CountAsync(entry =>
+                entry.CallerPersonId == caller.Id
+                && entry.SubjectId == other.Id
+                && entry.Tool == "merge_health_providers"
+                && entry.Outcome == "denied"
+                && entry.Count == 0
+            )
+        );
+        Assert.True(
+            await core.AccessLog.AnyAsync(entry =>
+                entry.CallerPersonId == caller.Id
+                && entry.SubjectId == other.Id
+                && entry.Tool == "delete_health_provider"
+                && entry.Outcome == "denied"
+                && entry.Count == 0
+            )
+        );
+        Assert.Equal((1, 1, 0), await CountsFor(own));
+        Assert.Equal((1, 1, 0), await CountsFor(foreign));
+    }
+
+    /// <summary>Overlapping resource histories are rejected even for providers without portal connections.</summary>
+    [DbFact]
+    public async Task Merge_refuses_overlapping_resource_histories_without_moving_records()
+    {
+        var me = fx.NewPerson();
+        var duplicate = await NewProvider("Overlapping duplicate");
+        var keep = await NewProvider("Overlapping keeper");
+        await Use(me.Id, duplicate, connect: false, resourceId: "synthetic-shared");
+        await Use(me.Id, keep, connect: false, resourceId: "synthetic-shared");
+        using var _ = DbFixture.As(me.Login);
+        foreach (var confirm in new[] { false, true })
+        {
+            var error = await Assert.ThrowsAsync<McpException>(() =>
+                Tools.MergeHealthProviders(duplicate.Name, keep.Name, confirm)
+            );
+            Assert.Contains("overlapping resource histories", error.Message);
+            Assert.Contains("Nothing was changed", error.Message);
+        }
+        Assert.True(await Exists(duplicate));
+        Assert.Equal((1, 1, 0), await CountsFor(duplicate));
+        Assert.Equal((1, 1, 0), await CountsFor(keep));
     }
 
     [DbFact]
