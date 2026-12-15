@@ -184,6 +184,7 @@ public static class GatewayPolicy
         "get_guardianeye_version",
         "list_mobile_devices",
         "get_mobile_authority",
+        "list_call_recordings",
     ];
     private static readonly HashSet<string> WriteTools =
     [
@@ -215,13 +216,15 @@ public static class GatewayPolicy
         "start_plaid_link",
         "start_credit_report_import",
         "delete_credit_report",
+        "delete_call_recording",
     ];
 
     // start_health_connection is remote by design (ADR-0019): it only hands back a sign-in link, for a person the caller may connect.
     // start_plaid_link is remote by the same reasoning: it only hands back a Plaid Link address for a person the caller may link, and sync_finance_item only refreshes data the caller may already read.
     // start_credit_report_import only returns a short-lived, single-use upload URL. Credit-report deletion is allowed only for the person or an active guardian.
+    // list_call_recordings returns metadata only and delete_call_recording is limited to the person, their active guardians and the household for pets; neither returns or plays audio.
     // export_pet_fhir is remote by design: it is a read-only view of the same pet records that get_pet_record exposes.
-    // Never remote: import_document and import_health_file (they read files on the host PC), import_pet_portal_records (it writes a user-supplied portal snapshot locally), extract_pet_pdf_records, list_pet_extraction_candidates, approve_pet_extraction_candidate and reject_pet_extraction_candidate (extraction reads a file on the host PC and approval writes medical records, ADR-0026), share_health_data, add_health_provider, merge_health_providers and delete_health_provider (they widen access, add sources, or rewrite or remove household-wide provider records),
+    // Never remote: import_document, import_health_file and import_call_recording (they read files on the host PC), import_pet_portal_records (it writes a user-supplied portal snapshot locally), extract_pet_pdf_records, list_pet_extraction_candidates, approve_pet_extraction_candidate and reject_pet_extraction_candidate (extraction reads a file on the host PC and approval writes medical records, ADR-0026), share_health_data, add_health_provider, merge_health_providers and delete_health_provider (they widen access, add sources, or rewrite or remove household-wide provider records),
     // and every medical-record edit and delete tool. Reminder lifecycle tools only change the separate reminder state. Health tools only ever return what the caller's linked person may see (ADR-0017).
 
     public static string? AccessOf(ClaimsPrincipal? user) => user?.FindFirst(AccessClaim)?.Value;

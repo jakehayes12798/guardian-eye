@@ -168,6 +168,54 @@ namespace GuardianEye.Data.Migrations
                     b.ToTable("data_subject", "core");
                 });
 
+            modelBuilder.Entity("GuardianEye.Data.CallRecording", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("CalledAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("CapturedHow").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<string>("ConsentNote").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("ContentType").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
+                    b.Property<string>("Counterparty").HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("Direction").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<int?>("DurationSeconds").HasColumnType("integer");
+                    b.Property<DateOnly?>("ExpiresOn").HasColumnType("date");
+                    b.Property<string>("FileName").IsRequired().HasMaxLength(255).HasColumnType("character varying(255)");
+                    b.Property<Guid>("HouseholdId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("ImportedAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("ImportedBy").IsRequired().HasMaxLength(400).HasColumnType("character varying(400)");
+                    b.Property<string>("Notes").HasMaxLength(2000).HasColumnType("character varying(2000)");
+                    b.Property<string>("Sha256").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+                    b.Property<long>("SizeBytes").HasColumnType("bigint");
+                    b.Property<string>("Source").HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("StoragePath").IsRequired().HasMaxLength(1000).HasColumnType("character varying(1000)");
+                    b.Property<Guid>("SubjectId").HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasIndex("HouseholdId", "Sha256").IsUnique();
+                    b.HasIndex("SubjectId", "CalledAt");
+                    b.ToTable("call_recording", "core");
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.CallRecordingAuditEntry", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("Action").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<string>("Actor").IsRequired().HasMaxLength(400).HasColumnType("character varying(400)");
+                    b.Property<DateTimeOffset>("At").HasColumnType("timestamp with time zone");
+                    b.Property<Guid?>("CallerPersonId").HasColumnType("uuid");
+                    b.Property<Guid>("HouseholdId").HasColumnType("uuid");
+                    b.Property<string>("Origin").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<Guid>("RecordingId").HasColumnType("uuid");
+                    b.Property<string>("RequestId").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
+                    b.Property<string>("Sha256").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+                    b.Property<long>("SizeBytes").HasColumnType("bigint");
+                    b.Property<Guid>("SubjectId").HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasIndex("HouseholdId");
+                    b.HasIndex("RecordingId");
+                    b.HasIndex("SubjectId");
+                    b.ToTable("call_recording_audit", "core");
+                });
+
             modelBuilder.Entity("GuardianEye.Data.CareReminder", b =>
                 {
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
@@ -386,6 +434,20 @@ namespace GuardianEye.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("source_document", "core");
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.CallRecording", b =>
+                {
+                    b.HasOne("GuardianEye.Data.Household", null).WithMany().HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("GuardianEye.Data.DataSubject", null).WithMany().HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict).IsRequired();
+                });
+
+            modelBuilder.Entity("GuardianEye.Data.CallRecordingAuditEntry", b =>
+                {
+                    b.HasOne("GuardianEye.Data.Household", null).WithMany().HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Restrict).IsRequired();
                 });
 
             modelBuilder.Entity("GuardianEye.Data.CareReminder", b =>

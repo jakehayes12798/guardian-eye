@@ -70,6 +70,19 @@ Links bank accounts through Plaid and keeps balances and transactions in the `fi
 
 A person can also import a manually obtained Equifax, Experian or TransUnion credit report: `start_credit_report_import` returns a one-use upload link, the page shows redacted extracted text for review, and only the reviewed text is kept as a snapshot (the PDF is never retained). `list_credit_reports`, `get_credit_report_data`, `search_credit_report_data` and `delete_credit_report` read and remove snapshots, and the Finance read tools remind when the newest report is at least 90 days past its as-of date.
 
+### Call recordings (`GuardianEye.Lens.Health` tools, `GuardianEye.Data` service)
+
+Phone call recordings are kept with the person or pet they concern. Put a `.m4a`, `.mp3` or `.wav` file in the
+`Pending` folder and ask the local Claude Code to run `import_call_recording` (host only, never remote). The file's
+header is checked, not just its extension, and its duration is read from that header. The audio is stored encrypted under
+`<DocumentRoot>\recordings`, so the import is refused until `GuardianEye:Documents:EncryptionKeySecretId` is set. The
+metadata (who, counterparty, call time, direction, how it was captured, a consent note, an optional expiry date) lives in
+`core.call_recording`. `list_call_recordings` and `delete_call_recording` also work from the phone, and no tool returns audio.
+Recordings are their own access domain: a person's recordings are visible to that person and their guardians, and to
+others only through a `recordings` grant, so a health share never includes them. Pet recordings are visible to the whole household, as other pet records are.
+Recording consent differs by place; the consent note is yours to keep, and a missing note never blocks an import. See
+[docs/call-recordings.md](docs/call-recordings.md).
+
 ### Media Lens (`GuardianEye.Lens.Media`)
 
 The Media Lens adds optional, read-only Immich search tools to the authenticated Gateway. When configured, `search_media` uses the caller's own Immich API key (with `asset.read`) for natural-language search and returns compact metadata; `get_media_link` returns a signed-in Immich viewer URL. It never sends media bytes through MCP. Immich is not required to run the Gateway unless `GuardianEye:Media:Immich:BaseUrl` is configured. See [the media architecture](docs/architecture/household-media-library-and-sharing.md) for per-user key setup and prototype boundaries.

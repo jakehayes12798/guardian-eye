@@ -252,7 +252,7 @@ DO $$ DECLARE t record; BEGIN
       EXECUTE format('GRANT SELECT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
       CONTINUE;
     END IF;
-    IF t.tablename IN ('change_log', 'grant_event', 'access_log', 'monitor_event') THEN
+    IF t.tablename IN ('change_log', 'grant_event', 'access_log', 'monitor_event', 'call_recording_audit') THEN
       EXECUTE format('GRANT SELECT, INSERT ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
     ELSE
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I.%I TO __ROLE__', t.schemaname, t.tablename);
@@ -261,6 +261,7 @@ DO $$ DECLARE t record; BEGIN
 END $$;
 GRANT DELETE ON pets.pet_alias TO __ROLE__;
 GRANT DELETE ON finance.credit_report TO __ROLE__;
+GRANT DELETE ON core.call_recording TO __ROLE__;
 '@
 $sql = $sql.Replace('__ROLE__', $DbRole).Replace('__PASSWORD__', $newPassword).Replace('__DB__', $dbName)
 $adminPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminSecure))
@@ -314,6 +315,10 @@ if (Test-Path $docRoot) {
             Set-GuardianEyePrivateFolderAcl -Path $dir -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
         }
     }
+    # Call recordings: the local Lens imports them into this folder and the gateway deletes them when asked from the phone, so both accounts modify it.
+    $recordings = Join-Path $docRoot 'recordings'
+    New-Item -ItemType Directory -Force $recordings | Out-Null
+    Set-GuardianEyePrivateFolderAcl -Path $recordings -InteractiveAccount $InteractiveAcct -InteractiveAccess M -ServiceAccount $ServiceAcct -ServiceAccess M
 }
 
 # --== Start and check ==-- #

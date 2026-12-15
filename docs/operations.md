@@ -12,7 +12,7 @@ This guide describes the operational behavior and recovery steps for a GuardianE
 | Auth0 | Signs people in (Google) and issues tokens | Tenant `<auth0-tenant>.auth0.com` |
 | Pets Lens (local) | The same tools for Claude Code on the host, no sign-in | Published to `<PetsLensDir>` |
 | Health Lens (local) | Health tools for Claude Code on the host, including the local-only import and sharing tools | Published to `<HealthLensDir>` |
-| Document store | Original PDFs, named by SHA-256 hash | `<DocumentRoot>` (`Pending`, `Processed`, `pets`, `health`) |
+| Document store | Original PDFs and call recordings, named by SHA-256 hash | `<DocumentRoot>` (`Pending`, `Processed`, `pets`, `health`, `recordings`) |
 | Backups | Nightly dump plus encrypted off-site copy | `<LocalBackupDir>` and Google Drive folder `<backup-folder>` |
 
 How a phone question flows: phone AI app, then Auth0 sign-in, then Funnel, then the gateway (checks the token and the allow-list), then the Pets tools, then PostgreSQL.

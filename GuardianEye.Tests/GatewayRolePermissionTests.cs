@@ -31,4 +31,49 @@ public sealed class GatewayRolePermissionTests
             StringComparison.Ordinal
         );
     }
+
+    /// <summary>Confirms the service role can delete a call recording row but can only add to the append-only recording audit.</summary>
+    [Fact]
+    public void Installer_lets_the_service_delete_recordings_but_only_append_to_their_audit()
+    {
+        var repositoryRoot = Path.GetFullPath(
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")
+        );
+        var installer = File.ReadAllText(
+            Path.Combine(repositoryRoot, "scripts", "install-gateway-service.ps1")
+        );
+        const string grant = "GRANT DELETE ON core.call_recording TO __ROLE__;";
+
+        var revokeIndex = installer.IndexOf(
+            "REVOKE ALL ON %I.%I FROM __ROLE__",
+            StringComparison.Ordinal
+        );
+        var grantIndex = installer.IndexOf(grant, StringComparison.Ordinal);
+
+        Assert.True(grantIndex > revokeIndex && revokeIndex >= 0);
+        Assert.Contains("'call_recording_audit') THEN", installer, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "GRANT DELETE ON core TO __ROLE__",
+            installer,
+            StringComparison.Ordinal
+        );
+    }
+
+    /// <summary>Confirms the installer gives the service and the interactive account modify access to the recordings folder.</summary>
+    [Fact]
+    public void Installer_grants_both_accounts_modify_access_to_the_recordings_folder()
+    {
+        var repositoryRoot = Path.GetFullPath(
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..")
+        );
+        var installer = File.ReadAllText(
+            Path.Combine(repositoryRoot, "scripts", "install-gateway-service.ps1")
+        );
+
+        Assert.Contains("Join-Path $docRoot 'recordings'", installer, StringComparison.Ordinal);
+        Assert.Matches(
+            @"Set-GuardianEyePrivateFolderAcl -Path \$recordings -InteractiveAccount \$InteractiveAcct -InteractiveAccess M -ServiceAccount \$ServiceAcct -ServiceAccess M",
+            installer
+        );
+    }
 }
