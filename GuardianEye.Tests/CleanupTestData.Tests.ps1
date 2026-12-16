@@ -32,9 +32,16 @@ try {
     # even with the 'Stop' preference (Windows PowerShell 5.1 would otherwise throw).
     $failing = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
     if (-not $failing) { $failing = (Get-Command powershell).Source }
-    $result = Test-DumpReadable -PgRestore $failing -Path (Join-Path $root 'guardianeye-good.dump')
+    $result = Test-DumpReadable -PgRestore $failing -Path (Join-Path $root 'guardianeye-good.dump') -Database 'guardianeye'
     Assert-That ($result -eq $false) 'A failing native pg_restore was not reported as unreadable.'
     Assert-That ($ErrorActionPreference -eq 'Stop') 'Test-DumpReadable did not restore the error preference.'
+
+    # The backup must come from the database being cleaned: the dbname header is parsed and a different database never counts.
+    $header = @(';', '; Archive created at 2026-01-01 00:00:00', ';     dbname: guardianeye', ';     TOC Entries: 384')
+    Assert-That ((Get-DumpDatabaseName -ListOutput $header) -eq 'guardianeye') 'The dump database name was not read from the header.'
+    Assert-That ($null -eq (Get-DumpDatabaseName -ListOutput @(';', '; no database line here'))) 'A dump with no dbname line was given a database name.'
+    $otherDbReadable = { param($file) (Get-DumpDatabaseName -ListOutput @(';     dbname: other_db')) -ceq 'guardianeye' }
+    Assert-That ($null -eq (Get-RecentBackup -Dir $root -MaxAgeHours 24 -IsReadable $otherDbReadable)) 'A dump of a different database was accepted as the backup.'
 
     # The apply decision: no -Apply never commits, only the exact database name does.
     Assert-That ((Resolve-ApplyDecision -Apply $false -Typed 'guardianeye' -Database 'guardianeye') -eq 'DryRunOnly') 'A dry run was allowed to commit.'
@@ -53,5 +60,6 @@ finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+$global:LASTEXITCODE = 0
 if ($failures.Count -gt 0) { throw ("Cleanup safety gate tests failed:`n" + ($failures -join "`n")) }
 Write-Host 'Cleanup safety gate tests passed.'

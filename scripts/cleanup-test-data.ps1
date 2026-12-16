@@ -80,9 +80,9 @@ if ($Apply) {
     if (-not (Test-Path $pgRestore)) {
         throw "pg_restore.exe was not found next to psql at '$pgRestore', so the backup cannot be checked, and -Apply deletes data. Next step: pass -PgBin with a PostgreSQL bin folder that contains pg_restore.exe."
     }
-    $backup = Get-RecentBackup -Dir $BackupDir -MaxAgeHours $MaxBackupAgeHours -IsReadable { param($file) Test-DumpReadable -PgRestore $pgRestore -Path $file }
+    $backup = Get-RecentBackup -Dir $BackupDir -MaxAgeHours $MaxBackupAgeHours -IsReadable { param($file) Test-DumpReadable -PgRestore $pgRestore -Path $file -Database $Database }
     if (-not $backup) {
-        throw "No usable dump newer than $MaxBackupAgeHours hours was found in '$BackupDir' (a dump must be non-empty and readable by pg_restore --list), and -Apply deletes data. Next step: run .\scripts\backup-guardianeye.ps1 -SkipUpload, then run this again."
+        throw "No usable dump newer than $MaxBackupAgeHours hours was found in '$BackupDir' (a dump must be non-empty, readable by pg_restore --list, and taken from the database '$Database' that is being cleaned), and -Apply deletes data. Next step: run .\scripts\backup-guardianeye.ps1 -SkipUpload for this database, then run this again. If '$Database' is not the database that script backs up, take a pg_dump of it with -Fc and save it as guardianeye-<date>.dump in '$BackupDir'."
     }
     Write-Host "Backup found: $($backup.FullName) ($($backup.LastWriteTime))"
 }

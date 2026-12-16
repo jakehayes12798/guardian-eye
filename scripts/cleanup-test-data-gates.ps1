@@ -7,20 +7,34 @@
   typed confirmation matches, and whether the SQL is wrapped to commit or to roll back. They never touch the database.
 #>
 
+function Get-DumpDatabaseName {
+    <#
+    .SYNOPSIS  The database a dump was taken from, read from the "dbname:" line of `pg_restore --list` output, or $null when absent.
+    .PARAMETER ListOutput  The lines `pg_restore --list` printed.
+    #>
+    param([string[]]$ListOutput)
+    foreach ($line in $ListOutput) {
+        if ($line -match '^;\s+dbname:\s*(.+?)\s*$') { return $Matches[1] }
+    }
+    return $null
+}
+
 function Test-DumpReadable {
     <#
-    .SYNOPSIS  True when pg_restore can read the table of contents of the dump.
+    .SYNOPSIS  True when pg_restore can read the dump and the dump was taken from the database that is about to be cleaned.
     .PARAMETER PgRestore  Path to pg_restore.
     .PARAMETER Path       The dump file to check.
+    .PARAMETER Database   The database the cleanup targets; a dump of any other database does not count as its backup.
     #>
-    param([string]$PgRestore, [string]$Path)
+    param([string]$PgRestore, [string]$Path, [string]$Database)
     # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop', so relax it for this one call.
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & $PgRestore --list $Path 2>$null | Out-Null }
+    try { $listing = & $PgRestore --list $Path 2>$null }
     catch { return $false }
     finally { $ErrorActionPreference = $previous }
-    return ($LASTEXITCODE -eq 0)
+    if ($LASTEXITCODE -ne 0) { return $false }
+    return ((Get-DumpDatabaseName -ListOutput $listing) -ceq $Database)
 }
 
 function Get-RecentBackup {
