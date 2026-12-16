@@ -28,10 +28,10 @@ public partial class PetsTools
             return Ser(
                 clinics.Select(c => new
                 {
-                    c.Id,
-                    c.Name,
-                    c.PortalAddress,
-                    c.PortalKind,
+                    id = c.Id,
+                    name = c.Name,
+                    portalAddress = c.PortalAddress,
+                    portalKind = c.PortalKind,
                 })
             );
         });
@@ -60,10 +60,10 @@ public partial class PetsTools
                 return Ser(
                     new
                     {
-                        existing.Id,
-                        existing.Name,
-                        existing.PortalAddress,
-                        existing.PortalKind,
+                        id = existing.Id,
+                        name = existing.Name,
+                        portalAddress = existing.PortalAddress,
+                        portalKind = existing.PortalKind,
                         created = false,
                         note = existing.PortalAddress == address
                             ? "This clinic was already saved."
@@ -84,10 +84,10 @@ public partial class PetsTools
             return Ser(
                 new
                 {
-                    clinic.Id,
-                    clinic.Name,
-                    clinic.PortalAddress,
-                    clinic.PortalKind,
+                    id = clinic.Id,
+                    name = clinic.Name,
+                    portalAddress = clinic.PortalAddress,
+                    portalKind = clinic.PortalKind,
                     created = true,
                 }
             );
@@ -131,10 +131,10 @@ public partial class PetsTools
             return Ser(
                 new
                 {
-                    c.Id,
-                    c.Name,
-                    c.PortalAddress,
-                    c.PortalKind,
+                    id = c.Id,
+                    name = c.Name,
+                    portalAddress = c.PortalAddress,
+                    portalKind = c.PortalKind,
                 }
             );
         });
