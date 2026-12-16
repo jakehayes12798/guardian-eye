@@ -8,6 +8,9 @@ public static class ClinicPortalAddress
     /// <summary>The longest address that is stored.</summary>
     public const int MaxLength = 500;
 
+    /// <summary>The longest portal kind the clinic table can store.</summary>
+    public const int MaxKindLength = 50;
+
     /// <summary>Validates an address and returns it in its standard form.</summary>
     /// <param name="address">The address the caller supplied.</param>
     /// <returns>The standard form of the address: https, lower-case host, no trailing space.</returns>
@@ -49,5 +52,21 @@ public static class ClinicPortalAddress
                 $"The portal address becomes {normalized.Length} characters once special characters are encoded; the limit is {MaxLength}. Next step: use a shorter link with plain letters and digits in the path."
             );
         return normalized;
+    }
+
+    /// <summary>Trims a portal kind such as "Shepherd" and refuses one the clinic table cannot store.</summary>
+    /// <param name="kind">What the caller passed; null or blank means no kind.</param>
+    /// <returns>The trimmed kind, or null when there is none.</returns>
+    /// <exception cref="ToolException">The kind is longer than <see cref="MaxKindLength">MaxKindLength</see> characters.</exception>
+    public static string? NormalizeKind(string? kind)
+    {
+        var text = kind?.Trim();
+        if (string.IsNullOrEmpty(text))
+            return null;
+        if (text.Length > MaxKindLength)
+            throw new ToolException(
+                $"The portal kind is {text.Length} characters; the limit is {MaxKindLength}. Next step: use a short label such as Shepherd, or leave it out."
+            );
+        return text;
     }
 }

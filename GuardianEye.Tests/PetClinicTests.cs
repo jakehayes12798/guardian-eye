@@ -71,6 +71,28 @@ public class ClinicPortalAddressTests
         Assert.Contains("Next step", error.Message);
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("   ", null)]
+    [InlineData("  Shepherd  ", "Shepherd")]
+    public void A_portal_kind_is_trimmed_and_a_blank_one_means_none(
+        string? input,
+        string? expected
+    ) => Assert.Equal(expected, ClinicPortalAddress.NormalizeKind(input));
+
+    [Fact]
+    public void A_portal_kind_at_the_storage_limit_is_accepted_and_one_over_is_rejected()
+    {
+        var atLimit = new string('k', ClinicPortalAddress.MaxKindLength);
+
+        Assert.Equal(atLimit, ClinicPortalAddress.NormalizeKind(atLimit));
+        var error = Assert.Throws<ToolException>(() =>
+            ClinicPortalAddress.NormalizeKind(atLimit + "k")
+        );
+        Assert.Contains("limit is 50", error.Message);
+        Assert.Contains("Next step", error.Message);
+    }
+
     [Fact]
     public void An_address_over_the_length_limit_is_rejected()
     {

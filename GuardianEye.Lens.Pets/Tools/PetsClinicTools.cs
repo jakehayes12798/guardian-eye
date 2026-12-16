@@ -15,6 +15,8 @@ namespace GuardianEye.Lens.Pets.Tools;
 /// </summary>
 public partial class PetsTools
 {
+    /// <summary>Lists the household's veterinary clinics with the address of each online pet portal.</summary>
+    /// <returns>A JSON array of clinics, each with its id, name, portal address and portal kind.</returns>
     [
         McpServerTool(Name = "list_pet_clinics", ReadOnly = true),
         Description(
@@ -36,6 +38,12 @@ public partial class PetsTools
             );
         });
 
+    /// <summary>Saves a veterinary clinic and the https address of its online pet portal, reusing a clinic whose name differs only in case or punctuation.</summary>
+    /// <param name="name">The clinic's name as the household writes it.</param>
+    /// <param name="portalAddress">The portal's https address, with no query string or login.</param>
+    /// <param name="portalKind">The kind of portal, for example Shepherd; optional.</param>
+    /// <returns>A JSON object with the clinic and whether it was created; an existing clinic keeps its address and the result says so.</returns>
+    /// <exception cref="ToolException">The name, address or portal kind is empty, unsafe or too long; the message names the cause and the next step.</exception>
     [
         McpServerTool(Name = "add_pet_clinic"),
         Description(
@@ -51,6 +59,7 @@ public partial class PetsTools
     ) => ToolErrors.RunAsync("add_pet_clinic", async () =>
         {
             var address = ClinicPortalAddress.Normalize(portalAddress);
+            var kind = ClinicPortalAddress.NormalizeKind(portalKind);
             var clinicName = CleanName(name);
             var key = NameKey.Normalize(clinicName);
             await using var db = await dbFactory.CreateDbContextAsync();
@@ -76,7 +85,7 @@ public partial class PetsTools
                 Name = clinicName,
                 NameKey = key,
                 PortalAddress = address,
-                PortalKind = string.IsNullOrWhiteSpace(portalKind) ? null : portalKind.Trim(),
+                PortalKind = kind,
             };
             db.Clinics.Add(clinic);
             Audit(db, "create", "clinic", clinic.Id, null, new { }, clinic);
@@ -93,6 +102,13 @@ public partial class PetsTools
             );
         });
 
+    /// <summary>Changes a saved clinic's name, portal address or portal kind; only the fields passed change.</summary>
+    /// <param name="clinic">The clinic's id from list_pet_clinics, or its name.</param>
+    /// <param name="name">A new name, or null to keep it.</param>
+    /// <param name="portalAddress">A new https portal address, or null to keep it.</param>
+    /// <param name="portalKind">A new portal kind; an empty string clears it, null keeps it.</param>
+    /// <returns>A JSON object with the clinic after the change.</returns>
+    /// <exception cref="ToolException">The clinic is unknown, or a new name, address or portal kind is unsafe, too long or already used by another clinic.</exception>
     [
         McpServerTool(Name = "update_pet_clinic"),
         Description(
@@ -124,7 +140,7 @@ public partial class PetsTools
             if (portalAddress is not null)
                 c.PortalAddress = ClinicPortalAddress.Normalize(portalAddress);
             if (portalKind is not null)
-                c.PortalKind = string.IsNullOrWhiteSpace(portalKind) ? null : portalKind.Trim();
+                c.PortalKind = ClinicPortalAddress.NormalizeKind(portalKind);
             c.UpdatedAt = DateTimeOffset.UtcNow;
             Audit(db, "update", "clinic", c.Id, null, before, c);
             await db.SaveChangesAsync();
