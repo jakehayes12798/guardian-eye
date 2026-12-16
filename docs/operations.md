@@ -1,6 +1,6 @@
 # GuardianEye operations guide
 
-This guide describes the operational behavior and recovery steps for a GuardianEye host. Confirm environment-specific settings against the host configuration before making changes.
+This guide describes the operational behavior and recovery steps for a GuardianEye host. Confirm environment-specific settings against the host configuration before making changes. For installing and using the native phone app, see the [household mobile setup guide](household-mobile-setup.md).
 
 ## 1. What is running, and where
 
