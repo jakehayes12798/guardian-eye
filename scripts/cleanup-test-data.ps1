@@ -57,10 +57,10 @@ function Find-Psql {
 
 function Invoke-Cleanup {
     param([string]$Psql, [string]$SqlPath, [bool]$Commit)
-    $body = Get-Content -Raw -LiteralPath $SqlPath
+    $body = Read-Utf8File -Path $SqlPath
     $script = Join-Path ([IO.Path]::GetTempPath()) ("guardianeye-cleanup-{0}.sql" -f [guid]::NewGuid().ToString('N'))
     try {
-        Set-Content -LiteralPath $script -Value (New-CleanupTransactionSql -Body $body -Commit $Commit) -Encoding utf8
+        Write-Utf8NoBomFile -Path $script -Text (New-CleanupTransactionSql -Body $body -Commit $Commit)
         & $Psql -X -v ON_ERROR_STOP=1 -h $PgHost -p $PgPort -U $AdminUser -d $Database -f $script
         if ($LASTEXITCODE -ne 0) {
             throw "psql exited with code $LASTEXITCODE while running the cleanup against '$Database'. Nothing was committed. Next step: read the message above; a wrong password, an unknown database or a stopped PostgreSQL service are the usual causes."

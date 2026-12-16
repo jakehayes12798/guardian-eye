@@ -7,6 +7,29 @@
   typed confirmation matches, and whether the SQL is wrapped to commit or to roll back. They never touch the database.
 #>
 
+function Write-Utf8NoBomFile {
+    <#
+    .SYNOPSIS  Writes text as UTF-8 with no byte-order mark, the same bytes in Windows PowerShell 5.1 and PowerShell 7.
+    .DESCRIPTION  psql reports a byte-order mark as a syntax error at the first statement, and Windows PowerShell 5.1 adds one
+                  with Set-Content -Encoding utf8, so the file handed to psql is written through .NET instead.
+    .PARAMETER Path  The file to create or replace.
+    .PARAMETER Text  The full text of the file.
+    #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Text)
+    [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
+}
+
+function Read-Utf8File {
+    <#
+    .SYNOPSIS  Reads a whole file as UTF-8, with or without a byte-order mark, in every PowerShell version.
+    .DESCRIPTION  Get-Content -Raw reads a file with no mark in the system code page on Windows PowerShell 5.1, which would
+                  corrupt any non-ASCII character in the SQL.
+    .PARAMETER Path  The file to read.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false))
+}
+
 function Get-DumpDatabaseName {
     <#
     .SYNOPSIS  The database a dump was taken from, read from the "dbname:" line of `pg_restore --list` output, or $null when absent.
