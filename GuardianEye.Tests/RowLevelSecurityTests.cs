@@ -47,6 +47,7 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
         "health.change_log",
         "pets.pet",
         "pets.pet_alias",
+        "pets.clinic",
         "pets.visit",
         "pets.vaccination",
         "pets.medication",
@@ -514,6 +515,87 @@ public sealed class RowLevelSecurityTests(DbFixture fx)
             rejected.GetBaseException().Message,
             StringComparison.OrdinalIgnoreCase
         );
+    }
+
+    /// <summary>
+    /// A clinic belongs to one household: another household's scope cannot list it, match it by name, update it by id or insert one for
+    /// itself, and a refused update leaves the original row unchanged.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [DbFact]
+    public async Task ClinicsAreScopedToTheirHousehold()
+    {
+        var name = "Example Clinic " + Guid.NewGuid().ToString("N")[..8];
+        var clinic = new Clinic
+        {
+            HouseholdId = fx.HouseholdId,
+            Name = name,
+            NameKey = GuardianEye.Core.Text.NameKey.Normalize(name),
+            PortalAddress = "https://portal.example.org/original",
+            PortalKind = "Shepherd",
+        };
+        await using (var seed = fx.Pets())
+        {
+            seed.Clinics.Add(clinic);
+            await seed.SaveChangesAsync();
+        }
+        var connectionString = new NpgsqlConnectionStringBuilder(fx.ConnectionString)
+        {
+            MaxPoolSize = 1,
+        }.ConnectionString;
+        var options = new DbContextOptionsBuilder<GuardianEye.Lens.Pets.PetsDbContext>()
+            .UseGuardianEyePostgres(connectionString, GuardianEye.Lens.Pets.PetsDbContext.Schema)
+            .Options;
+        await using var db = new GuardianEye.Lens.Pets.PetsDbContext(options);
+        // Keep the same session open so the manual scope changes apply to every read and write below.
+        await db.Database.OpenConnectionAsync();
+        var connection = db.Database.GetDbConnection();
+        Assert.True(await db.Clinics.AnyAsync(c => c.Id == clinic.Id));
+
+        await SetScopeAsync(connection, Guid.NewGuid().ToString());
+        Assert.False(await db.Clinics.AnyAsync(c => c.Id == clinic.Id));
+        Assert.False(await db.Clinics.AnyAsync(c => c.NameKey == clinic.NameKey));
+        Assert.Equal(
+            0,
+            await db
+                .Clinics.Where(c => c.Id == clinic.Id)
+                .ExecuteUpdateAsync(set =>
+                    set.SetProperty(c => c.PortalAddress, "https://portal.example.org/hijacked")
+                )
+        );
+
+        db.Clinics.Add(
+            new Clinic
+            {
+                HouseholdId = fx.HouseholdId,
+                Name = "Example Clinic cross " + Guid.NewGuid().ToString("N")[..8],
+                NameKey = "examplecliniccross" + Guid.NewGuid().ToString("N")[..8],
+                PortalAddress = "https://portal.example.org/cross",
+            }
+        );
+        var rejected = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Contains(
+            "row-level security policy",
+            rejected.GetBaseException().Message,
+            StringComparison.OrdinalIgnoreCase
+        );
+        db.ChangeTracker.Clear();
+
+        await SetScopeAsync(connection, fx.HouseholdId.ToString());
+        var after = await db.Clinics.SingleAsync(c => c.Id == clinic.Id);
+        Assert.Equal("https://portal.example.org/original", after.PortalAddress);
+        Assert.Equal("Shepherd", after.PortalKind);
+    }
+
+    private static async Task SetScopeAsync(
+        System.Data.Common.DbConnection connection,
+        string household
+    )
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT set_config('guardianeye.household_id', @household, false)";
+        command.Parameters.Add(new NpgsqlParameter<string>("household", household));
+        await command.ExecuteScalarAsync();
     }
 
     private static async Task<T> ScalarAsync<T>(
