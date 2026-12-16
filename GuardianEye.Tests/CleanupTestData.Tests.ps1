@@ -55,6 +55,19 @@ try {
     $applied = New-CleanupTransactionSql -Body 'SELECT 1;' -Commit $true
     Assert-That ($dry.StartsWith('BEGIN;') -and $dry.TrimEnd().EndsWith('ROLLBACK;') -and $dry -notmatch 'COMMIT') 'A dry run was not wrapped to roll back.'
     Assert-That ($applied.StartsWith('BEGIN;') -and $applied.TrimEnd().EndsWith('COMMIT;') -and $applied -notmatch 'ROLLBACK') 'An applied run was not wrapped to commit.'
+
+    # psql rejects a byte-order mark as a syntax error ("ï»¿BEGIN"), and Windows PowerShell 5.1 adds one with Set-Content -Encoding utf8.
+    # The SQL file the cleanup hands to psql must be UTF-8 with no mark, and non-ASCII text must survive the round trip.
+    $sqlFile = Join-Path $root 'transaction.sql'
+    $sample = (New-CleanupTransactionSql -Body "SELECT 'caf$([char]0xE9)';" -Commit $false)
+    Write-Utf8NoBomFile -Path $sqlFile -Text $sample
+    $head = [IO.File]::ReadAllBytes($sqlFile)[0..2]
+    Assert-That (-not ($head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF)) 'The SQL file handed to psql starts with a UTF-8 byte-order mark.'
+    Assert-That ([Text.Encoding]::ASCII.GetString($head) -eq 'BEG') 'The SQL file does not start with BEGIN.'
+    Assert-That ((Read-Utf8File -Path $sqlFile) -ceq $sample) 'Non-ASCII text did not survive writing and reading the SQL file.'
+    $plain = Join-Path $root 'plain.sql'
+    [IO.File]::WriteAllText($plain, "SELECT 'caf$([char]0xE9)';", [Text.UTF8Encoding]::new($false))
+    Assert-That ((Read-Utf8File -Path $plain) -ceq "SELECT 'caf$([char]0xE9)';") 'A UTF-8 file without a byte-order mark was read with the wrong encoding.'
 }
 finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
