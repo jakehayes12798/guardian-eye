@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using GuardianEye.Core.Text;
 
 namespace GuardianEye.Lens.Health.Services;
 
@@ -38,16 +39,7 @@ public static partial class ProviderNameMatcher
     /// <summary>Lower-cases a name and drops everything except letters and digits, so "Axess Pointe, Inc." equals "axesspointeinc".</summary>
     /// <param name="value">The name to normalize.</param>
     /// <returns>The normalized text, empty when there is nothing to compare.</returns>
-    public static string Normalize(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return "";
-        var builder = new StringBuilder(value.Length);
-        foreach (var c in value)
-            if (char.IsLetterOrDigit(c))
-                builder.Append(char.ToLowerInvariant(c));
-        return builder.ToString();
-    }
+    public static string Normalize(string? value) => NameKey.Normalize(value);
 
     /// <summary>
     /// True when a provider looks like one a test or demonstration created rather than a real health system: its kind is "test", or it has

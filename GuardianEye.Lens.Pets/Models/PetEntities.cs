@@ -233,3 +233,34 @@ public static class ExtractionStatus
 /// <param name="Message">What was found and what the user can do.</param>
 /// <param name="Blocking">True when the candidate cannot be approved until the field is corrected; false when approval needs the user's confirmation.</param>
 public sealed record ExtractionFlag(string Code, string? Field, string Message, bool Blocking);
+
+/// <summary>
+/// A veterinary clinic the household uses, with the address of its online pet portal so an assistant asked to sync vet records knows
+/// where to send the owner. Only the link is stored: never a login, and the portal is never fetched by GuardianEye.
+/// </summary>
+public class Clinic
+{
+    /// <summary>The clinic's id.</summary>
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>The household the clinic belongs to.</summary>
+    public Guid HouseholdId { get; set; }
+
+    /// <summary>The clinic's name as the household writes it.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>The name reduced to lower-case letters and digits, so "Example Vet, Inc." and "example vet inc" are the same clinic.</summary>
+    public string NameKey { get; set; } = "";
+
+    /// <summary>The portal's https address, checked by <c>ClinicPortalAddress</c> before it is saved.</summary>
+    public string PortalAddress { get; set; } = "";
+
+    /// <summary>The kind of portal, such as Shepherd; <see langword="null"/> when not known.</summary>
+    public string? PortalKind { get; set; }
+
+    /// <summary>When the clinic was added.</summary>
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>When the clinic was last changed.</summary>
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

@@ -21,6 +21,7 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
     public DbSet<Measurement> Measurements => Set<Measurement>();
     public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
     public DbSet<ExtractionCandidate> ExtractionCandidates => Set<ExtractionCandidate>();
+    public DbSet<Clinic> Clinics => Set<Clinic>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -75,6 +76,21 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Origin).IsRequired().HasMaxLength(20);
             e.Property(x => x.RequestId).IsRequired().HasMaxLength(100);
             e.HasIndex(x => x.At);
+        });
+
+        b.Entity<Clinic>(e =>
+        {
+            e.ToTable("clinic", Schema);
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.Property(x => x.NameKey).IsRequired().HasMaxLength(200);
+            e.Property(x => x.PortalAddress).IsRequired().HasMaxLength(500);
+            e.Property(x => x.PortalKind).HasMaxLength(50);
+            e.HasIndex(x => new { x.HouseholdId, x.NameKey }).IsUnique();
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<ExtractionCandidate>(e =>
