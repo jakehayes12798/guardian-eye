@@ -25,7 +25,7 @@ public static class ClinicPortalAddress
             );
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri))
             throw new ToolException(
-                $"'{Shorten(text)}' is not a complete web address. Next step: pass the full link, starting with https://."
+                "The portal address is not a complete web address, so it could not be read as a link (the text is left out of this message in case it holds a password or token). Next step: pass the full link, starting with https://."
             );
         if (uri.Scheme != Uri.UriSchemeHttps)
             throw new ToolException(
@@ -43,8 +43,11 @@ public static class ClinicPortalAddress
             throw new ToolException(
                 $"The portal host '{uri.Host}' is not a public website name. Next step: use the clinic's portal link, which has a name like portal.example.org."
             );
-        return uri.GetLeftPart(UriPartial.Path);
+        var normalized = uri.GetLeftPart(UriPartial.Path);
+        if (normalized.Length > MaxLength)
+            throw new ToolException(
+                $"The portal address becomes {normalized.Length} characters once special characters are encoded; the limit is {MaxLength}. Next step: use a shorter link with plain letters and digits in the path."
+            );
+        return normalized;
     }
-
-    private static string Shorten(string text) => text.Length <= 60 ? text : text[..60] + "...";
 }

@@ -48,6 +48,30 @@ public class ClinicPortalAddressTests
     }
 
     [Fact]
+    public void A_malformed_address_with_credentials_is_refused_without_echoing_them()
+    {
+        var error = Assert.Throws<ToolException>(() =>
+            ClinicPortalAddress.Normalize("https://zqname:zqpass@/")
+        );
+
+        Assert.Contains("not a complete web address", error.Message);
+        Assert.Contains("Next step", error.Message);
+        Assert.DoesNotContain("zqname", error.Message);
+        Assert.DoesNotContain("zqpass", error.Message);
+    }
+
+    [Fact]
+    public void An_address_that_grows_past_the_limit_once_encoded_is_rejected_before_it_is_stored()
+    {
+        var error = Assert.Throws<ToolException>(() =>
+            ClinicPortalAddress.Normalize("https://portal.example.org/" + new string('\u732b', 100))
+        );
+
+        Assert.Contains("limit is 500", error.Message);
+        Assert.Contains("Next step", error.Message);
+    }
+
+    [Fact]
     public void An_address_over_the_length_limit_is_rejected()
     {
         var error = Assert.Throws<ToolException>(() =>
