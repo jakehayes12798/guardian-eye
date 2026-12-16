@@ -39,10 +39,12 @@ Claude (claude.ai, Claude Desktop, Claude mobile)
 - Transport: Streamable HTTP is the target. A URL ending in `/sse` selects legacy SSE, which Anthropic describes as being phased out (no firm date found).
 
 ChatGPT
-- Developer mode supports remote MCP with OAuth, no authentication, or mixed. Transports listed: SSE and streaming HTTP. OAuth uses CIMD or DCR, or static credentials if supplied. Write tools require confirmation unless annotated `readOnlyHint`.
-- Plan eligibility is inconsistent across sources (developer docs list Pro, Plus, Business, Enterprise, Education; the help center describes write support rolling out to Business/Enterprise/Edu). Unconfirmed; check the current help center for your plan.
-- The official developer-mode page says to use ChatGPT on the web. I found no official statement that connectors work in the ChatGPT mobile app. A third-party guide claims they sync to mobile; that is unverified.
-- A plain bearer token for ChatGPT is not confirmed in the docs read.
+- **Custom MCP server connections are web-only.** OpenAI's current Help Center explicitly answers the mobile question with 'No - web only.' This applies to ChatGPT's custom MCP connection flow; it does not establish that every first-party app or every ChatGPT capability is unavailable on mobile.
+- **Plan eligibility:** custom MCP connections and full MCP support are documented for ChatGPT Business and Enterprise/Edu workspaces on web. Business creation/publication is restricted to admins and owners. Enterprise/Edu admins and owners can create and test; admins can grant creation rights to selected members, and only admins/owners publish. This does not document personal Free, Go, Plus or Pro eligibility for custom MCP connections.
+- **Authentication:** the current custom MCP guide lists OAuth, no authentication, and mixed authentication. For OAuth, ChatGPT can use Client ID Metadata Documents when the authorization server advertises support and the creator chooses CIMD, or Dynamic Client Registration when configured. Static credentials are used when supplied. The documentation also describes refresh-token requirements and recommends checking offline_access support in authorization-server metadata.
+- **Transport:** the current guide lists SSE and streaming HTTP for custom MCP servers.
+- **Write confirmation:** ChatGPT may ask for confirmation before write or modify actions based on app permissions and action context. This is contextual, not a guarantee that every write call always receives a prompt. Admins can control available tools and permissions for supported workspaces.
+- **Conclusion for GuardianEye:** do not plan on using a custom GuardianEye MCP app from the ChatGPT iOS or Android app. Keep the GuardianEye native mobile app as the supported phone experience. ChatGPT custom MCP remains a possible web-only client for eligible workspaces, subject to workspace admin policy and GuardianEye's own authorization checks.
 
 Conclusion: Claude is the confirmed fit (OAuth, public 443, mobile named as a surface). ChatGPT is a later, unconfirmed option. Both clients expect the MCP server to be an OAuth resource server with discovery metadata, which matches the MCP specification (2025-06-18 and later).
 
@@ -111,9 +113,9 @@ Steps marked USER ONLY need the user's own account, approval or decision. None h
 - Claude, add a connector that is not in the directory: https://claude.com/docs/connectors/custom/remote-mcp.md
 - Claude, authentication for connectors: https://claude.com/docs/connectors/building/authentication.md
 - Claude connector building overview (search result, transport deprecation note): https://claude.com/docs/connectors/building.md
-- OpenAI MCP guide: https://developers.openai.com/api/docs/mcp
-- OpenAI developer mode: https://developers.openai.com/api/docs/guides/developer-mode
-- OpenAI help center (search result, not fetched in full): https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-connectors
+- OpenAI, Connecting custom MCP servers in ChatGPT (checked 2026-12-16): https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
+- OpenAI, Add a custom MCP server: https://developers.openai.com/api/docs/guides/custom-mcp-server
+- OpenAI MCP servers guide: https://developers.openai.com/api/docs/guides/tools-connectors-mcp
 - MCP authorization specification: https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization
 - IBM ContextForge docs and repository: https://ibm.github.io/mcp-context-forge/latest/ and https://github.com/IBM/mcp-context-forge
 - Auth0 MCP authorization quickstart: https://auth0.com/ai/docs/mcp/get-started/authorization-for-your-mcp-server
