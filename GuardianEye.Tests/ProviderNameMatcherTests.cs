@@ -71,6 +71,8 @@ public class ProviderNameMatcherTests
     [InlineData("Epic-1a2b3c4d", null)]
     [InlineData("Prov-1a2b3c4d", "")]
     [InlineData("Provider-1A2B3C4D", null)]
+    [InlineData("Provider-6d040a4bfb", null)]
+    [InlineData("CcdaProv-54febf23", null)]
     [InlineData("Synthetic provider 3f2504e0-4f89-11d3-9a0c-0305e82c3301", null)]
     [InlineData("Synthetic 3f2504e04f8911d39a0c0305e82c3301", null)]
     [InlineData("Synthetic long identity provider 3f2504e04f8911d39a0c0305e82c3301", " ")]
@@ -85,6 +87,8 @@ public class ProviderNameMatcherTests
     [InlineData("Epic Systems Clinic", null)]
     [InlineData("Synthetic Health Partners", null)]
     [InlineData("Epic-1a2b3c4d", "Health system (Epic)")]
+    [InlineData("Provider-6d040a4bfbc", null)]
+    [InlineData("CcdaProv Health", null)]
     public void A_real_provider_is_never_taken_for_a_test_entry(string name, string? kind) =>
         Assert.False(ProviderNameMatcher.IsTestEntry(name, kind));
 }

@@ -9,12 +9,29 @@
 
 CREATE TEMP TABLE cleanup_result (kind text, name text, outcome text, reason text) ON COMMIT DROP;
 
+-- A port of ProviderNameMatcher.IsTestEntry (GuardianEye.Lens.Health/Services/ProviderNameMatcher.cs), the one rule the
+-- product uses to tell a machine-made provider from a real one. CleanupTestDataSqlTests checks that this function and the C#
+-- rule agree, so the cleanup can never delete a provider the product treats as real (for example "Synthetic Health Partners").
+CREATE FUNCTION pg_temp.is_test_provider(provider_name text, provider_kind text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+AS $function$
+    SELECT lower(btrim(coalesce(provider_kind, ''))) = 'test'
+        OR (
+            btrim(coalesce(provider_kind, '')) = ''
+            AND (
+                btrim(provider_name) ~* '^((Epic|Provider|Prov)-[0-9a-f]{8}|(Provider|Prov)-[0-9a-f]{10}|CcdaProv-[0-9a-f]{8})$'
+                OR btrim(provider_name) ~* '^Synthetic\y.*[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                OR btrim(provider_name) ~* '^Synthetic\y.*\y[0-9a-f]{32}$'
+            )
+        )
+$function$;
+
 DO $cleanup$
 DECLARE
     pet_name_pattern constant text :=
         '^((Active|Inactive|Cat|Dog|Ferret|ClaimKinds|ClaimPet|Explicit-Breed|LifecyclePet|Mapped-Cat|Pet|Portal|ReminderPet|ReminderValidationPet|Rls)-[0-9a-f]{8,32}|Synthetic Pet [0-9a-f]{32})$';
-    provider_name_pattern constant text :=
-        '^((Epic|Provider|Prov|CcdaProv)-[0-9a-f]{8,10}|Synthetic .*)$';
     subject_row record;
     provider_row record;
 BEGIN
@@ -42,17 +59,15 @@ BEGIN
     FOR provider_row IN
         SELECT pr."Id" AS id, pr."Name" AS name
         FROM health.provider AS pr
-        WHERE pr."Kind" IS NULL
-          AND (
-              pr."Name" ~ provider_name_pattern
-              OR (
-                  right(pr."Name", 9) ~ '^-[0-9a-f]{8}$'
-                  AND EXISTS (
-                      SELECT 1
-                      FROM health.provider AS base
-                      WHERE base."Id" <> pr."Id"
-                        AND base."Name" = left(pr."Name", length(pr."Name") - 9)
-                  )
+        WHERE pg_temp.is_test_provider(pr."Name", pr."Kind")
+          OR (
+              pr."Kind" IS NULL
+              AND right(pr."Name", 9) ~ '^-[0-9a-f]{8}$'
+              AND EXISTS (
+                  SELECT 1
+                  FROM health.provider AS base
+                  WHERE base."Id" <> pr."Id"
+                    AND base."Name" = left(pr."Name", length(pr."Name") - 9)
               )
           )
         ORDER BY pr."Name"
@@ -71,6 +86,11 @@ SELECT kind, outcome, count(*) AS total
 FROM cleanup_result
 GROUP BY kind, outcome
 ORDER BY kind, outcome;
+
+SELECT kind, name
+FROM cleanup_result
+WHERE outcome = 'removed'
+ORDER BY kind, name;
 
 SELECT kind, name, reason
 FROM cleanup_result

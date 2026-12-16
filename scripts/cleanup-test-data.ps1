@@ -55,11 +55,22 @@ function Find-Psql {
 }
 
 function Get-RecentBackup {
-    param([string]$Dir, [int]$MaxAgeHours)
+    param([string]$Dir, [int]$MaxAgeHours, [string]$PgRestore)
     if (-not (Test-Path $Dir)) { return $null }
-    Get-ChildItem $Dir -Filter 'guardianeye-*.dump' -ErrorAction SilentlyContinue |
+    $recent = Get-ChildItem $Dir -Filter 'guardianeye-*.dump' -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-$MaxAgeHours) } |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        Sort-Object LastWriteTime -Descending
+    foreach ($candidate in $recent) {
+        # A dump counts only if it is not empty and pg_restore can read its table of contents, the same check backup-guardianeye.ps1 makes.
+        if ($candidate.Length -le 0) { continue }
+        # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop', so relax it for this one call.
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { & $PgRestore --list $candidate.FullName 2>$null | Out-Null }
+        finally { $ErrorActionPreference = $previous }
+        if ($LASTEXITCODE -eq 0) { return $candidate }
+    }
+    return $null
 }
 
 function Invoke-Cleanup {
@@ -82,11 +93,15 @@ function Invoke-Cleanup {
 $sqlPath = Join-Path $PSScriptRoot 'sql\cleanup-test-data.sql'
 if (-not (Test-Path $sqlPath)) { throw "The cleanup SQL file was not found at $sqlPath. Next step: run this script from a complete checkout of the repository." }
 $psql = Find-Psql -Bin $PgBin
+$pgRestore = Join-Path (Split-Path -Parent $psql) 'pg_restore.exe'
 
 if ($Apply) {
-    $backup = Get-RecentBackup -Dir $BackupDir -MaxAgeHours $MaxBackupAgeHours
+    if (-not (Test-Path $pgRestore)) {
+        throw "pg_restore.exe was not found next to psql at '$pgRestore', so the backup cannot be checked, and -Apply deletes data. Next step: pass -PgBin with a PostgreSQL bin folder that contains pg_restore.exe."
+    }
+    $backup = Get-RecentBackup -Dir $BackupDir -MaxAgeHours $MaxBackupAgeHours -PgRestore $pgRestore
     if (-not $backup) {
-        throw "No dump newer than $MaxBackupAgeHours hours was found in '$BackupDir', and -Apply deletes data. Next step: run .\scripts\backup-guardianeye.ps1 -SkipUpload, then run this again."
+        throw "No usable dump newer than $MaxBackupAgeHours hours was found in '$BackupDir' (a dump must be non-empty and readable by pg_restore --list), and -Apply deletes data. Next step: run .\scripts\backup-guardianeye.ps1 -SkipUpload, then run this again."
     }
     Write-Host "Backup found: $($backup.FullName) ($($backup.LastWriteTime))"
 }
