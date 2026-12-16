@@ -38,6 +38,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cleanup-test-data-gates.ps1')
 
 function Find-Psql {
     param([string]$Bin)
@@ -54,32 +55,12 @@ function Find-Psql {
     throw "psql.exe was not found on PATH or under C:\Program Files\PostgreSQL. Next step: pass -PgBin with PostgreSQL's bin folder."
 }
 
-function Get-RecentBackup {
-    param([string]$Dir, [int]$MaxAgeHours, [string]$PgRestore)
-    if (-not (Test-Path $Dir)) { return $null }
-    $recent = Get-ChildItem $Dir -Filter 'guardianeye-*.dump' -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-$MaxAgeHours) } |
-        Sort-Object LastWriteTime -Descending
-    foreach ($candidate in $recent) {
-        # A dump counts only if it is not empty and pg_restore can read its table of contents, the same check backup-guardianeye.ps1 makes.
-        if ($candidate.Length -le 0) { continue }
-        # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop', so relax it for this one call.
-        $previous = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try { & $PgRestore --list $candidate.FullName 2>$null | Out-Null }
-        finally { $ErrorActionPreference = $previous }
-        if ($LASTEXITCODE -eq 0) { return $candidate }
-    }
-    return $null
-}
-
 function Invoke-Cleanup {
     param([string]$Psql, [string]$SqlPath, [bool]$Commit)
     $body = Get-Content -Raw -LiteralPath $SqlPath
-    $ending = if ($Commit) { 'COMMIT;' } else { 'ROLLBACK;' }
     $script = Join-Path ([IO.Path]::GetTempPath()) ("guardianeye-cleanup-{0}.sql" -f [guid]::NewGuid().ToString('N'))
     try {
-        Set-Content -LiteralPath $script -Value ("BEGIN;`n" + $body + "`n" + $ending) -Encoding utf8
+        Set-Content -LiteralPath $script -Value (New-CleanupTransactionSql -Body $body -Commit $Commit) -Encoding utf8
         & $Psql -X -v ON_ERROR_STOP=1 -h $PgHost -p $PgPort -U $AdminUser -d $Database -f $script
         if ($LASTEXITCODE -ne 0) {
             throw "psql exited with code $LASTEXITCODE while running the cleanup against '$Database'. Nothing was committed. Next step: read the message above; a wrong password, an unknown database or a stopped PostgreSQL service are the usual causes."
@@ -99,7 +80,7 @@ if ($Apply) {
     if (-not (Test-Path $pgRestore)) {
         throw "pg_restore.exe was not found next to psql at '$pgRestore', so the backup cannot be checked, and -Apply deletes data. Next step: pass -PgBin with a PostgreSQL bin folder that contains pg_restore.exe."
     }
-    $backup = Get-RecentBackup -Dir $BackupDir -MaxAgeHours $MaxBackupAgeHours -PgRestore $pgRestore
+    $backup = Get-RecentBackup -Dir $BackupDir -MaxAgeHours $MaxBackupAgeHours -IsReadable { param($file) Test-DumpReadable -PgRestore $pgRestore -Path $file }
     if (-not $backup) {
         throw "No usable dump newer than $MaxBackupAgeHours hours was found in '$BackupDir' (a dump must be non-empty and readable by pg_restore --list), and -Apply deletes data. Next step: run .\scripts\backup-guardianeye.ps1 -SkipUpload, then run this again."
     }
@@ -121,7 +102,7 @@ try {
 
     Write-Host ''
     $typed = Read-Host "Type the database name '$Database' to delete the records marked removed above (anything else cancels)"
-    if ($typed -ne $Database) {
+    if ((Resolve-ApplyDecision -Apply $true -Typed $typed -Database $Database) -ne 'Commit') {
         Write-Host 'Cancelled. Nothing was deleted.'
         return
     }
