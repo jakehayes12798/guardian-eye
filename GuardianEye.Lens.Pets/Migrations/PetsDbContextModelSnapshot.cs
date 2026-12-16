@@ -16,7 +16,7 @@ partial class PetsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215165434_AddPetExtractionCandidates";
+    public override string LastMigrationId => "20261216164350_AddClinics";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -266,6 +266,48 @@ partial class PetsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("At");
 
                 b.ToTable("change_log", "pets");
+            });
+
+        modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Clinic", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<string>("PortalAddress")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<string>("PortalKind")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("HouseholdId", "NameKey")
+                    .IsUnique();
+
+                b.ToTable("clinic", "pets");
             });
 
         modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Condition", b =>
@@ -705,6 +747,15 @@ partial class PetsDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("SubjectId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Clinic", b =>
+            {
+                b.HasOne("GuardianEye.Data.Household", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Condition", b =>

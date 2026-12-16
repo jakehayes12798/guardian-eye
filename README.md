@@ -56,7 +56,8 @@ persistent historical store described below is planned, not yet implemented.
 A species-agnostic medical record for household pets on PostgreSQL (schemas `core` and `pets`), exposed as
 MCP tools over stdio: `list_pets`, `get_pet_record`, `get_measurement_history`, `get_upcoming_due`,
 `add_pet`, `update_pet`, `record_visit`, `record_vaccination`, `record_medication`, `record_condition`,
-`record_measurement`, `import_document` (filename in the Pending folder), `list_documents`. A clinic PDF can be read into
+`record_measurement`, `import_document` (filename in the Pending folder), `list_documents`, `list_pet_clinics`, `add_pet_clinic`,
+`update_pet_clinic` (a clinic's portal address, so "sync my vet records" knows where to go). A clinic PDF can be read into
 candidates for review: `extract_pet_pdf_records` stages each proposed visit, vaccination, medication, condition or weight
 beside its page and source line, and nothing is saved until `approve_pet_extraction_candidate` (with corrections for any
 flagged value) or `reject_pet_extraction_candidate`; see [ADR-0026](docs/adr/0026-reviewed-pet-pdf-extraction.md). See
