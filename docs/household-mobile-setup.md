@@ -24,7 +24,7 @@ The app uses the existing Auth0 identity model. A phone does not create a househ
    The app IDs are `app.guardianeye.mobile.dev` for development/preview and `app.guardianeye.mobile` for production. `DOMAIN` is the Auth0 hostname without a scheme.
 4. Configure the Auth0 API audience to match the Gateway's configured audience. Grant `guardianeye:read` and, where appropriate, `guardianeye:write`.
 5. Add the public native client ID to the Gateway setting `Gateway:MobileClientIds`. Configure `Gateway:MobileSessionClaim` to the issuer-signed access-token claim that uniquely identifies one interactive native login and remains stable across refreshes. Do not use a user-supplied device ID, a platform header, `sub` or a token ID.
-6. Link each Auth0 login to its existing GuardianEye person account and add that login to the Gateway's account allow-list. For a new member, create/link the person and account through the supported Health Lens administration workflow before asking them to sign in. Household membership alone does not grant access to another adult's records.
+6. Onboard each household member with `scripts\add-household-member.ps1`, the supported onboarding command. One run creates or reuses the member's Health Lens person and login link, adds the login to the Gateway's user list (`Gateway:Users`), updates the Auth0 Action's `ALLOWED_USERS` list and reinstalls the Gateway service. Two lists must both allow a person: the Auth0 Action decides who can sign in at all, and `Gateway:Users` decides whom the Gateway accepts. The tokens the command needs, its exact steps and its recovery messages are in [People and sign-in](operations.md#5-people-and-sign-in) in the operations guide. Household membership alone does not grant access to another adult's records.
 7. Apply the core database migrations and rerun the Gateway role-provisioning/installation step before enabling native session registration. Restart the Gateway after configuration changes.
 
 Keep tenant-specific values and secret material in the host's protected configuration or secret manager. Do not commit tenant IDs, private URLs, client secrets, access tokens, refresh tokens, signing credentials or real household names.
@@ -47,15 +47,22 @@ Minimum Android version is Android 8.0 (API 26). iOS is a supported build target
 2. Open GuardianEye and confirm the environment is the one the administrator configured.
 3. Sign in with the Auth0 account already linked to your GuardianEye person account.
 4. Complete the system-browser Auth0 sign-in. The app requests the API audience and read/write scopes; the Gateway still decides which tools and records the account may access.
-5. Confirm the app reaches the Gateway and loads the household areas available to that account. If access is denied, ask the administrator to check the login mapping, allow-list, client ID, API audience and grants. Do not share passwords or tokens with the administrator.
+5. Confirm the app reaches the Gateway and loads the household areas available to that account. If access is denied, ask the administrator to check the login mapping, both allow-lists (the Auth0 Action's `ALLOWED_USERS` and `Gateway:Users`), the client ID, API audience and grants. Do not share passwords or tokens with the administrator.
 
 ## Add another household member
 
-1. The administrator creates or identifies the person's GuardianEye record and links the member's Auth0 issuer/subject login to it.
-2. Grant only the domains and records that person should access. Do not assume that sharing a household grants access to every adult's personal Health records.
-3. Add the correct public native client ID to the Gateway allow-list if this is a new app environment; it is normally shared by members using the same app build.
-4. Ask the member to install the approved build and sign in with their own Auth0 account.
-5. Verify access using that member's account and synthetic or deliberately shared records. Confirm that unrelated personal records remain inaccessible.
+1. Ask the member to install the approved build and try to sign in once with their own Auth0 account. This first attempt is expected to be refused. It makes Auth0 create their user, which the administrator needs in the next step.
+2. The administrator copies the member's issuer-qualified Auth0 login from the Auth0 user list. It has the form `https://<auth0-tenant>.auth0.com/|<connection>|<user-id>`.
+3. From an elevated PowerShell session in the repository, run the onboarding command. Use `-Access write` only for a member who should be able to change records, and add `-DryRun` first to preview the changes. The command needs a short-lived Auth0 Management API token and the host's Bitwarden access token in that session; the requirements are listed in [People and sign-in](operations.md#5-people-and-sign-in).
+
+   ```powershell
+   .\scripts\add-household-member.ps1 -Name "<display name>" -Subject "<issuer-qualified login>" -Access read
+   ```
+
+4. Grant only the domains and records that person should access. Do not assume that sharing a household grants access to every adult's personal Health records.
+5. If this is a new app environment, add its public native client ID to `Gateway:MobileClientIds`. This is a different list from the member list; members using the same app build share it.
+6. Ask the member to sign in again.
+7. Verify access using that member's account and synthetic or deliberately shared records. Confirm that unrelated personal records remain inaccessible.
 
 ## Sign out, lost phones and retired phones
 
@@ -85,11 +92,11 @@ The app records only a sanitized stage and error code for native sign-in diagnos
 
 | Diagnostic or message | Likely cause | Next step |
 |---|---|---|
-| `authorize` with a specific Auth0 error code | Browser authorization failed, or the callback, tenant domain, API audience or requested permissions do not match | Check the exact Android/iOS callback and logout URLs, Auth0 domain, API audience, PKCE/native application type and granted scopes. A user-cancelled sign-in is not an administrator failure; retry when ready. |
+| `authorize` with a specific Auth0 error code | Browser authorization failed, the login is not yet on the Auth0 Action's `ALLOWED_USERS` list (a member who has not been onboarded), or the callback, tenant domain, API audience or requested permissions do not match | For a member who has not been onboarded, run `scripts\add-household-member.ps1` for their login and ask them to sign in again. Otherwise check the exact Android/iOS callback and logout URLs, Auth0 domain, API audience, PKCE/native application type and granted scopes. A user-cancelled sign-in is not an administrator failure; retry when ready. |
 | `secure_store` with a specific error code | Auth0 sign-in succeeded but the device credential manager could not save credentials | Check device secure storage and lock-screen settings. Do not hand the phone to another person until the app's credentials have been cleared. |
 | `unclassified` | The native library did not expose a safe, recognized error code | Use the stage, then inspect Auth0 configuration and device logs without collecting tokens or raw authorization data. |
 | “Native session rejected” | The signed session claim is missing, unlinked, revoked or no longer matches the registered session | Sign in again. If it repeats, the operator should check `Gateway:MobileSessionClaim`, the Auth0 access-token claim, the linked login and the active/revoked mobile-session row. |
-| “Gateway access denied” | The login is not allow-listed or the account lacks the requested API permission/tool grant | Check the linked person account, Gateway allow-list, client ID, API audience/scopes and record-level grants. |
+| “Gateway access denied” | The login is not in `Gateway:Users` or the account lacks the requested API permission/tool grant | Check the linked person account, the `Gateway:Users` entry, `Gateway:MobileClientIds`, API audience/scopes and record-level grants. |
 | “Gateway request limit was reached” | The Gateway rate limit was reached | Wait a minute and retry. If it persists, the operator should inspect Gateway health and rate-limit logs. |
 | “The gateway sent an unexpected response” | The phone and Gateway may be on incompatible versions, or the response was not valid MCP JSON/SSE | Update the app and Gateway together, then retry. |
 | Network/reconnect message | The phone cannot reach the configured HTTPS origin, or the request was interrupted | Check Wi-Fi/mobile data, the public HTTPS origin, Gateway health and host availability. |
