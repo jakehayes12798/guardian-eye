@@ -1,3 +1,4 @@
+using GuardianEye.Core.Text;
 using GuardianEye.Core.Tools;
 
 namespace GuardianEye.Lens.Pets.Services;
@@ -7,6 +8,9 @@ public static class ClinicPortalAddress
 {
     /// <summary>The longest address that is stored.</summary>
     public const int MaxLength = 500;
+
+    /// <summary>The longest clinic name the clinic table can store.</summary>
+    public const int MaxNameLength = 200;
 
     /// <summary>The longest portal kind the clinic table can store.</summary>
     public const int MaxKindLength = 50;
@@ -68,5 +72,23 @@ public static class ClinicPortalAddress
                 $"The portal kind is {text.Length} characters; the limit is {MaxKindLength}. Next step: use a short label such as Shepherd, or leave it out."
             );
         return text;
+    }
+
+    /// <summary>Trims a clinic name and refuses one that is empty, has no letters or digits, or is longer than the clinic table can store.</summary>
+    /// <param name="name">What the caller passed.</param>
+    /// <returns>The trimmed name.</returns>
+    /// <exception cref="ToolException">The name is blank, has no letters or digits, or is longer than 200 characters.</exception>
+    public static string NormalizeName(string? name)
+    {
+        var clean = name?.Trim();
+        if (string.IsNullOrEmpty(clean) || NameKey.Normalize(clean).Length == 0)
+            throw new ToolException(
+                "The clinic name is empty or has no letters or digits. Next step: pass the clinic's name, for example 'Example Veterinary Clinic'."
+            );
+        if (clean.Length > MaxNameLength)
+            throw new ToolException(
+                $"The clinic name is {clean.Length} characters; the limit is {MaxNameLength}. Next step: use a shorter name."
+            );
+        return clean;
     }
 }

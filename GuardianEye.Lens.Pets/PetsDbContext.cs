@@ -21,6 +21,8 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
     public DbSet<Measurement> Measurements => Set<Measurement>();
     public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
     public DbSet<ExtractionCandidate> ExtractionCandidates => Set<ExtractionCandidate>();
+
+    /// <summary>The household's veterinary clinics and the addresses of their online pet portals.</summary>
     public DbSet<Clinic> Clinics => Set<Clinic>();
 
     protected override void OnModelCreating(ModelBuilder b)

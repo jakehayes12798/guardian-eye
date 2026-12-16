@@ -9,6 +9,7 @@ namespace GuardianEye.Tests;
 /// <summary>The clinic portal address is checked before it is saved, because the owner will later type a password there. Pure, no database.</summary>
 public class ClinicPortalAddressTests
 {
+    /// <summary>A https address is accepted and put in standard form.</summary>
     [Theory]
     [InlineData(
         "https://portal.example.org/example-clinic",
@@ -23,6 +24,7 @@ public class ClinicPortalAddressTests
         string expected
     ) => Assert.Equal(expected, ClinicPortalAddress.Normalize(input));
 
+    /// <summary>An unsafe or incomplete address is rejected with the cause and next step.</summary>
     [Theory]
     [InlineData(null, "empty")]
     [InlineData("   ", "empty")]
@@ -47,6 +49,34 @@ public class ClinicPortalAddressTests
         Assert.DoesNotContain("secret", error.Message);
     }
 
+    /// <summary>A name that is blank or has no letters or digits is rejected.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("!!! ---")]
+    public void A_name_that_is_blank_or_has_no_letters_or_digits_is_rejected(string? input)
+    {
+        var error = Assert.Throws<ToolException>(() => ClinicPortalAddress.NormalizeName(input));
+
+        Assert.Contains("empty or has no letters or digits", error.Message);
+        Assert.Contains("Next step", error.Message);
+    }
+
+    /// <summary>A name at the storage limit is accepted and one over is rejected.</summary>
+    [Fact]
+    public void A_name_at_the_storage_limit_is_accepted_and_one_over_is_rejected()
+    {
+        var atLimit = new string('n', ClinicPortalAddress.MaxNameLength);
+
+        Assert.Equal(atLimit, ClinicPortalAddress.NormalizeName("  " + atLimit + "  "));
+        var error = Assert.Throws<ToolException>(() =>
+            ClinicPortalAddress.NormalizeName(atLimit + "n")
+        );
+        Assert.Contains("limit is 200", error.Message);
+        Assert.Contains("Next step", error.Message);
+    }
+
+    /// <summary>A malformed address with credentials is refused without echoing them.</summary>
     [Fact]
     public void A_malformed_address_with_credentials_is_refused_without_echoing_them()
     {
@@ -60,6 +90,7 @@ public class ClinicPortalAddressTests
         Assert.DoesNotContain("zqpass", error.Message);
     }
 
+    /// <summary>An address that grows past the limit once encoded is rejected before it is stored.</summary>
     [Fact]
     public void An_address_that_grows_past_the_limit_once_encoded_is_rejected_before_it_is_stored()
     {
@@ -71,6 +102,7 @@ public class ClinicPortalAddressTests
         Assert.Contains("Next step", error.Message);
     }
 
+    /// <summary>A portal kind is trimmed and a blank one means none.</summary>
     [Theory]
     [InlineData(null, null)]
     [InlineData("   ", null)]
@@ -80,6 +112,7 @@ public class ClinicPortalAddressTests
         string? expected
     ) => Assert.Equal(expected, ClinicPortalAddress.NormalizeKind(input));
 
+    /// <summary>A portal kind at the storage limit is accepted and one over is rejected.</summary>
     [Fact]
     public void A_portal_kind_at_the_storage_limit_is_accepted_and_one_over_is_rejected()
     {
@@ -93,6 +126,7 @@ public class ClinicPortalAddressTests
         Assert.Contains("Next step", error.Message);
     }
 
+    /// <summary>An address over the length limit is rejected.</summary>
     [Fact]
     public void An_address_over_the_length_limit_is_rejected()
     {
@@ -115,6 +149,8 @@ public class PetClinicToolTests(DbFixture fx)
     private (PetsTools Tools, IDisposable Scope) Start() =>
         (fx.Get<PetsTools>(), DbFixture.As("https://test.example/|test|clinic-" + Tag()));
 
+    /// <summary>A clinic is saved and listed with its address.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [DbFact]
     public async Task A_clinic_is_saved_and_listed_with_its_address()
     {
@@ -137,6 +173,8 @@ public class PetClinicToolTests(DbFixture fx)
         Assert.Equal(added.GetProperty("id").GetGuid(), row.GetProperty("id").GetGuid());
     }
 
+    /// <summary>A name that differs only in case or punctuation reuses the clinic and keeps its address.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [DbFact]
     public async Task A_name_that_differs_only_in_case_or_punctuation_reuses_the_clinic_and_keeps_its_address()
     {
@@ -166,6 +204,8 @@ public class PetClinicToolTests(DbFixture fx)
         );
     }
 
+    /// <summary>An unsafe address is refused and nothing is saved.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [DbFact]
     public async Task An_unsafe_address_is_refused_and_nothing_is_saved()
     {
@@ -183,6 +223,37 @@ public class PetClinicToolTests(DbFixture fx)
         );
     }
 
+    /// <summary>A rejected name saves nothing and leaves an existing clinic unchanged.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [DbFact]
+    public async Task A_rejected_name_saves_nothing_and_leaves_an_existing_clinic_unchanged()
+    {
+        var (tools, scope) = Start();
+        using var _ = scope;
+        var name = "Example Clinic " + Tag();
+        await tools.AddPetClinic(name, "https://portal.example.org/clinic", "Shepherd");
+
+        var added = await Assert.ThrowsAsync<McpException>(() =>
+            tools.AddPetClinic("!!!", "https://portal.example.org/other")
+        );
+        var updated = await Assert.ThrowsAsync<McpException>(() =>
+            tools.UpdatePetClinic(name, name: new string('n', 201))
+        );
+
+        Assert.Contains("Next step", added.Message);
+        Assert.Contains("limit is 200", updated.Message);
+        var row = Parse(await tools.ListPetClinics())
+            .EnumerateArray()
+            .Single(c => c.GetProperty("name").GetString() == name);
+        Assert.Equal(
+            "https://portal.example.org/clinic",
+            row.GetProperty("portalAddress").GetString()
+        );
+        Assert.Equal("Shepherd", row.GetProperty("portalKind").GetString());
+    }
+
+    /// <summary>A clinic is updated by name and its kind can be cleared.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [DbFact]
     public async Task A_clinic_is_updated_by_name_and_its_kind_can_be_cleared()
     {
@@ -207,6 +278,8 @@ public class PetClinicToolTests(DbFixture fx)
         Assert.Equal(name, updated.GetProperty("name").GetString());
     }
 
+    /// <summary>Renaming onto another clinics name or naming an unknown clinic says what to do.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [DbFact]
     public async Task Renaming_onto_another_clinics_name_or_naming_an_unknown_clinic_says_what_to_do()
     {
@@ -229,6 +302,8 @@ public class PetClinicToolTests(DbFixture fx)
         Assert.Contains($"Alpha Clinic {tag}", unknown.Message);
     }
 
+    /// <summary>Clinic changes are written to the change log without a pet.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [DbFact]
     public async Task Clinic_changes_are_written_to_the_change_log_without_a_pet()
     {

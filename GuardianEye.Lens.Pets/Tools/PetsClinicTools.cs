@@ -60,7 +60,7 @@ public partial class PetsTools
         {
             var address = ClinicPortalAddress.Normalize(portalAddress);
             var kind = ClinicPortalAddress.NormalizeKind(portalKind);
-            var clinicName = CleanName(name);
+            var clinicName = ClinicPortalAddress.NormalizeName(name);
             var key = NameKey.Normalize(clinicName);
             await using var db = await dbFactory.CreateDbContextAsync();
             var household = await Household(db);
@@ -128,7 +128,7 @@ public partial class PetsTools
             var before = System.Text.Json.JsonSerializer.SerializeToElement(c);
             if (name is not null)
             {
-                var clinicName = CleanName(name);
+                var clinicName = ClinicPortalAddress.NormalizeName(name);
                 var key = NameKey.Normalize(clinicName);
                 if (await db.Clinics.AnyAsync(o => o.NameKey == key && o.Id != c.Id))
                     throw new ToolException(
@@ -154,20 +154,6 @@ public partial class PetsTools
                 }
             );
         });
-
-    private static string CleanName(string? name)
-    {
-        var clean = name?.Trim();
-        if (string.IsNullOrEmpty(clean) || NameKey.Normalize(clean).Length == 0)
-            throw new ToolException(
-                "The clinic name is empty or has no letters or digits. Next step: pass the clinic's name, for example 'Example Veterinary Clinic'."
-            );
-        if (clean.Length > 200)
-            throw new ToolException(
-                $"The clinic name is {clean.Length} characters; the limit is 200. Next step: use a shorter name."
-            );
-        return clean;
-    }
 
     /// <summary>Finds a clinic by id, or by name ignoring capitals, spacing and punctuation.</summary>
     private static async Task<Clinic> FindClinic(PetsDbContext db, string idOrName)
