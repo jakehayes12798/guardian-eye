@@ -213,6 +213,12 @@ history, document folder, component versions, configured Gateway login links, an
 run `dotnet run --project GuardianEye.Gateway -- --verify-setup` to diagnose a Gateway that cannot start.
 Use the same configuration as the Gateway and keep the report in the household's operations notes.
 
+### Cleaning up leftover test data
+
+Database tests that ran before the scratch-database guard left machine-named test pets (`Portal-1a2b3c4d`, `Rls-...`, `Synthetic Pet ...`) and test providers (`Epic-1a2b3c4d`, `Provider-...`, `Synthetic ...`) in the real database. Remove them with `scripts\cleanup-test-data.ps1`.
+
+The default run is a dry run: it makes the removals inside a transaction that is rolled back and prints how many records it would remove and which it would keep, with the reason. Anything still referenced (for example by an append-only audit record or by health records) is kept, and no audit protection is turned off. Real pets and providers never match the name patterns. When the dry run looks right, run `.\scripts\backup-guardianeye.ps1 -SkipUpload`, then `.\scripts\cleanup-test-data.ps1 -Apply`. Applying refuses to run without a dump from the last 24 hours and asks you to type the database name before it commits. The script asks for the PostgreSQL admin password itself.
+
 ## 5. People and sign-in
 
 Two checks must both allow a person: Auth0 (the Action) and the gateway (its own list).

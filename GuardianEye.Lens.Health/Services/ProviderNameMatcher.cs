@@ -24,9 +24,12 @@ public static partial class ProviderNameMatcher
     /// <summary>The kind that marks an entry as made by a test or a demonstration, so default listings hide it.</summary>
     public const string TestKind = "test";
 
-    // Names that tests and fixtures generate: a short prefix and eight hex characters ("Epic-1a2b3c4d", "Prov-1a2b3c4d"), or
+    // Names that tests and fixtures generate: a short prefix and eight hex characters ("Epic-1a2b3c4d", "Prov-1a2b3c4d", "CcdaProv-1a2b3c4d") or ten ("Provider-1a2b3c4d5e"), or
     // "Synthetic" followed by words and a 32-digit hex or dashed GUID suffix.
-    [GeneratedRegex(@"\A(?:Epic|Provider|Prov)-[0-9a-f]{8}\z", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(
+        @"\A(?:(?:Epic|Provider|Prov)-[0-9a-f]{8}|(?:Provider|Prov)-[0-9a-f]{10}|CcdaProv-[0-9a-f]{8})\z",
+        RegexOptions.IgnoreCase
+    )]
     private static partial Regex ShortGenerated();
 
     [GeneratedRegex(
