@@ -1,6 +1,6 @@
 # Android Health Connect collection: use an existing app or build into ours
 
-- Status: Accepted
+- Status: Accepted by the owner on 2026-12-15 (not built yet: the collector is #261 and the gateway endpoint is #310)
 - Date: 2026-12-15
 - Builds on: ADR-0009 (ingestion provenance), ADR-0017 (accounts, guardianship, grants), ADR-0018 (Health Lens data model), ADR-0020 (mobile tracker summaries), ADR-0024 (mobile client)
 - Related: #134 (evaluation, folded into #261), #159 (mobile app), #261 (Android-native capabilities), #61 (mobile tracker import)
@@ -12,9 +12,9 @@ Health Connect has no cloud API. Only an app on the phone, with the person's per
 
 The evaluation found several maintained, open-source senders (Life Dashboard Companion, HC Webhook) that post to a web address on a schedule. All are small and single-maintainer, none was installed or tested here, and none can show GuardianEye's household sharing, status or notification screens. The evidence and everything it could not confirm are in the linked evaluation.
 
-## Draft recommendation
+## Decision
 
-**Build the collector into the GuardianEye mobile app, and keep a ready-made sender as a stop-gap only.** This is a recommendation for the owner to accept, change or reject. Reasons:
+**Build the collector into the GuardianEye mobile app, and keep a ready-made sender as a stop-gap only.** The owner accepted this on 2026-12-15. Reasons:
 
 1. **One identity on the phone.** The app already signs in with Auth0 and registers a native session (ADR-0024, #250). A collector inside it sends the person's own access token, so the gateway knows who is uploading and can reject a revoked session. The ready-made senders authenticate with a header or key typed into the app, which is a second long-lived credential on the phone that the gateway can only tie to a person by convention. #159 rules out a second identity system and a second token store.
 2. **Data minimization matches ADR-0020.** ADR-0020 keeps four summaries (steps, sleep, heart rate, workouts) and stores no raw samples. The senders posted raw records across 31 to 41 data types (each app's own README or manifest). The gateway would receive far more than it may keep, and the person would grant far more than the feature needs. An in-app collector requests only the four read permissions plus background access, aggregates on the phone, and uploads only summaries. Google's Play policy also asks for the minimum permissions (policy pages read only through a summary; see the evaluation).
@@ -55,7 +55,7 @@ The collector's payload format is ours, so it is fixed here and not reverse-engi
 
 ## Consequences
 
-- The Health Connect work lives in #261 (client) and an endpoint Issue (gateway), not in a standalone #134. A gateway endpoint Issue is proposed to the owner under the Issue intake process; none has been created.
+- The Health Connect work lives in #261 (client) and an endpoint Issue (gateway), not in a standalone #134. The gateway endpoint is tracked in #310.
 - The four-summary payload becomes a contract between the app and the gateway, so adding a metric later needs a new ADR (ADR-0020).
 - Verification needs a real Android phone: grant and revoke each permission, send a week of data, resend it, and ask from chat for last week's steps.
 - If the owner chooses an existing sender instead, this ADR is superseded and the endpoint becomes a receiver for that sender's payload.

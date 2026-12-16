@@ -1,6 +1,6 @@
 # Home-hosted household node with authenticated remote access
 
-- Status: Proposed
+- Status: Accepted (built: the home PC is the household node and the authenticated gateway is exposed over Tailscale Funnel, see ADR-0003. Amended by ADR-0016: the gateway and Lenses run in one process for now. Availability is covered by ADR-0013, and retained documents are now encrypted by the application)
 - Date: 2026-12-04
 
 ## Context
