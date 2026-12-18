@@ -15,6 +15,7 @@ type Props = {
   tool: string;
   title: string;
   args?: Arguments;
+  emptyMessage?: string;
   project: (data: unknown) => Item[];
   limit?: number;
   filterable?: boolean;
@@ -29,6 +30,7 @@ function Query({
   tool,
   title,
   args,
+  emptyMessage = "No items to show.",
   project,
   limit,
   filterable,
@@ -82,7 +84,7 @@ function Query({
           )}
           {!matching?.length && (
             <Label>
-              {items.length ? "No matching items." : "No items to show."}
+              {items.length ? "No matching items." : emptyMessage}
             </Label>
           )}
           {shown?.map((row, index) => (

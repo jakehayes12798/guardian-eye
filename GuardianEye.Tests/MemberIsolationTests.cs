@@ -134,6 +134,91 @@ public class MemberIsolationTests(DbFixture fx)
         }
     }
 
+    /// <summary>Provenance cannot consume the recents limit, and search and access rules stay available.</summary>
+    [DbFact]
+    public async Task Clinical_recents_filter_provenance_before_the_limit()
+    {
+        var owner = fx.NewPerson();
+        var stranger = fx.NewPerson();
+        var provider = fx.NewHealthProvider("Synthetic recents provider");
+        await using (var db = fx.Health())
+        {
+            db.Providers.Add(provider);
+            await db.SaveChangesAsync();
+        }
+
+        var file = Uid("recents") + ".json";
+        var bundle = JsonSerializer.Serialize(
+            new
+            {
+                resourceType = "Bundle",
+                type = "collection",
+                entry = new[] { "2020-01-01", "2020-01-02", "2020-01-03" }.Select(date => new
+                {
+                    resource = new
+                    {
+                        resourceType = "Observation",
+                        id = Uid("obs"),
+                        status = "final",
+                        code = new { text = "Synthetic observation" },
+                        effectiveDateTime = date,
+                    },
+                }),
+            }
+        );
+        File.WriteAllText(Path.Combine(fx.DocumentRoot, "Pending", file), bundle);
+        await Importer.ImportAsync(fx.HouseholdId, owner.Id, provider, "standard", file, null);
+
+        using (DbFixture.As(owner.Login))
+        {
+            using var recents = JsonDocument.Parse(
+                await Tools.SearchHealthRecords(
+                    "me",
+                    "Observation",
+                    limit: 2,
+                    includeProvenance: false
+                )
+            );
+            var records = recents.RootElement.GetProperty("records");
+            Assert.Equal(2, records.GetArrayLength());
+            Assert.Equal("2020-01-03", records[0].GetProperty("date").GetString());
+            Assert.Equal("2020-01-02", records[1].GetProperty("date").GetString());
+            Assert.All(records.EnumerateArray(), record =>
+            {
+                Assert.Equal(provider.Name, record.GetProperty("provider").GetString());
+                Assert.Equal("document", record.GetProperty("sourceType").GetString());
+            });
+
+            using var provenance = JsonDocument.Parse(
+                await Tools.SearchHealthRecords("me", "Provenance")
+            );
+            Assert.Equal(3, provenance.RootElement.GetProperty("count").GetInt32());
+
+            using var allRecents = JsonDocument.Parse(
+                await Tools.SearchHealthRecords("me", limit: 2, includeProvenance: false)
+            );
+            Assert.DoesNotContain(
+                allRecents.RootElement.GetProperty("records").EnumerateArray(),
+                record => record.GetProperty("type").GetString() == "Provenance"
+            );
+            Assert.Contains(
+                allRecents.RootElement.GetProperty("records").EnumerateArray(),
+                record => record.GetProperty("date").GetString() == "2020-01-03"
+            );
+        }
+
+        using (DbFixture.As(stranger.Login))
+        {
+            using var ownRecents = JsonDocument.Parse(
+                await Tools.SearchHealthRecords("me", limit: 2, includeProvenance: false)
+            );
+            Assert.Equal(0, ownRecents.RootElement.GetProperty("count").GetInt32());
+            await Assert.ThrowsAsync<McpException>(() =>
+                Tools.SearchHealthRecords(owner.Name, limit: 2, includeProvenance: false)
+            );
+        }
+    }
+
     [DbFact]
     public async Task A_member_cannot_write_to_another_persons_record_or_share_it_on_their_behalf()
     {

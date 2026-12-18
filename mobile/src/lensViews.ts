@@ -17,6 +17,7 @@ export type View = {
   title: string;
   tool: string;
   args?: Arguments;
+  emptyMessage?: string;
   project: (
     data: unknown,
   ) => { title: string; detail: string; value?: string }[];
@@ -33,7 +34,8 @@ export const views: View[] = [
     lens: "Health",
     title: "My recent records",
     tool: "search_health_records",
-    args: { person: "me", limit: 20 },
+    args: { person: "me", limit: 20, includeProvenance: false },
+    emptyMessage: "No recent clinical records to show.",
     project: (data) =>
       rows(object(data).records).map((row) => ({
         title: field(row.display, field(row.type, "Record")),
