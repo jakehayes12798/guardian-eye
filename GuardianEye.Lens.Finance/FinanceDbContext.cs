@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Models;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,13 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
 
     /// <summary>Reviewed, user-supplied credit-report snapshots.</summary>
     public DbSet<CreditReport> CreditReports => Set<CreditReport>();
+
+    /// <summary>Persistent liabilities grouped across reviewed snapshots.</summary>
+    public DbSet<Liability> Liabilities => Set<Liability>();
+
+    /// <summary>Reported account observations, including unresolved matches.</summary>
+    public DbSet<LiabilityObservation> LiabilityObservations => Set<LiabilityObservation>();
+
     public DbSet<IngestRun> IngestRuns => Set<IngestRun>();
     public DbSet<FinanceChangeLogEntry> ChangeLog => Set<FinanceChangeLogEntry>();
 
@@ -112,6 +120,12 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
         b.Entity<CreditReport>(e =>
         {
             e.ToTable("credit_report", Schema);
+            e.HasAlternateKey(x => new
+            {
+                x.Id,
+                x.HouseholdId,
+                x.SubjectId,
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Bureau).IsRequired().HasMaxLength(20);
             e.Property(x => x.ContentHash).IsRequired().HasMaxLength(64);
@@ -127,6 +141,76 @@ public class FinanceDbContext(DbContextOptions<FinanceDbContext> options) : DbCo
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.SubjectId, x.ContentHash }).IsUnique();
             e.HasIndex(x => new { x.SubjectId, x.ReportDate });
+        });
+
+        b.Entity<Liability>(e =>
+        {
+            e.ToTable("liability", Schema);
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new
+            {
+                x.Id,
+                x.HouseholdId,
+                x.SubjectId,
+            });
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<LiabilityObservation>(e =>
+        {
+            e.ToTable("liability_observation", Schema);
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CreditorKey).HasMaxLength(200);
+            e.Property(x => x.Values)
+                .HasColumnType("jsonb")
+                .HasConversion(
+                    values => JsonSerializer.Serialize(values, (JsonSerializerOptions?)null),
+                    json =>
+                        JsonSerializer.Deserialize<ReportedLiability>(
+                            json,
+                            (JsonSerializerOptions?)null
+                        )!
+                );
+            e.HasOne(x => x.Report)
+                .WithMany()
+                .HasForeignKey(x => new
+                {
+                    x.CreditReportId,
+                    x.HouseholdId,
+                    x.SubjectId,
+                })
+                .HasPrincipalKey(x => new
+                {
+                    x.Id,
+                    x.HouseholdId,
+                    x.SubjectId,
+                })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Liability>()
+                .WithMany()
+                .HasForeignKey(x => new
+                {
+                    x.LiabilityId,
+                    x.HouseholdId,
+                    x.SubjectId,
+                })
+                .HasPrincipalKey(x => new
+                {
+                    x.Id,
+                    x.HouseholdId,
+                    x.SubjectId,
+                })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.SubjectId);
+            e.HasIndex(x => new { x.CreditReportId, x.SourcePosition }).IsUnique();
+            e.HasIndex(x => new { x.CreditReportId, x.LiabilityId }).IsUnique();
         });
 
         b.Entity<IngestRun>(e =>

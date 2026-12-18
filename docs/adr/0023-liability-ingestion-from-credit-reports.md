@@ -1,8 +1,8 @@
 # Liability ingestion from reviewed credit reports
 
-- Status: Accepted (the reviewed credit report snapshot is built; the liability model and `ILiabilitySource` are not yet)
+- Status: Accepted
 - Date: 2026-12-12, revised 2026-12-15 before acceptance. The source changed from a live provider connection to reviewed credit report uploads.
-- Related: [Reviewed credit report import #225](https://github.com/jakehayes12798/guardian-eye/issues/225) (delivered); [Nelnet integration #220](https://github.com/jakehayes12798/guardian-eye/issues/220), whose scope no longer matches this decision (see Consequences)
+- Related: [Reviewed credit report import #225](https://github.com/jakehayes12798/guardian-eye/issues/225) (delivered); [Reviewed credit-report liabilities #220](https://github.com/jakehayes12798/guardian-eye/issues/220)
 - Evidence: [Student-loan provider feasibility](../architecture/student-loan-provider-research.md), which records why live provider connections were not chosen
 
 ## Context
@@ -32,5 +32,6 @@ The household has a path that needs neither provider. A person gets their own re
 - Liability data is only as fresh as the latest uploaded report and depends on the person uploading it. Accuracy depends on the best-effort extraction, which the person reviews before anything is kept.
 - The household takes on no aggregator terms, pricing or servicer coverage.
 - The liability model is independent of how a figure arrives, so another source can implement `ILiabilitySource` later without changing it.
-- Issue #220 asks for live Nelnet linking, which this decision no longer plans. Its scope needs revising or closing through Issue intake. Loans reported to the bureaus appear in a credit report like other accounts.
-- The liability model and `ILiabilitySource` are not built. Implementation Issues are needed, and none exists yet; file them through Issue intake.
+- Confirming a report adds dated observations. Older confirmed reports are indexed on the first authorized liability read or the next confirmed import.
+- Match a debt automatically only when its normalized creditor and visible account ending identify one candidate without a competing observation. The person or an active guardian can explicitly resolve a pending match or identify a separate account.
+- The source reads identifiable labeled tradelines. Extraction depends on the layout of the reviewed text, and the original reviewed snapshot remains available for checking partial results.

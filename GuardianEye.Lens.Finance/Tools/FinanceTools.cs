@@ -565,7 +565,7 @@ public class FinanceTools(
         ToolErrors.RunAsync("list_credit_reports", async () =>
         {
             var (subject, caller) = await access.ResolveAsync(person, "list_credit_reports");
-            await EnsureSensitiveReportAccessAsync(subject, caller, "list_credit_reports");
+            await access.RequireSensitiveReportAccessAsync(subject, caller, "list_credit_reports");
             await using var db = await dbFactory.CreateDbContextAsync();
             var reports = await db
                 .CreditReports.AsNoTracking()
@@ -575,7 +575,7 @@ public class FinanceTools(
                 .ToListAsync();
             await access.LogReadAsync(caller, subject.Id, "list_credit_reports", reports.Count);
             var latest = reports.FirstOrDefault();
-            var reminder = ReminderFor(latest);
+            var reminder = CreditReportFreshness.ReminderFor(latest?.ReportDate);
             return Ser(
                 new
                 {
@@ -608,7 +608,11 @@ public class FinanceTools(
         ToolErrors.RunAsync("get_credit_report_data", async () =>
         {
             var (subject, caller) = await access.ResolveAsync(person, "get_credit_report_data");
-            await EnsureSensitiveReportAccessAsync(subject, caller, "get_credit_report_data");
+            await access.RequireSensitiveReportAccessAsync(
+                subject,
+                caller,
+                "get_credit_report_data"
+            );
             var id = ParseReportId(reportId);
             await using var db = await dbFactory.CreateDbContextAsync();
             var report = await db
@@ -668,7 +672,11 @@ public class FinanceTools(
                     nameof(query)
                 );
             var (subject, caller) = await access.ResolveAsync(person, "search_credit_report_data");
-            await EnsureSensitiveReportAccessAsync(subject, caller, "search_credit_report_data");
+            await access.RequireSensitiveReportAccessAsync(
+                subject,
+                caller,
+                "search_credit_report_data"
+            );
             var id = ParseReportId(reportId);
             limit = Math.Clamp(limit, 1, 50);
             await using var db = await dbFactory.CreateDbContextAsync();
@@ -790,44 +798,6 @@ public class FinanceTools(
         return sections;
     }
 
-    private static object ReminderFor(CreditReport? latest)
-    {
-        if (latest is null)
-            return new
-            {
-                due = false,
-                reportDate = (string?)null,
-                message = "No imported credit report is on file.",
-            };
-
-        var ageDays =
-            DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - latest.ReportDate.DayNumber;
-        var due = ageDays >= 90;
-        return new
-        {
-            due,
-            reportDate = latest.ReportDate.ToString("yyyy-MM-dd"),
-            ageDays,
-            message = due
-                ? "This report is at least 90 days old. Remind the person in context to obtain an updated report from AnnualCreditReport.com and upload it."
-                : "No report refresh reminder is due yet.",
-        };
-    }
-
-    private async Task EnsureSensitiveReportAccessAsync(
-        AccessibleSubject subject,
-        Caller caller,
-        string tool
-    )
-    {
-        if (subject.Reach == Reach.All)
-            return;
-        await access.LogAsync(caller, subject.Id, tool, "denied", 0);
-        throw new UnauthorizedAccessException(
-            "Credit reports contain sensitive personal data. Access requires the person, an active guardian, or a finance share that explicitly includes sensitive data."
-        );
-    }
-
     private static async Task<object> CreditReportFreshnessAsync(
         FinanceDbContext db,
         Guid subjectId,
@@ -841,12 +811,7 @@ public class FinanceTools(
                 due = false,
                 message = "Credit-report freshness is not included in this finance share.",
             };
-        var latest = await db
-            .CreditReports.AsNoTracking()
-            .Where(report => report.SubjectId == subjectId)
-            .OrderByDescending(report => report.ReportDate)
-            .ThenByDescending(report => report.ImportedAt)
-            .FirstOrDefaultAsync();
-        return ReminderFor(latest);
+        var latest = await CreditReportFreshness.LatestDateAsync(db, subjectId);
+        return CreditReportFreshness.ReminderFor(latest);
     }
 }

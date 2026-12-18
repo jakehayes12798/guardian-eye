@@ -27,6 +27,9 @@ public class CreditReport
     /// <summary>SHA-256 fingerprint of the sanitized extracted pages, used only for duplicate detection.</summary>
     public string ContentHash { get; set; } = "";
 
+    /// <summary>Whether the confirmed snapshot has had its liabilities extracted.</summary>
+    public bool LiabilitiesIndexed { get; set; }
+
     /// <summary>Sanitized, text-extracted pages as a JSON array; the source PDF is never stored.</summary>
     public string ExtractedPages { get; set; } = "[]";
 

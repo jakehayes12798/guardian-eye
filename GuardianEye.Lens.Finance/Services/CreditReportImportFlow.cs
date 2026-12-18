@@ -40,34 +40,34 @@ public sealed class CreditReportImportFlow
     /// <summary>Lifetime for upload links and unconfirmed drafts.</summary>
     public static readonly TimeSpan DraftLifetime = TimeSpan.FromMinutes(15);
 
-    private readonly IDbContextFactory<CoreDbContext> _coreFactory;
     private readonly IDbContextFactory<FinanceDbContext> _financeFactory;
     private readonly AccessService _access;
     private readonly IMemoryCache _cache;
     private readonly CreditReportPdfParser _parser;
+    private readonly LiabilityLedger _liabilities;
     private readonly string _publicUrl;
 
     /// <summary>Creates a credit-report import flow.</summary>
-    /// <param name="coreFactory">Factory for authorization data.</param>
     /// <param name="financeFactory">Factory for finance data.</param>
     /// <param name="access">Finance access policy.</param>
     /// <param name="cache">Temporary in-memory storage.</param>
     /// <param name="parser">PDF text parser.</param>
+    /// <param name="liabilities">The ledger for confirmed report observations.</param>
     /// <param name="publicUrl">The externally reachable HTTPS Gateway address.</param>
     public CreditReportImportFlow(
-        IDbContextFactory<CoreDbContext> coreFactory,
         IDbContextFactory<FinanceDbContext> financeFactory,
         AccessService access,
         IMemoryCache cache,
         CreditReportPdfParser parser,
+        LiabilityLedger liabilities,
         string publicUrl
     )
     {
-        _coreFactory = coreFactory;
         _financeFactory = financeFactory;
         _access = access;
         _cache = cache;
         _parser = parser;
+        _liabilities = liabilities;
         _publicUrl = publicUrl.TrimEnd('/');
     }
 
@@ -80,7 +80,10 @@ public sealed class CreditReportImportFlow
     )
     {
         var (subject, caller) = await _access.ResolveAsync(person, "start_credit_report_import");
-        if (caller.PersonId is not { } callerId || !await CanManageAsync(callerId, subject.Id))
+        if (
+            caller.PersonId is not { } callerId
+            || !await _access.CanManageAsync(callerId, subject.Id)
+        )
         {
             await _access.LogAsync(caller, subject.Id, "start_credit_report_import", "denied", 0);
             throw new UnauthorizedAccessException(
@@ -235,7 +238,7 @@ public sealed class CreditReportImportFlow
 
             if (
                 activeDraft.Caller.PersonId is not { } callerId
-                || !await CanManageAsync(callerId, activeDraft.SubjectId)
+                || !await _access.CanManageAsync(callerId, activeDraft.SubjectId)
             )
                 throw new CreditReportImportException(
                     "The person who started this import is no longer authorized to manage the report. Ask an active guardian or the person to start a new import."
@@ -251,6 +254,11 @@ public sealed class CreditReportImportFlow
                 )
             );
             await using var db = await _financeFactory.CreateDbContextAsync();
+            await using var transaction = await LiabilityLedger.BeginSubjectWriteAsync(
+                db,
+                activeDraft.SubjectId
+            );
+            await _liabilities.IndexOlderReportsAsync(db, activeDraft.SubjectId);
             var existing = await db
                 .CreditReports.AsNoTracking()
                 .FirstOrDefaultAsync(report =>
@@ -272,6 +280,7 @@ public sealed class CreditReportImportFlow
                     StructuredSections = sectionsJson,
                 };
                 db.CreditReports.Add(report);
+                await _liabilities.AddReportAsync(db, report);
                 db.ChangeLog.Add(
                     new FinanceChangeLogEntry
                     {
@@ -318,6 +327,7 @@ public sealed class CreditReportImportFlow
                 }
             }
 
+            await transaction.CommitAsync();
             await _access.LogAsync(
                 activeDraft.Caller,
                 activeDraft.SubjectId,
@@ -334,7 +344,7 @@ public sealed class CreditReportImportFlow
         }
     }
 
-    /// <summary>Deletes an imported report and its extracted text for an authorized person.</summary>
+    /// <summary>Deletes an imported report and its liability observations for an authorized person.</summary>
     /// <param name="person">The person's name or <c>me</c>.</param>
     /// <param name="reportId">The report identifier returned by <c>list_credit_reports</c>.</param>
     /// <returns>The name of the person whose report was deleted.</returns>
@@ -342,7 +352,10 @@ public sealed class CreditReportImportFlow
     public async Task<string> DeleteAsync(string? person, string? reportId)
     {
         var (subject, caller) = await _access.ResolveAsync(person, "delete_credit_report");
-        if (caller.PersonId is not { } callerId || !await CanManageAsync(callerId, subject.Id))
+        if (
+            caller.PersonId is not { } callerId
+            || !await _access.CanManageAsync(callerId, subject.Id)
+        )
         {
             await _access.LogAsync(caller, subject.Id, "delete_credit_report", "denied", 0);
             throw new CreditReportImportException(
@@ -355,6 +368,7 @@ public sealed class CreditReportImportFlow
                 "reportId must be an id returned by list_credit_reports."
             );
         await using var db = await _financeFactory.CreateDbContextAsync();
+        await using var transaction = await LiabilityLedger.BeginSubjectWriteAsync(db, subject.Id);
         var report = await db.CreditReports.FirstOrDefaultAsync(item =>
             item.Id == id && item.SubjectId == subject.Id
         );
@@ -385,14 +399,15 @@ public sealed class CreditReportImportFlow
         );
         db.CreditReports.Remove(report);
         await db.SaveChangesAsync();
+        await db
+            .Liabilities.Where(liability =>
+                liability.SubjectId == subject.Id
+                && !db.LiabilityObservations.Any(row => row.LiabilityId == liability.Id)
+            )
+            .ExecuteDeleteAsync();
+        await transaction.CommitAsync();
         await _access.LogAsync(caller, subject.Id, "delete_credit_report", "allowed", 1);
         return subject.Name;
-    }
-
-    private async Task<bool> CanManageAsync(Guid callerId, Guid subjectId)
-    {
-        await using var core = await _coreFactory.CreateDbContextAsync();
-        return await AccessService.CanManageAsync(core, callerId, subjectId);
     }
 
     private static string NormalizeToken(string? token)

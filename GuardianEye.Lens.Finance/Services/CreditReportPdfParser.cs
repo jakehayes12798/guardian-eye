@@ -191,7 +191,7 @@ public sealed partial class CreditReportPdfParser
         return sections;
     }
 
-    private static bool TryGetHeading(string line, out string category)
+    internal static bool TryGetHeading(string line, out string category)
     {
         var normalized = line.TrimEnd(':', ' ', '\t').ToLowerInvariant();
         var headings = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -271,7 +271,7 @@ public sealed partial class CreditReportPdfParser
             _ => "Other report details",
         };
 
-    private static CreditReportField ParseField(string line)
+    internal static CreditReportField ParseField(string line)
     {
         var separator = line.IndexOf(':');
         if (separator is > 0 and < 101)

@@ -2,6 +2,7 @@ using Going.Plaid;
 using GuardianEye.Core.Configuration;
 using GuardianEye.Data;
 using GuardianEye.Lens.Finance.Interfaces;
+using GuardianEye.Lens.Finance.Models;
 using GuardianEye.Lens.Finance.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -33,12 +34,14 @@ public static class FinanceServiceCollectionExtensions
         services.AddSingleton<AccessService>();
         services.AddMemoryCache();
         services.AddSingleton<CreditReportPdfParser>();
+        services.AddSingleton<ILiabilitySource<CreditReport>, CreditReportLiabilitySource>();
+        services.AddSingleton<LiabilityLedger>();
         services.AddSingleton(sp => new CreditReportImportFlow(
-            sp.GetRequiredService<IDbContextFactory<CoreDbContext>>(),
             sp.GetRequiredService<IDbContextFactory<FinanceDbContext>>(),
             sp.GetRequiredService<AccessService>(),
             sp.GetRequiredService<IMemoryCache>(),
             sp.GetRequiredService<CreditReportPdfParser>(),
+            sp.GetRequiredService<LiabilityLedger>(),
             config["Gateway:PublicUrl"] ?? "http://127.0.0.1:5180"
         ));
 

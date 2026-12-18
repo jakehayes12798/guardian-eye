@@ -3,7 +3,7 @@ namespace GuardianEye.Tests;
 /// <summary>Verifies least-privilege database grants in the Gateway service installer.</summary>
 public sealed class GatewayRolePermissionTests
 {
-    /// <summary>Confirms the service role receives only the report-table delete grant it needs.</summary>
+    /// <summary>Confirms the service role receives the record-level delete grants needed for credit-report cleanup.</summary>
     [Fact]
     public void Installer_grants_delete_on_credit_reports_after_restricting_table_privileges()
     {
@@ -24,6 +24,13 @@ public sealed class GatewayRolePermissionTests
         Assert.True(
             grantIndex > revokeIndex,
             "The report delete grant must follow the role revocation loop."
+        );
+        Assert.True(
+            installer.IndexOf(
+                "GRANT DELETE ON finance.liability TO __ROLE__;",
+                StringComparison.Ordinal
+            ) > revokeIndex,
+            "The liability delete grant must follow the role revocation loop."
         );
         Assert.DoesNotContain(
             "GRANT DELETE ON finance TO __ROLE__",

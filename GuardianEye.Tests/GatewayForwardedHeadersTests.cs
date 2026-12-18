@@ -18,7 +18,10 @@ public class GatewayForwardedHeadersTests
 
         GatewayForwardedHeaders.Configure(options);
 
-        Assert.Equal(ForwardedHeaders.XForwardedFor, options.ForwardedHeaders);
+        Assert.Equal(
+            ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+            options.ForwardedHeaders
+        );
         Assert.Equal(1, options.ForwardLimit);
         Assert.Empty(options.KnownIPNetworks);
         Assert.Equal(new[] { IPAddress.Loopback, IPAddress.IPv6Loopback }, options.KnownProxies);

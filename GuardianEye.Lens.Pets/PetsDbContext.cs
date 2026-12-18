@@ -21,6 +21,7 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
     public DbSet<Measurement> Measurements => Set<Measurement>();
     public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
     public DbSet<ExtractionCandidate> ExtractionCandidates => Set<ExtractionCandidate>();
+    internal DbSet<PetCareShare> CareShares => Set<PetCareShare>();
 
     /// <summary>The household's veterinary clinics and the addresses of their online pet portals.</summary>
     public DbSet<Clinic> Clinics => Set<Clinic>();
@@ -78,6 +79,27 @@ public class PetsDbContext(DbContextOptions<PetsDbContext> options) : DbContext(
             e.Property(x => x.Origin).IsRequired().HasMaxLength(20);
             e.Property(x => x.RequestId).IsRequired().HasMaxLength(100);
             e.HasIndex(x => x.At);
+        });
+
+        b.Entity<PetCareShare>(e =>
+        {
+            e.ToTable("care_share", Schema, t =>
+                t.HasCheckConstraint(
+                    "CK_care_share_expiry",
+                    "\"ExpiresAt\" > \"CreatedAt\" AND \"ExpiresAt\" <= \"CreatedAt\" + INTERVAL '168 hours'"
+                )
+            );
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CredentialHash).HasMaxLength(64);
+            e.HasIndex(x => x.CredentialHash).IsUnique();
+            e.HasOne<Household>()
+                .WithMany()
+                .HasForeignKey(x => x.HouseholdId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DataSubject>()
+                .WithMany()
+                .HasForeignKey(x => x.CreatedBy)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Clinic>(e =>

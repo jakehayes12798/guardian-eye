@@ -39,3 +39,4 @@ Each ADR's `Status` says how it relates to what is built. An accepted ADR is not
 | 0026 | [Reviewed extraction of pet records from PDFs](0026-reviewed-pet-pdf-extraction.md) | Accepted |
 | 0027 | [Android Health Connect collection: use an existing app or build into ours](0027-android-health-connect-collection.md) | Accepted (not built yet: #261 and #310) |
 | 0028 | [Local transcription of call recordings](0028-local-call-transcription.md) | Proposed (#295) |
+| 0029 | [Time-limited pet care shares](0029-time-limited-pet-care-shares.md) | Proposed (#62) |
