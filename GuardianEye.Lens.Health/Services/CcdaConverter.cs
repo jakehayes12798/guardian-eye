@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Fhir.Metrics;
 using GuardianEye.Core.Tools;
 
 namespace GuardianEye.Lens.Health.Services;
@@ -28,6 +30,15 @@ public static class CcdaConverter
     private static readonly XNamespace H = "urn:hl7-org:v3";
     private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
+    private static readonly Lazy<SystemOfUnits> Ucum = new(UCUM.Load);
+
+    // Firely can parse a valid prefix and ignore a malformed separator or suffix.
+    // Check the complete expression before asking Firely to resolve its unit terms.
+    private static readonly Regex CompleteUcumExpression = new(
+        @"\A/?(?:[^\s./{}]+|\{[^{}]*\})+(?:[./](?:[^\s./{}]+|\{[^{}]*\})+)*\z",
+        RegexOptions.NonBacktracking
+    );
+
     private static readonly Dictionary<string, string> Systems = new()
     {
         ["2.16.840.1.113883.6.1"] = "http://loinc.org",
@@ -40,6 +51,23 @@ public static class CcdaConverter
         ["2.16.840.1.113883.6.69"] = "http://hl7.org/fhir/sid/ndc",
         ["2.16.840.1.113883.12.292"] = "http://hl7.org/fhir/sid/cvx",
     };
+
+    private static bool IsVerifiedUcumUnit(string unit)
+    {
+        if (!CompleteUcumExpression.IsMatch(unit))
+            return false;
+
+        try
+        {
+            Ucum.Value.Metric(unit);
+            return true;
+        }
+        catch (Exception error)
+            when (error is ArgumentException or FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
 
     public static bool IsClinicalDocument(byte[] xml)
     {
@@ -373,11 +401,12 @@ public static class CcdaConverter
                     var unit = (string?)value.Attribute("unit");
                     if (!string.IsNullOrWhiteSpace(unit))
                     {
-                        // CDA PQ units are UCUM codes. Preserve the source spelling as
-                        // both the human-readable unit and the machine-readable code.
                         q["unit"] = unit;
-                        q["system"] = "http://unitsofmeasure.org";
-                        q["code"] = unit;
+                        if (IsVerifiedUcumUnit(unit))
+                        {
+                            q["system"] = "http://unitsofmeasure.org";
+                            q["code"] = unit;
+                        }
                     }
                     o["valueQuantity"] = q;
                     valueText = n.ToString(CultureInfo.InvariantCulture);
