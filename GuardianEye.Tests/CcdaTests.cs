@@ -96,6 +96,111 @@ public class CcdaTests(DbFixture fx)
         Assert.False(quantity.TryGetProperty("code", out _));
     }
 
+    /// <summary>Retains unverified source text without adding a UCUM coding.</summary>
+    [Theory]
+    [InlineData("widgets")]
+    [InlineData("mmHg")]
+    [InlineData("mg OR mL")]
+    [InlineData("mg//dL")]
+    [InlineData("mg/")]
+    [InlineData("m99999999999999999999")]
+    public void Ccda_unverified_units_remain_source_text(string sourceUnit)
+    {
+        var result = CcdaConverter.Convert(
+            Encoding.UTF8.GetBytes(
+                Doc("source-unit", Section("30954-2", Lab("source-unit", "95", sourceUnit)))
+            )
+        );
+        using var observation = JsonDocument.Parse(
+            Assert.Single(result.Resources, resource => resource.Type == "Observation").Json
+        );
+        var quantity = observation.RootElement.GetProperty("valueQuantity");
+
+        Assert.Equal(sourceUnit, quantity.GetProperty("unit").GetString());
+        Assert.False(quantity.TryGetProperty("system", out _));
+        Assert.False(quantity.TryGetProperty("code", out _));
+    }
+
+    /// <summary>Keeps the original display and exact code for valid UCUM terms.</summary>
+    [Theory]
+    [InlineData("mm[Hg]")]
+    [InlineData("Cel")]
+    [InlineData("10*3/uL")]
+    [InlineData("mg/{dose}")]
+    public void Ccda_verified_units_retain_original_text_and_coding(string sourceUnit)
+    {
+        var result = CcdaConverter.Convert(
+            Encoding.UTF8.GetBytes(
+                Doc("verified-unit", Section("30954-2", Lab("verified-unit", "95", sourceUnit)))
+            )
+        );
+        using var observation = JsonDocument.Parse(
+            Assert.Single(result.Resources, resource => resource.Type == "Observation").Json
+        );
+        var quantity = observation.RootElement.GetProperty("valueQuantity");
+
+        Assert.Equal(sourceUnit, quantity.GetProperty("unit").GetString());
+        Assert.Equal("http://unitsofmeasure.org", quantity.GetProperty("system").GetString());
+        Assert.Equal(sourceUnit, quantity.GetProperty("code").GetString());
+    }
+
+    /// <summary>Checks that both the original unit and its verified coding are retrievable after import.</summary>
+    [DbFact]
+    public async Task Imported_observations_preserve_source_text_and_only_verified_unit_codes()
+    {
+        var owner = fx.NewPerson("CcdaUnits");
+        var provider = fx.NewHealthProvider("CcdaUnits");
+        await using (var setup = fx.Health())
+        {
+            setup.Providers.Add(provider);
+            await setup.SaveChangesAsync();
+        }
+
+        var tag = Guid.NewGuid().ToString("N");
+        var file = $"units-{tag}.xml";
+        var known = Lab("known-" + tag, "95", "mg/dL");
+        var unknown = Lab("unknown-" + tag, "96", "synthetic local unit")
+            .Replace("202403151030-0400", "202403151130-0400", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(
+            Path.Combine(fx.DocumentRoot, "Pending", file),
+            Doc(tag, Section("30954-2", known + unknown))
+        );
+        await fx.Get<HealthImporter>()
+            .ImportAsync(fx.HouseholdId, owner.Id, provider, "standard", file, null);
+
+        await using var health = fx.Health();
+        var observations = await health
+            .Resources.Where(record =>
+                record.SubjectId == owner.Id && record.ResourceType == "Observation"
+            )
+            .ToListAsync();
+        Assert.Equal(2, observations.Count);
+
+        using var identity = DbFixture.As(owner.Login);
+        var tools = fx.Get<GuardianEye.Lens.Health.Tools.HealthTools>();
+        var quantities = new Dictionary<decimal, JsonElement>();
+        foreach (var observed in observations)
+        {
+            using var response = JsonDocument.Parse(
+                await tools.GetHealthRecord(observed.Id.ToString())
+            );
+            var resource = response.RootElement.GetProperty("resource");
+            var sourceCode = resource.GetProperty("code").GetProperty("coding")[0];
+            Assert.Equal("2345-7", sourceCode.GetProperty("code").GetString());
+            Assert.Equal("Glucose", sourceCode.GetProperty("display").GetString());
+
+            var quantity = resource.GetProperty("valueQuantity");
+            quantities.Add(quantity.GetProperty("value").GetDecimal(), quantity.Clone());
+        }
+
+        Assert.Equal("mg/dL", quantities[95].GetProperty("unit").GetString());
+        Assert.Equal("http://unitsofmeasure.org", quantities[95].GetProperty("system").GetString());
+        Assert.Equal("mg/dL", quantities[95].GetProperty("code").GetString());
+        Assert.Equal("synthetic local unit", quantities[96].GetProperty("unit").GetString());
+        Assert.False(quantities[96].TryGetProperty("system", out _));
+        Assert.False(quantities[96].TryGetProperty("code", out _));
+    }
+
     [Fact]
     public void Ccda_mapped_condition_lab_and_medication_resources_pass_R4_validation()
     {

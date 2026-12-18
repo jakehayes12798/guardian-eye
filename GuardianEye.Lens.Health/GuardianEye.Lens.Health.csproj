@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Fhir.Metrics" Version="1.4.2" />
     <PackageReference Include="Firely.Fhir.Validation.R4" Version="3.7.0" />
     <PackageReference Include="Hl7.Fhir.R4" Version="6.10.0" />
     <PackageReference Include="Hl7.Fhir.Specification.Data.R4" Version="6.10.0" />
