@@ -18,14 +18,23 @@ const valid = {
   AUTH0_DOMAIN: "login.example.test",
   AUTH0_CLIENT_ID: "native-example",
   GATEWAY_ORIGIN: "https://gateway.example.test",
+  GATEWAY_AUDIENCE: "https://gateway.example.test/mcp",
 };
 
 test("offline prototype has no gateway and production requires public configuration", () => {
   assert.equal(readConfig().extra.gateway, null);
   assert.throws(
     () => readConfig({ APP_VARIANT: "production" }),
-    /Set AUTH0_DOMAIN/,
+    /Set AUTH0_DOMAIN, AUTH0_CLIENT_ID, GATEWAY_ORIGIN and GATEWAY_AUDIENCE/,
   );
+});
+test("configured mobile builds require an explicit Auth0 API audience", () => {
+  const { GATEWAY_AUDIENCE: _, ...withoutAudience } = valid;
+  assert.throws(
+    () => readConfig(withoutAudience),
+    /GATEWAY_AUDIENCE.*Auth0 API Identifier/,
+  );
+  assert.equal(readConfig(valid).extra.gateway.audience, valid.GATEWAY_AUDIENCE);
 });
 test("Android startup initializes Auth0 only with complete runtime metadata", () => {
   const appConfig = readConfig(valid).extra.gateway;
