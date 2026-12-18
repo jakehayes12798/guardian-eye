@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "scripts"))
 
 from reconcile_staged_testing import (  # noqa: E402
-    REPOSITORY, ProjectError, Roadmap, Snapshot, reconcile,
+    OWNER, REPOSITORY, ProjectError, Roadmap, Snapshot, reconcile,
 )
 from staged_testing import DONE, IN_PROGRESS, STAGES, STATUS_ORDER, next_status  # noqa: E402
 
@@ -165,6 +165,37 @@ class ReconcileTests(unittest.TestCase):
         self.run_reconcile()
         self.assertEqual([DONE, IN_PROGRESS], [call.args[1] for call in self.roadmap.write.call_args_list])
         self.assertTrue(self.current.body.endswith(FAILURE))
+
+    def test_last_editor_controls_which_checklist_revision_may_write(self):
+        roadmap = Roadmap("project", "field", {AUTO: "automatable"})
+        content = {
+            "number": 123, "state": "OPEN", "body": issue_body(),
+            "lastEditedAt": "2026-01-01T00:00:00Z",
+            "repository": {"nameWithOwner": REPOSITORY},
+            "author": {"login": OWNER}, "editor": {"login": "outside-contributor"},
+        }
+        item = {
+            "id": "item", "isArchived": False, "project": {"id": "project"},
+            "fieldValueByName": {"optionId": "automatable"}, "content": content,
+        }
+        with patch("reconcile_staged_testing.graphql", return_value={"node": item}):
+            self.assertEqual("outside-contributor", roadmap.read("item").editor)
+            content["editor"] = None
+            self.assertIsNone(roadmap.read("item").editor)
+            content["lastEditedAt"] = None
+            self.assertEqual(OWNER, roadmap.read("item").editor)
+
+    def test_editor_requires_repository_write_access(self):
+        with patch("reconcile_staged_testing.gh_api") as permission:
+            self.assertTrue(Roadmap.trusted_editor(OWNER))
+            self.assertFalse(Roadmap.trusted_editor(None))
+            permission.assert_not_called()
+            for role, trusted in (("write", True), ("admin", True), ("read", False), ("none", False)):
+                with self.subTest(role=role):
+                    permission.return_value = {"permission": role}
+                    self.assertEqual(trusted, Roadmap.trusted_editor("participant"))
+            permission.return_value = None
+            self.assertFalse(Roadmap.trusted_editor("participant"))
 
     def test_project_options_are_required_and_item_query_is_scoped(self):
         ids = {name: f"status-{index}" for index, name in enumerate(STATUS_ORDER)}
