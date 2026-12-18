@@ -1,16 +1,22 @@
 # GuardianEye host quickstart (Windows)
 
+Start the interactive host wizard from an elevated PowerShell window under the host owner's Windows account:
+
+```powershell
+.\scripts\setup-guardianeye.ps1
+```
+
+Use the manual steps below when the wizard points to a missing prerequisite or when you need to repair an existing installation. After verification, it hands off to the [Claude Lens setup conversation](setup-lenses.md).
+
 This guide takes a **new household's Windows PC** from a fresh checkout to a running
 GuardianEye Gateway that is ready for people and data to be added. Use accounts and a
 Tailscale tailnet controlled by that household. Nothing from another GuardianEye
 installation should be copied into it.
 
-The host setup below covers PostgreSQL, Bitwarden Secrets Manager, Auth0, the
-Gateway Windows service, and Tailscale Funnel. It does **not** connect Claude, add
-family members' records, or import bills, health, pet, or finance data. Those are
-the [interactive first-run work](https://github.com/jakehayes12798/guardian-eye/issues/125).
-This is a manual guide, not an installer; it has not yet been walked through on a
-clean second PC. Check each expected result before continuing.
+The manual host setup covers PostgreSQL, Bitwarden Secrets Manager, Auth0, the
+Gateway Windows service, and Tailscale Funnel. The [Lens setup conversation](setup-lenses.md)
+covers connecting Claude and setting up the chosen Lenses. Check each expected
+result before continuing.
 
 **Host support today:** this procedure is Windows-only. The .NET applications and
 PostgreSQL can run on Linux, but the repository does not yet provide a Linux
@@ -282,8 +288,7 @@ data-permission test happens when the interactive wizard connects the first user
 - Keep Windows, PostgreSQL, .NET, and Tailscale updated. Keep the host awake and
   check disk space and service health. Only the authenticated Gateway should be
   reachable through Funnel.
-- Personal records and provider integrations come next, through the
-  [interactive first-run work](https://github.com/jakehayes12798/guardian-eye/issues/125).
-  The current host scripts do not provide a one-command setup for every Lens.
+- Use the [Lens setup conversation](setup-lenses.md) to choose which Lenses to
+  connect before importing records or configuring providers.
 
 For service failures and recovery, see the [operations guide](operations.md).

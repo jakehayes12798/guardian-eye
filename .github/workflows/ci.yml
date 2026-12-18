@@ -130,6 +130,10 @@ jobs:
         shell: pwsh
         run: ./GuardianEye.Tests/PublishLens.Tests.ps1
 
+      - name: Test setup wizard and safe reruns
+        shell: pwsh
+        run: ./GuardianEye.Tests/SetupWizard.Tests.ps1
+
       - name: Test the test-data cleanup safety gates
         shell: pwsh
         run: ./GuardianEye.Tests/CleanupTestData.Tests.ps1
