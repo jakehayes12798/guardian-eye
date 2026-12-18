@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using GuardianEye.Core.Import;
 using GuardianEye.Core.Tools;
 using GuardianEye.Data;
@@ -393,26 +394,167 @@ public sealed class CallRecordingTests(DbFixture fx)
                 .Id;
         Grant(owner.Id, viewer.Id, "health", sensitive: true);
 
-        using var _ = DbFixture.As(viewer.Login);
-        await Assert.ThrowsAsync<ToolException>(() =>
-            svc.ListAsync(new RecordingQuery(owner.Name, null, null, null))
-        );
+        var sharing = new RecordingShareTools(fx.Get<IDbContextFactory<CoreDbContext>>());
+        using (DbFixture.As(viewer.Login))
+            await Assert.ThrowsAsync<ToolException>(() =>
+                svc.ListAsync(new RecordingQuery(owner.Name, null, null, null))
+            );
 
-        Grant(owner.Id, viewer.Id, CallRecordingService.Domain);
-        var seen = Assert.Single(
-            await svc.ListAsync(new RecordingQuery(owner.Name, null, null, null))
-        );
-        Assert.Equal(id, seen.Id);
-        await Assert.ThrowsAsync<ToolException>(() => svc.DeleteAsync(id));
-        await Assert.ThrowsAsync<ToolException>(() =>
-            svc.ImportAsync(Req(owner.Name, Stage(root, "b.wav", SyntheticAudio.Wav(1))))
-        );
+        Guid shareId;
+        using (DbFixture.As(owner.Login))
+        {
+            var results = await Task.WhenAll(
+                sharing.ShareAsync(viewer.Name, confirmedAdult: true),
+                sharing.ShareAsync(viewer.Name.ToUpperInvariant(), confirmedAdult: true)
+            );
+            using var firstShare = JsonDocument.Parse(results[0]);
+            using var retry = JsonDocument.Parse(results[1]);
+            shareId = firstShare.RootElement.GetProperty("shareId").GetGuid();
+            Assert.Equal(shareId, retry.RootElement.GetProperty("shareId").GetGuid());
+            using var outgoing = JsonDocument.Parse(await sharing.ListAsync());
+            Assert.True(
+                Assert
+                    .Single(outgoing.RootElement.GetProperty("shares").EnumerateArray())
+                    .GetProperty("owned")
+                    .GetBoolean()
+            );
+            await Assert.ThrowsAsync<McpException>(() =>
+                fx.Get<HealthTools>().RevokeHealthShare(shareId.ToString())
+            );
+        }
+
+        using (DbFixture.As(viewer.Login))
+        {
+            using var incoming = JsonDocument.Parse(await sharing.ListAsync());
+            Assert.False(
+                Assert
+                    .Single(incoming.RootElement.GetProperty("shares").EnumerateArray())
+                    .GetProperty("owned")
+                    .GetBoolean()
+            );
+            var seen = Assert.Single(
+                await svc.ListAsync(new RecordingQuery(owner.Name, null, null, null))
+            );
+            Assert.Equal(id, seen.Id);
+            await Assert.ThrowsAsync<ToolException>(() => svc.DeleteAsync(id));
+            await Assert.ThrowsAsync<ToolException>(() =>
+                svc.ImportAsync(Req(owner.Name, Stage(root, "b.wav", SyntheticAudio.Wav(1))))
+            );
+            var denied = await Assert.ThrowsAsync<McpException>(() =>
+                sharing.RevokeAsync(shareId.ToString())
+            );
+            Assert.Contains("owned share ID", denied.Message);
+        }
+
+        var other = fx.NewPerson();
+        using (DbFixture.As(other.Login))
+        {
+            using var unrelated = JsonDocument.Parse(await sharing.ListAsync());
+            Assert.Empty(unrelated.RootElement.GetProperty("shares").EnumerateArray());
+            await Assert.ThrowsAsync<ToolException>(() =>
+                svc.ListAsync(new RecordingQuery(owner.Name, null, null, null))
+            );
+        }
+
+        using (DbFixture.As(owner.Login))
+            await Task.WhenAll(
+                sharing.RevokeAsync(shareId.ToString()),
+                sharing.RevokeAsync(shareId.ToString())
+            );
+
+        using (DbFixture.As(viewer.Login))
+        {
+            using var incoming = JsonDocument.Parse(await sharing.ListAsync());
+            Assert.Empty(incoming.RootElement.GetProperty("shares").EnumerateArray());
+            await Assert.ThrowsAsync<ToolException>(() =>
+                svc.ListAsync(new RecordingQuery(owner.Name, null, null, null))
+            );
+        }
+
         using var core = fx.Core();
+        var events = await core.GrantEvents.Where(e => e.GrantId == shareId).ToListAsync();
+        Assert.Equal(new[] { "created", "revoked" }, events.Select(e => e.Action).Order());
+        Assert.All(events, e =>
+        {
+            Assert.Equal(owner.Id, e.ActorPersonId);
+            Assert.Equal(viewer.Id, e.GranteeId);
+            Assert.Equal(CallRecordingService.Domain, e.Domain);
+            Assert.Null(e.Note);
+        });
         Assert.Contains(
             await core
                 .AccessLog.Where(a => a.SubjectId == owner.Id && a.CallerPersonId == viewer.Id)
                 .ToListAsync(),
             a => a.Outcome == "allowed" && a.Tool == "list_call_recordings" && a.Count == 1
+        );
+    }
+
+    /// <summary>Share management validates its local identity, consent, distinct adult recipient, and share ID.</summary>
+    [DbFact]
+    public async Task Recording_share_tools_explain_why_invalid_grants_and_revocations_are_refused()
+    {
+        var sharing = new RecordingShareTools(fx.Get<IDbContextFactory<CoreDbContext>>());
+        var owner = fx.NewPerson();
+        var child = fx.NewPerson();
+        MakeGuardian(owner.Id, child.Id);
+        var pet = NewPet();
+        using var core = fx.Core();
+        var unlinked = new DataSubject
+        {
+            HouseholdId = fx.HouseholdId,
+            Kind = DataSubjectKind.Person,
+            DisplayName = Guid.NewGuid().ToString(),
+        };
+        core.DataSubjects.Add(unlinked);
+        await core.SaveChangesAsync();
+
+        using (DbFixture.As("https://test.example/unlinked"))
+        {
+            var noLogin = await Assert.ThrowsAsync<McpException>(() => sharing.ListAsync());
+            Assert.Contains("administrator to link it", noLogin.Message);
+        }
+
+        using (DbFixture.As(owner.Login))
+        {
+            foreach (
+                var (name, confirmed, explanation) in new[]
+                {
+                    (child.Name, false, "explicit confirmation"),
+                    (" ", true, "exact household display name"),
+                    (owner.Name, true, "different adult"),
+                    (child.Name, true, "active guardian"),
+                    (NameOf(pet), true, "exactly one person"),
+                    (unlinked.DisplayName, true, "no linked household login"),
+                }
+            )
+            {
+                var error = await Assert.ThrowsAsync<McpException>(() =>
+                    sharing.ShareAsync(name, confirmed)
+                );
+                Assert.Contains(explanation, error.Message);
+                Assert.Contains("retry", error.Message);
+            }
+
+            var badId = await Assert.ThrowsAsync<McpException>(() =>
+                sharing.RevokeAsync("invalid")
+            );
+            Assert.Contains("must be a GUID", badId.Message);
+            Assert.Contains("list_call_recording_shares", badId.Message);
+        }
+        Assert.False(await core.AccessGrants.AnyAsync(g => g.SubjectId == owner.Id));
+        Assert.False(await core.GrantEvents.AnyAsync(g => g.SubjectId == owner.Id));
+        Assert.All(
+            new[]
+            {
+                "share_call_recordings",
+                "list_call_recording_shares",
+                "revoke_call_recording_share",
+            },
+            tool =>
+            {
+                Assert.False(GatewayPolicy.Allows("read", tool));
+                Assert.False(GatewayPolicy.Allows("write", tool));
+            }
         );
     }
 
