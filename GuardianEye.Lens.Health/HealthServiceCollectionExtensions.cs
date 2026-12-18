@@ -27,6 +27,7 @@ public static class HealthServiceCollectionExtensions
             o.UseGuardianEyePostgres(connectionString, HealthDbContext.Schema)
         );
         services.AddSingleton<AccessService>();
+        services.AddSingleton<HealthConnectImporter>();
         services.TryAddSingleton<CareReminderService>();
         services.AddSingleton<ProviderDirectory>();
         services.AddSingleton(sp => new HealthImporter(

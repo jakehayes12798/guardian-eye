@@ -1,6 +1,6 @@
 # Android Health Connect collection: use an existing app or build into ours
 
-- Status: Accepted by the owner on 2026-12-15 (not built yet: the collector is #261 and the gateway endpoint is #310)
+- Status: Accepted by the owner on 2026-12-15. The collector is tracked in #261 and gateway delivery in #310.
 - Date: 2026-12-15
 - Builds on: ADR-0009 (ingestion provenance), ADR-0017 (accounts, guardianship, grants), ADR-0018 (Health Lens data model), ADR-0020 (mobile tracker summaries), ADR-0024 (mobile client)
 - Related: #134 (evaluation, folded into #261), #159 (mobile app), #261 (Android-native capabilities), #61 (mobile tracker import)
@@ -26,9 +26,11 @@ The evaluation found several maintained, open-source senders (Life Dashboard Com
 
 **Fallback.** If the collector slips and the household needs data sooner, Life Dashboard Companion (MIT, signed webhook, record ids, outbox) is the closest ready-made match, with HC Webhook as a second. Both would need a receiver that maps their raw payload to the four summaries, so use a fallback only after the owner has judged the app's trust and permissions, and expect to retire it.
 
-## Proposed gateway import endpoint (design only, not built)
+## Gateway import endpoint
 
-The collector's payload format is ours, so it is fixed here and not reverse-engineered from a third party. Nothing in this section is implemented.
+Send JSON to `POST /health/connect/import` with a native bearer token that permits writes. Use `sourceSystem: "health_connect"`, `collectorVersion`, a UUID `batchId`, and the `items` array. Set `subjectId` only when uploading for an active ward. Keep the batch ID and item contents unchanged on retries.
+
+An item uses `kind`, `sourceKey`, `dataOrigin`, `start`, and `end`. Supply ISO 8601 timestamps with offsets. Measurements are objects with `value` and `unit` fields. Use `total` with `steps` for step totals and `s`, `min`, or `h` for sleep and workout durations. Heart-rate summaries accept `minimum`, `mean`, `maximum`, and `resting` in `bpm`. Workouts also require `activity` with `system` and `code` and optional `display`, and accept `distance` in `m` or `km` and `energy` in `kcal` or `kJ`. Send 1–500 items per batch.
 
 **Route.** An authenticated HTTPS `POST` on the gateway for the mobile client (not an MCP tool: it is a bulk upload from a background job). It is rate limited under its own policy, with a body size cap that matches the 10 MiB per-person yearly limit in ADR-0020, and a batch limit.
 
@@ -43,13 +45,13 @@ The collector's payload format is ours, so it is fixed here and not reverse-engi
 
 **Deduplication.** The gateway maps each item to a FHIR R4 `Observation` and reuses the Health Lens write path: an item whose content hash matches the current version for that subject is skipped; one with the same `sourceKey` and a different hash adds a new version and supersedes the old (ADR-0018). Resending a batch is therefore harmless, which makes the phone's offline retries safe. The 2,500 resource and 10 MiB per person per year limits are enforced on distinct observations after deduplication, and an over-limit batch is rejected whole with the current count, the limit and a next step (ADR-0020).
 
-**Open question for review.** A value the household typed in by hand (ADR-0021 self-reported facts) and the same day's tracker summary can describe the same thing. This design keeps them as separate sources with their own provenance and does not merge them; confirm that is what the owner wants.
+**Self-reported facts.** Tracker summaries and household-entered facts (ADR-0021) keep their own provenance when they describe the same event.
 
 **Provenance.** Each batch is one `health.ingest_run` (actor, counts, warnings, mapper version such as `health-connect-summary-1`) under a Health Connect provider row. Each observation keeps its source record id or key, data origin, source interval (when the fact was true) and its import time, so chat can state where it came from (ADR-0009, ADR-0018). The raw request is not retained (ADR-0020). Each write appends to `health.change_log`.
 
 **Choosing data types.** The phone sends only the categories the person enabled and granted. The gateway also stores which categories the person has enabled so the app can show the setting on another device; denying one category does not block the others.
 
-**Response.** Per-batch counts of added, updated, skipped and rejected items, plus per-item rejection reasons. Every error names what failed, the cause and the next step, without personal data.
+**Response.** A successful upload returns `ingestRunId`, `added`, `updated`, `skipped`, and `rejected` counts. A malformed or invalid item rejects the request before any writes and identifies the item when its position is known. No response includes measurements or source keys.
 
 **Tests (when built).** Validation of each rejection path, repeat import adds nothing, a changed value versions rather than overwrites, guardian-only writes for another person, a revoked session is refused, reads follow ADR-0017, over-limit rejection is atomic, and the mapped observations validate against the FHIR R4 profiles.
 

@@ -36,6 +36,14 @@ public class HealthImporter(
 )
 {
     private readonly DocumentFiles _files = documentFiles ?? new();
+
+    internal static int Supersede(HealthResource current, DateTimeOffset at)
+    {
+        current.IsCurrent = false;
+        current.SupersededAt = at;
+        return current.Version + 1;
+    }
+
     public const string MapperVersion = "fhir-r4-firely-1+ccda-1";
 
     private static readonly Dictionary<string, string> AllowedTypes = new(
@@ -337,9 +345,7 @@ public class HealthImporter(
             var effectiveAt = FhirFields.Effective(resource, type);
             if (current is not null)
             {
-                current.IsCurrent = false;
-                current.SupersededAt = DateTimeOffset.UtcNow;
-                version = current.Version + 1;
+                version = Supersede(current, DateTimeOffset.UtcNow);
                 sensitivity = Sensitivity.Max(sensitivity, current.Sensitivity);
                 isUpdate = true;
             }
