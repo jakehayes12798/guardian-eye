@@ -38,7 +38,7 @@ The frozen pnpm lockfile selects the Expo template and React Native Gradle catal
    ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17 --no-daemon
    ```
 
-   On Windows, use the same prebuild command and run `.\gradlew.bat :app:assembleDebug -PreactNativeArchitectures=arm64-v8a "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_17" --no-daemon` from `mobile/android`.
+   On Windows, use a short checkout path near the drive root, such as `C:\ge`, so Ninja can access the generated native files within its path limit. Use the same prebuild command and run `.\gradlew.bat :app:assembleDebug -PreactNativeArchitectures=arm64-v8a "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_17" --no-daemon` from `mobile/android`.
 6. On an arm64 Android phone with USB debugging enabled, confirm the connection with `adb devices`. From `mobile/android`, run `adb install -r app/build/outputs/apk/debug/app-debug.apk`. From `mobile/`, run `pnpm start` to serve the app and use `adb reverse tcp:8081 tcp:8081` if connecting to Metro over USB. Open GuardianEye Dev, sign in via Auth0 and confirm a gateway request completes. Rebuild after changing native dependencies or callback settings.
 
 The [Mobile workflow](../.github/workflows/mobile.yml) installs the same SDK components on Ubuntu 26.04, exports the iOS JavaScript bundle and assembles an unconfigured arm64 release-variant smoke APK. It checks that the APK contains the Android JavaScript bundle. To reproduce that artifact locally, use the workflow's unconfigured environment (including `EXPO_NO_DOTENV=1`) and run the build above with `:app:assembleRelease` in place of `:app:assembleDebug`.
