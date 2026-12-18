@@ -79,4 +79,44 @@ Assert-SetupError {
 } '*did not pass its verification*Check the synthetic prerequisite*'
 Assert-Setup ($script:applied.Count -eq 1) 'The wizard ran a later step after prerequisite verification failed.'
 
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('guardianeye-setup-' + [guid]::NewGuid().ToString('N'))
+$configFile = Join-Path $testRoot 'gateway.settings.json'
+$configuredSettings = @{
+    'Gateway:Authority' = 'https://id.example.invalid/'
+    'Gateway:Audience' = 'https://gateway.example.invalid/mcp'
+    'Gateway:PublicUrl' = 'https://gateway.example.invalid'
+    'Gateway:Users:0:Subject' = 'https://id.example.invalid/|test|owner'
+    'Gateway:Users:0:Name' = 'Synthetic owner'
+    'Gateway:Users:0:Access' = 'write'
+}
+try {
+    $root = [ordered]@{
+        Gateway = [ordered]@{
+            Authority = $configuredSettings['Gateway:Authority']
+            Audience = $configuredSettings['Gateway:Audience']
+            PublicUrl = $configuredSettings['Gateway:PublicUrl']
+            Users = [ordered]@{
+                '0' = [ordered]@{
+                    Subject = $configuredSettings['Gateway:Users:0:Subject']
+                    Name = $configuredSettings['Gateway:Users:0:Name']
+                    Access = $configuredSettings['Gateway:Users:0:Access']
+                }
+            }
+        }
+    }
+    [IO.Directory]::CreateDirectory($testRoot) | Out-Null
+    $root | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $configFile
+    Assert-Setup (Test-SetupInstalledGatewaySettings $configFile $configuredSettings) 'Matching installed Gateway authentication settings were not accepted.'
+    $configuredSettings['Gateway:Users:0:Subject'] = 'https://id.example.invalid/|test|different-owner'
+    Assert-Setup (-not (Test-SetupInstalledGatewaySettings $configFile $configuredSettings)) 'A stale installed owner allow-list was accepted.'
+    Assert-Setup (-not (Test-SetupInstalledGatewaySettings (Join-Path $testRoot 'missing.json') $configuredSettings)) 'Missing installed settings were accepted.'
+
+    $selectedDocuments = Join-Path $testRoot 'documents'
+    Initialize-SetupDocumentRoot $selectedDocuments
+    Assert-Setup (Test-Path -LiteralPath $selectedDocuments -PathType Container) 'The selected document root was not initialized.'
+} finally {
+    if ([IO.Directory]::Exists($testRoot)) { [IO.Directory]::Delete($testRoot, $true) }
+}
+
+$global:LASTEXITCODE = 0
 Write-Host 'Setup wizard tests passed.'

@@ -118,6 +118,35 @@ function Test-SetupHealth([string]$Base) {
     } catch { return $false }
 }
 
+function Test-SetupInstalledGatewaySettings([string]$ConfigFile, [hashtable]$Settings) {
+    if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { return $false }
+    try { $installed = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json }
+    catch { return $false }
+    if (-not $installed.Gateway) { return $false }
+    foreach ($key in 'Authority', 'Audience', 'PublicUrl') {
+        if ($installed.Gateway.$key -cne $Settings["Gateway:$key"]) { return $false }
+    }
+    $configuredUsers = @($Settings.Keys | Where-Object { $_ -match '^Gateway:Users:(\d+):Subject$' } | ForEach-Object {
+        [int]([regex]::Match($_, '^Gateway:Users:(\d+):Subject$').Groups[1].Value)
+    } | Sort-Object -Unique)
+    $installedUsers = $installed.Gateway.Users
+    $installedIndexes = @($installedUsers.PSObject.Properties | ForEach-Object { [int]$_.Name } | Sort-Object -Unique)
+    if ($installedIndexes.Count -ne $configuredUsers.Count -or
+        (Compare-Object -ReferenceObject $configuredUsers -DifferenceObject $installedIndexes)) { return $false }
+    foreach ($index in $configuredUsers) {
+        $user = $installedUsers.PSObject.Properties[[string]$index].Value
+        foreach ($field in 'Subject', 'Name', 'Access') {
+            $settingKey = 'Gateway:Users:{0}:{1}' -f $index, $field
+            if ($user.$field -cne $Settings[$settingKey]) { return $false }
+        }
+    }
+    return $true
+}
+
+function Initialize-SetupDocumentRoot([string]$Path) {
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+}
+
 function Invoke-GuardianEyeSetup {
     $ErrorActionPreference = 'Stop'
     $repo = Split-Path -Parent $PSScriptRoot
@@ -197,11 +226,14 @@ function Invoke-GuardianEyeSetup {
         Invoke-SetupStep 'Windows Gateway service' {
             $service = Get-Service 'GuardianEyeGateway' -ErrorAction SilentlyContinue
             $service -and $service.Status -eq 'Running' -and
-                (Test-Path -LiteralPath (Join-Path $ConfigDir 'gateway.settings.json') -PathType Leaf) -and
+                (Test-SetupInstalledGatewaySettings (Join-Path $ConfigDir 'gateway.settings.json') $settings) -and
+                (Test-Path -LiteralPath $DocumentRoot -PathType Container) -and
                 (Test-SetupHealth 'http://127.0.0.1:5180')
         } {
+            $documentRootExists = Test-Path -LiteralPath $DocumentRoot -PathType Container
+            Initialize-SetupDocumentRoot $DocumentRoot
             $service = Get-Service 'GuardianEyeGateway' -ErrorAction SilentlyContinue
-            if ($service) {
+            if ($service -and $documentRootExists -and (Test-SetupInstalledGatewaySettings (Join-Path $ConfigDir 'gateway.settings.json') $settings)) {
                 if ($service.Status -eq 'Stopped') { Start-Service -InputObject $service }
             } else {
                 & (Join-Path $PSScriptRoot 'install-gateway-service.ps1') -InstallDir $InstallDir -ConfigDir $ConfigDir -LogDir $LogDir -DocumentRoot $DocumentRoot
