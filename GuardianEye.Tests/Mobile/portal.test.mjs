@@ -61,19 +61,23 @@ test("the portal link requires the selected FHIR system, gateway callback, PKCE 
   );
 });
 
-test("the integration screen offers only discovered portal choices and sends the confirmed request for me", async () => {
+test("a discovered portal signs in using only its exact provider after confirmation", async () => {
   const calls = [],
     opened = [];
   const Handoff = screen("Handoff", {
     "expo-web-browser": { openBrowserAsync: async (link) => opened.push(link) },
   });
   const Integrations = screen("Integrations", { "./Handoff": { Handoff } });
+  const provider = "a1b2c3d4-0000-4000-8000-111222333444";
+  const exact = { name: portal.title, id: provider };
+  const partial = { name: portal.title + " West", id: "partial-match" };
+  let lookup = { providers: [partial, exact] };
   const gateway = {
     origin,
     has: (name) => name !== "start_health_connection",
     call: async (...args) => {
       calls.push(args);
-      return response;
+      return args[0] === "list_health_providers" ? lookup : response;
     },
   };
   const unconfigured = await mount(Integrations, { gateway });
@@ -100,24 +104,43 @@ test("the integration screen offers only discovered portal choices and sends the
       { name: "Unsafe", fhirBase: "http://records.example.test" },
     ]);
     assert.equal(entries.length, 1);
-    const selector = await mount(
-      entries[0].action.type,
-      entries[0].action.props,
-    );
-    await selector.press("Choose provider for " + portal.title);
-    const provider = "Synthetic Health Group";
-    const options = selector
-      .find("Results")[0]
-      .project({ providers: [{ name: provider }] });
-    assert.equal(options.length, 1);
-    const choice = await mount(Handoff, options[0].action.props);
+    assert.equal(entries[0].action.type, Handoff);
+    const choice = await mount(Handoff, entries[0].action.props);
+    const begin = () => choice.press("Sign in to " + portal.title);
+    const confirm = () => choice.press("Continue in browser");
+    const scopedLookup = [
+      "list_health_providers",
+      { nameContains: portal.title },
+    ];
     try {
-      await choice.press("Sign in for " + provider);
+      await begin();
       await choice.press("Cancel");
       assert.deepEqual(calls, []);
-      await choice.press("Sign in for " + provider);
-      await choice.press("Continue in browser");
+      for (const [data, reason] of [
+        [{ providers: [partial] }, /could not find/i],
+        [
+          { providers: [exact, { ...exact, id: "duplicate" }] },
+          /more than one/i,
+        ],
+        [{ providers: [exact], hasMore: true }, /could not verify/i],
+        [{ providers: [{ name: portal.title }] }, /missing its record ID/i],
+      ]) {
+        lookup = data;
+        await begin();
+        await confirm();
+        assert.deepEqual(calls.splice(0), [scopedLookup]);
+        assert.deepEqual(opened, []);
+        const error = choice
+          .find("Label")
+          .find((label) => label.kind === "alert");
+        assert.match(error.children, reason);
+        assert.match(error.children, /home server operator/i);
+      }
+      lookup = { providers: [partial, exact] };
+      await begin();
+      await confirm();
       assert.deepEqual(calls, [
+        scopedLookup,
         [
           "start_health_connection",
           { person: "me", provider, systemSlug: portal.slug },
@@ -126,7 +149,6 @@ test("the integration screen offers only discovered portal choices and sends the
       assert.deepEqual(opened, [url.href]);
     } finally {
       await choice.close();
-      await selector.close();
     }
   } finally {
     await view.close();
