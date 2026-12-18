@@ -147,6 +147,14 @@ function Initialize-SetupDocumentRoot([string]$Path) {
     New-Item -ItemType Directory -Force -Path $Path | Out-Null
 }
 
+function Set-SetupLensDocumentRoot([string]$Project, [string]$DocumentRoot) {
+    $settings = Get-SetupUserSettings $Project
+    if ($settings['GuardianEye:Documents:Root'] -ceq $DocumentRoot) { return }
+    & dotnet user-secrets set 'GuardianEye:Documents:Root' $DocumentRoot --project $Project | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not save GuardianEye:Documents:Root for $Project. Check the Lens project path and .NET User Secrets access, then rerun setup."
+    }
+}
 function Invoke-GuardianEyeSetup {
     $ErrorActionPreference = 'Stop'
     $repo = Split-Path -Parent $PSScriptRoot
@@ -244,6 +252,8 @@ function Invoke-GuardianEyeSetup {
             @{ Name = 'Pets'; Directory = $PetsLensDir; Script = 'publish-pets-lens.ps1' },
             @{ Name = 'Health'; Directory = $HealthLensDir; Script = 'publish-health-lens.ps1' }
         )) {
+            $lensProject = Join-Path $repo "GuardianEye.Lens.$($lens.Name)"
+            Set-SetupLensDocumentRoot $lensProject $DocumentRoot
             $entry = Join-Path $lens.Directory "GuardianEye.Lens.$($lens.Name).dll"
             Invoke-SetupStep "Publish the $($lens.Name) Lens" {
                 Test-Path -LiteralPath $entry -PathType Leaf

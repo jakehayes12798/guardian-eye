@@ -118,5 +118,23 @@ try {
     if ([IO.Directory]::Exists($testRoot)) { [IO.Directory]::Delete($testRoot, $true) }
 }
 
+$script:writes.Clear()
+Set-SetupLensDocumentRoot 'synthetic-pets-project' 'C:\Synthetic\documents'
+Assert-Setup ($script:settings['GuardianEye:Documents:Root'] -eq 'C:\Synthetic\documents') 'The selected document root was not saved for a local Lens.'
+Assert-Setup ($script:writes.Count -eq 1) 'The selected Lens document root was not written exactly once.'
+$script:writes.Clear()
+Set-SetupLensDocumentRoot 'synthetic-pets-project' 'C:\Synthetic\documents'
+Assert-Setup ($script:writes.Count -eq 0) 'Rerunning setup rewrote an unchanged Lens document root.'
+Set-SetupLensDocumentRoot 'synthetic-health-project' 'C:\Synthetic\new-documents'
+Assert-Setup ($script:settings['GuardianEye:Documents:Root'] -eq 'C:\Synthetic\new-documents') 'A changed document root was not saved for a local Lens.'
+$script:writes.Clear()
+Set-SetupLensDocumentRoot 'synthetic-pets-project' 'C:\Synthetic\documents'
+Assert-Setup ($script:settings['GuardianEye:Documents:Root'] -eq 'C:\Synthetic\documents') 'The selected document root was not saved for a local Lens.'
+Assert-Setup ($script:writes.Count -eq 1) 'The selected Lens document root was not written exactly once.'
+$script:writes.Clear()
+Set-SetupLensDocumentRoot 'synthetic-pets-project' 'C:\Synthetic\documents'
+Assert-Setup ($script:writes.Count -eq 0) 'Rerunning setup rewrote an unchanged Lens document root.'
+Set-SetupLensDocumentRoot 'synthetic-health-project' 'C:\Synthetic\new-documents'
+Assert-Setup ($script:settings['GuardianEye:Documents:Root'] -eq 'C:\Synthetic\new-documents') 'A changed document root was not saved for a local Lens.'
 $global:LASTEXITCODE = 0
 Write-Host 'Setup wizard tests passed.'
