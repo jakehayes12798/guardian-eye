@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "main": "index.ts",
-  "packageManager": "pnpm@11.25.0",
+  "packageManager": "pnpm@11.29.1",
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",
