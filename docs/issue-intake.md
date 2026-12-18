@@ -10,7 +10,8 @@ Use this process when someone requests a change to GuardianEye. The outcome is a
    - **Title:** a concrete outcome.
    - **Why / current behavior:** the gap and reason to change it.
    - **Scope:** what this Issue will deliver.
-   - **Acceptance criteria:** a short, observable checklist.
+   - **Criteria to move to Ready:** a short checklist of what must be true before work can start: the scope is approved, the prerequisite Issues are complete, and any decision, input or access that only the owner can supply (for example notes, test data or credentials set up) is in hand. Each item is something a reader can check as done or not done. Leave it out only when the Issue is created already Ready.
+   - **Acceptance criteria:** a short, observable checklist. These are the criteria to move the Issue to Done.
    - **Dependencies:** blocking Issue numbers or proposed Issues, or "None"; distinguish blockers from merely related work.
    - **Verification:** how the result will be checked, including post-merge testing when needed.
    - **Out of scope:** only when a boundary needs to be explicit.
@@ -22,7 +23,7 @@ Use this process when someone requests a change to GuardianEye. The outcome is a
    - Apply existing `area:*` labels that match the work. Check the live labels rather than treating the current list as exhaustive. Use more than one for genuinely cross-cutting work. When the work introduces a distinct, reusable area that existing labels do not describe, propose a new `area:<lowercase-name>` label with a short description and explain why existing areas do not fit. Include that proposed label in the Issue metadata for requester approval; create it after approval and apply it to the relevant Issues. Avoid a new area label for a single feature that fits a broader existing area.
    - Use `idea` for speculative or uncommitted concepts, and `enhancement` only when it fits the existing label convention. Check other current labels before selecting one.
    - Choose an existing roadmap milestone when the delivery slice is clear; use the Ideas milestone for speculative work and no milestone when no existing slice fits. Do not force a milestone.
-   - Set project Status to **Ready** only when the scope is approved, prerequisites are complete, and implementation can start immediately. Otherwise use **Todo** and name the remaining decision or blocker. An outcome-tracking parent stays in Todo while its implementation Issues remain open. The board column is this same Status field; it is not a separate assignment.
+   - Set project Status to **Ready** only when every item under the Issue's criteria to move to Ready is met, so the scope is approved, prerequisites are complete, and implementation can start immediately. Otherwise use **Todo**, leave the unmet items unchecked, and name the remaining decision or blocker. An outcome-tracking parent stays in Todo while its implementation Issues remain open. The board column is this same Status field; it is not a separate assignment.
 
 6. Wait for the requester to approve the proposed Issues, boundaries, relationships, and metadata. Incorporate corrections, then create or update the Issues. Add each to the GuardianEye roadmap, set the approved labels, milestone, and Status, create the approved parent/sub-issue and native "blocked by" links, and verify every relationship and field. Report all Issue links and the next unblocked Issue. Continue with implementation if the request included implementation; otherwise stop at the Issues.
 
