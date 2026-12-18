@@ -3,9 +3,9 @@ const release = process.env.APP_VARIANT === "production";
 const id = release ? "app.guardianeye.mobile" : "app.guardianeye.mobile.dev";
 const domain = process.env.AUTH0_DOMAIN || "login.example.invalid";
 const clientId = process.env.AUTH0_CLIENT_ID || "";
-const audience = process.env.GATEWAY_AUDIENCE || "guardianeye-mcp";
+const audience = process.env.GATEWAY_AUDIENCE || "";
 const origin = process.env.GATEWAY_ORIGIN || "";
-const configured = !!(process.env.AUTH0_DOMAIN && clientId && origin);
+const configured = !!(process.env.AUTH0_DOMAIN && clientId && origin && audience);
 if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(domain))
   throw Error(
     "Invalid AUTH0_DOMAIN. Enter the lowercase Auth0 hostname without a scheme or path.",
@@ -18,9 +18,15 @@ if (
   throw Error(
     "Invalid GATEWAY_ORIGIN. Use a canonical HTTPS origin without a path or trailing slash.",
   );
-if (release && !configured)
+const hasConfiguration = !!(
+  process.env.AUTH0_DOMAIN ||
+  process.env.AUTH0_CLIENT_ID ||
+  process.env.GATEWAY_ORIGIN ||
+  process.env.GATEWAY_AUDIENCE
+);
+if ((release || hasConfiguration) && !configured)
   throw Error(
-    "Production configuration incomplete. Set AUTH0_DOMAIN, AUTH0_CLIENT_ID and GATEWAY_ORIGIN before building.",
+    "Mobile Auth0 configuration incomplete. Set AUTH0_DOMAIN, AUTH0_CLIENT_ID, GATEWAY_ORIGIN and GATEWAY_AUDIENCE to the tenant, native client ID, Gateway origin and Auth0 API Identifier before building.",
   );
 
 module.exports = {

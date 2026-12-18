@@ -29,7 +29,7 @@ The frozen pnpm lockfile selects the Expo template and React Native Gradle catal
    sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
    ```
 
-4. For an Auth0-enabled development APK, copy `.env.example` to `.env` and use the public development Auth0 domain, native client ID and gateway origin. Use separate native clients and origins for development and production. Keep credentials, signing material, tenant configuration files and private data out of source control and build logs.
+4. For an Auth0-enabled development APK, copy `.env.example` to `.env` and set the public development Auth0 domain, native client ID, gateway origin and `GATEWAY_AUDIENCE`. The audience must exactly match both the Auth0 API Identifier and the gateway's `Gateway:Audience` setting. Use separate native clients and origins for development and production. Keep credentials, signing material, tenant configuration files and private data out of source control and build logs.
 5. Generate the Android project from `mobile/` and assemble an arm64 development APK. `--clean` replaces the generated Android directory, so keep native configuration in the checked-in Expo config or module sources.
 
    ```sh
