@@ -2,6 +2,7 @@ node_modules/
 .expo/
 /android/
 /ios/
+/modules/*/android/build/
 dist/
 .env*
 !.env.example
