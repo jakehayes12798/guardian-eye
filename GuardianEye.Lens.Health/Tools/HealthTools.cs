@@ -891,6 +891,7 @@ public partial class HealthTools(
             )
         );
 
+    /// <summary>Searches accessible health records with filters applied before the result limit.</summary>
     [
         McpServerTool(Name = "search_health_records", ReadOnly = true),
         Description(
@@ -903,7 +904,9 @@ public partial class HealthTools(
         string? text = null,
         [Description("yyyy-MM-dd")] string? from = null,
         [Description("yyyy-MM-dd")] string? to = null,
-        int limit = 30
+        int limit = 30,
+        [Description("Include standalone FHIR Provenance records. Set false for clinical recents.")]
+            bool includeProvenance = true
     ) => ToolErrors.RunAsync("search_health_records", async () =>
         {
             var (subject, caller) = await access.ResolveAsync(person, "search_health_records");
@@ -915,6 +918,8 @@ public partial class HealthTools(
                 .Where(r => r.SubjectId == subject.Id && r.ResourceType != "List");
             if (subject.Reach == Reach.Standard)
                 q = q.Where(r => r.Sensitivity == Sensitivity.Standard);
+            if (!includeProvenance)
+                q = q.Where(r => r.ResourceType != "Provenance");
             if (!string.IsNullOrWhiteSpace(resourceType))
                 q = q.Where(r => r.ResourceType == resourceType.Trim());
             if (!string.IsNullOrWhiteSpace(text))

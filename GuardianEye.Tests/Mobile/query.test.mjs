@@ -52,3 +52,12 @@ test("stopped and corrected claims remain distinguishable from current records",
     assert.equal(row.value, status);
   }
 });
+test("Health recents asks the gateway to omit standalone provenance", () => {
+  const view = views.find((v) => v.tool === "search_health_records");
+  assert.deepEqual(view.args, {
+    person: "me",
+    limit: 20,
+    includeProvenance: false,
+  });
+  assert.match(view.emptyMessage, /No recent clinical records/);
+});
