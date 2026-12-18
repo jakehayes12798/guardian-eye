@@ -1,0 +1,61 @@
+name: Reconcile staged testing
+
+on:
+  issues:
+    types: [edited, reopened]
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 'Issue number (0 scans the roadmap)'
+        type: number
+        default: 0
+      apply:
+        description: 'Apply transitions if roadmap automation is enabled'
+        type: boolean
+        default: false
+
+concurrency:
+  group: guardianeye-roadmap-staged-testing
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reconcile:
+    if: >-
+      github.repository == 'jakehayes12798/guardian-eye' &&
+      github.ref == 'refs/heads/main' &&
+      (vars.GUARDIANEYE_STAGED_TESTING_ENABLED == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the checklist parser
+        run: python3 -m pip install --user -r .github/scripts/requirements-staged-testing.txt
+
+      - name: Reconcile roadmap statuses
+        env:
+          GH_TOKEN: ${{ secrets.GUARDIANEYE_PROJECT_TOKEN }}
+          STAGED_TESTING_ENABLED: ${{ vars.GUARDIANEYE_STAGED_TESTING_ENABLED }}
+          STAGED_TESTING_APPLY: ${{ inputs.apply }}
+          STAGED_TESTING_ISSUE: ${{ github.event.issue.number || inputs.issue || 0 }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set the GUARDIANEYE_PROJECT_TOKEN repository secret before running staged testing."
+            exit 1
+          fi
+          args=()
+          if [[ "$STAGED_TESTING_ISSUE" != 0 ]]; then
+            args+=(--issue "$STAGED_TESTING_ISSUE")
+          fi
+          if [[ "$STAGED_TESTING_ENABLED" == true && ( "$GITHUB_EVENT_NAME" != workflow_dispatch || "$STAGED_TESTING_APPLY" == true ) ]]; then
+            args+=(--apply)
+          fi
+          python3 .github/scripts/reconcile_staged_testing.py "${args[@]}"

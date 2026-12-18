@@ -14,6 +14,7 @@ Use this process when someone requests a change to GuardianEye. The outcome is a
    - **Acceptance criteria:** a short, observable checklist. These are the criteria to move the Issue to Done.
    - **Dependencies:** blocking Issue numbers or proposed Issues, or "None"; distinguish blockers from merely related work.
    - **Verification:** how the result will be checked, including post-merge testing when needed.
+   - **Testing checklists:** include **Automatable Testing**, **Human-Assisted Testing**, and **Multiple-Account Testing** in that order. Use the [implementation issue template](../.github/ISSUE_TEMPLATE/implementation.md) and follow the [checklist contract](testing-workflow.md#issue-checklist-contract). Use an observable pass condition for each test and the exact checked no-tests declaration for any stage with no applicable tests.
    - **Out of scope:** only when a boundary needs to be explicit.
 
    For multiple Issues, show the proposed parent/sub-issue structure and the build order implied by actual dependencies. Give a parent Issue the overall outcome and completion criteria; keep implementation detail in its sub-issues.
