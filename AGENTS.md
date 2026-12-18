@@ -18,38 +18,31 @@ When work on an Issue hits a roadblock, test or CI failure, external dependency,
 
 ## Pull requests
 
-When opening a pull request, assign it to the repository owner (`jakehayes12798`), the human who answers for the change, and never to an agent or bot account. Apply the labels that fit the work: the matching `area:*` labels (for example `area:health` for a Health Lens change) and one type label such as `bug`, `enhancement` or `documentation` when it applies. When the PR relates to an Issue, start from that Issue's labels. Check the live choices with `gh label list` instead of relying on a remembered list, and do not create a new label from a PR; propose it through the Issue intake process. Set both when you create the PR (`gh pr create --assignee jakehayes12798 --label area:health --label bug`), or add them afterward with `gh pr edit`. Whenever resolving a PR review finding, regardless of source (human or machine/AI), always reply to the PR review finding and comment what was done to address it.
+When opening a pull requests, assign it to the repository owner (`jakehayes12798`), the human who answers for the change, and never to an agent or bot account. Apply the labels that fit the work: the matching `area:*` labels and one type label. When the PR relates to an Issue, start from that Issue's labels. Check live choices and do not create a new label from a PR. Whenever resolving a PR review finding, reply to the finding and comment what was done to address it.
 
 ## Code quality
 
-**Tests.** Every change that adds or alters behavior ships with tests in `GuardianEye.Tests`, in the same PR. CI compiling is not evidence that the behavior works. Tests that matter most, and that a change should not skip:
-- Input validation at a trust boundary (tool arguments, imported files, portal or API data): each rejection path, and that the error message names the cause and the next step.
-- Idempotency and duplicates: running the same import or write twice adds nothing, and a record the household already entered by hand (different casing, units or blank fields) is not duplicated.
-- Access and privacy rules: a caller sees and changes only what they may, and nothing in a message, log or test fixture leaks personal data.
-- Mapping to an external standard: output is checked against the standard itself (for example, FHIR R4 validation), not only against what the code happens to emit.
-- Failure and partial-failure paths: what is kept, what is rolled back, and what is reported.
-- A bug fix starts with a test that fails for the bug.
+**Tests.** Every change that adds or alters behavior ships with tests in `GuardianEye.Tests`, in the same PR. CI compiling is not evidence that the behavior works. Prioritize validation, idempotency, access/privacy, external-standard conformance, failure/partial-failure paths, and regression tests. Use synthetic data. Database-backed tests use `[DbFact]`; run them locally with `scripts/create-test-database.ps1 -Run`. Do not add tests for plain getters or framework behavior. If tests were not run, say so and why in the PR description.
 
-Use synthetic data. Database-backed tests use `[DbFact]`; run them locally with `scripts/create-test-database.ps1 -Run`. Do not add tests for plain getters or framework behavior. If tests were not run, say so and why in the PR description.
+**Shared logic.** Do not copy logic. When a second place needs what a first place already does, extract it into one shared member at the lowest level both can reach and call it from both.
 
-**Shared logic.** Do not copy logic. When a second place needs what a first place already does (path safety, hashing, deduplication, audit, mapping), extract it into one shared member at the lowest level both can reach and call it from both. Do this in the same PR that would otherwise duplicate it.
-
-**XML doc comments.** Every public type and member in C# gets an XML doc comment with `<summary>`, plus `<param>`, `<returns>` and `<exception>` where they help. Use the `<see cref="Foo">Foo</see>` form, not the self-closing `<see cref="Foo"/>`.
+**XML doc comments.** Every public type and member in C# gets an XML doc comment with `<summary>`, plus `<param>`, `<returns>` and `<exception>` where they help. Use the `<see cref="Foo">Foo</see>` form.
 
 ## Error messages
 
-Make every error message detailed. It must say what failed, the specific cause (the exception message, setting, file, identifier or bad value involved), and what to do next. Never surface a generic message such as "an error occurred" or "something went wrong". Do not include secrets or personal data. When the text shown to a caller has to stay limited for safety, log the full detail where the operator can read it and point to it in the message.
+Make every error message detailed. It must say what failed, the specific cause and what to do next. Never surface a generic message. Do not include secrets or personal data.
 
 ## GuardianEye roadmap
 
-Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehayes12798/projects/1/views/2). Keep the project Status current as work moves through Todo, Ready, In Progress, Testing, and Done.
+Issues are tracked in the [GuardianEye roadmap](https://github.com/users/jakehayes12798/projects/1/views/2). Keep Project Status current through Todo, Ready, In Progress, the three staged testing statuses, and Done. The testing-stage definitions, checklist syntax, transition rules, and safe handling of legacy issues are documented in [Testing workflow](docs/testing-workflow.md).
 
-- Each Issue lists its **Criteria to move to Ready** and its **Acceptance criteria** (the criteria to move to Done), as checklists. Check an item off when it becomes true and say what satisfied it in a comment. Move a Todo issue to Ready when every Ready criterion is met and its next action is clear enough to pick up now; for an older Issue without that section, use its prerequisites and scope. Move it to In Progress when implementation starts.
-- If an issue needs post-merge verification, keep it open when opening the implementing PR. Refer to it in the PR description with `Related to #<issue>`, list the verification needed, and include a post-merge handoff to move the issue to Testing. GitHub's `Fixes`, `Closes`, and `Resolves` keywords, and a closing link in the PR Development sidebar, close the issue on merge. `Moves #<issue> into Testing` is only text; it does not change the project Status.
-- After that PR merges, move the issue to Testing. Move it to Done only after the intended behavior is confirmed, and record the verification on the issue. If no post-merge verification is needed, the normal closing link may be used.
-- Whenever you move an issue to Done, check the other open roadmap issues for work that this completion unblocks. Move each newly actionable issue to Ready only after confirming all of its prerequisites are complete and its next action is clear. Leave uncertain cases in Todo and report what still blocks them.
-- Keep every Issue's Status true to the work as it happens, not only at the moments listed above. When your work changes an Issue's real status (you finish its last prerequisite, deliver some or all of it, find it was already delivered, or hit a new blocker), update the Status and add a comment on the Issue saying what changed and why, so anyone reading it can tell why it moved. Do not wait to be asked.
-- Treat a newly unblocked Issue the same way, whatever unblocked it and not only a move to Done. As soon as you notice an Issue is actionable, confirm its prerequisites are complete and its next action is clear, move it to Ready, comment why, and update any text on the Issue that still names the cleared blocker. If you cannot confirm it, leave it where it is and report what you could not confirm.
+- Each Issue lists its **Criteria to move to Ready** and **Acceptance criteria** as checklists. Check an item off when it becomes true and explain what satisfied it in a comment.
+- Every implementation Issue has three explicit test sections: **Automatable Testing**, **Human-Assisted Testing**, and **Multiple-Account Testing**. Each section contains actionable, observable checks or one explicit checked no-tests declaration. A missing or malformed section is never equivalent to no tests.
+- Move an issue from In Progress into Automatable Testing after implementation is ready for validation. Advance only when every applicable check in the current stage passes. Skip only stages explicitly declared to have no applicable tests. Never infer that a blank or missing section passes.
+- A failed test returns the issue to In Progress with the failed check and evidence preserved. After a fix, restart the testing sequence; do not erase earlier outcomes.
+- After all applicable testing stages pass, move the issue to Done and record the verification. If a stage requires a real device, owner action, or another participant, leave it in that stage until the required verification is completed.
+- If an issue needs post-merge verification, keep it open when opening the implementing PR. Refer to it with `Related to #<issue>`, list the verification needed, and include a post-merge handoff. Do not use closing keywords until all required verification is complete.
+- Whenever you move an issue to Done, check other open roadmap issues for work this completion unblocks. Keep every Issue's Status true to the work as it happens and comment on material status changes.
 
 If project access prevents a status update, report the issue number and the needed status change in the handoff.
 
