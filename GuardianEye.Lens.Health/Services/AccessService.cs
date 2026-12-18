@@ -178,7 +178,6 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             throw new UnauthorizedAccessException(
                 "Only a person, or their guardian, can share that person's records."
             );
-        var id = AuditContext.Current;
         var grant = new AccessGrant
         {
             HouseholdId = await core.Households.Select(h => h.Id).FirstAsync(),
@@ -191,7 +190,7 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             Note = note,
         };
         core.AccessGrants.Add(grant);
-        core.GrantEvents.Add(Event(grant, "created", me, id));
+        RecordGrantEvent(core, grant, "created", me);
         await core.SaveChangesAsync();
         return grant;
     }
@@ -214,7 +213,7 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
             return grant;
         grant.RevokedAt = DateTimeOffset.UtcNow;
         grant.RevokedBy = me;
-        core.GrantEvents.Add(Event(grant, "revoked", me, AuditContext.Current));
+        RecordGrantEvent(core, grant, "revoked", me);
         await core.SaveChangesAsync();
         return grant;
     }
@@ -227,24 +226,29 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
     internal static IQueryable<Guardianship> ActiveGuardianships(CoreDbContext core) =>
         HouseholdAccess.ActiveGuardianships(core);
 
-    private static GrantEvent Event(
+    internal static void RecordGrantEvent(
+        CoreDbContext core,
         AccessGrant g,
         string action,
-        Guid actor,
-        AuditContext.Identity id
-    ) =>
-        new()
-        {
-            GrantId = g.Id,
-            Action = action,
-            SubjectId = g.SubjectId,
-            GranteeId = g.GranteeId,
-            Domain = g.Domain,
-            IncludesSensitive = g.IncludesSensitive,
-            ActorPersonId = actor,
-            Actor = id.Actor,
-            Origin = id.Origin,
-            RequestId = id.RequestId,
-            Note = g.Note,
-        };
+        Guid actor
+    )
+    {
+        var id = AuditContext.Current;
+        core.GrantEvents.Add(
+            new GrantEvent
+            {
+                GrantId = g.Id,
+                Action = action,
+                SubjectId = g.SubjectId,
+                GranteeId = g.GranteeId,
+                Domain = g.Domain,
+                IncludesSensitive = g.IncludesSensitive,
+                ActorPersonId = actor,
+                Actor = id.Actor,
+                Origin = id.Origin,
+                RequestId = id.RequestId,
+                Note = g.Note,
+            }
+        );
+    }
 }

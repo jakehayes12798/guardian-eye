@@ -94,7 +94,7 @@ public sealed class CallRecordingTools(CallRecordingService recordings)
     [
         McpServerTool(Name = "list_call_recordings", ReadOnly = true),
         Description(
-            "Lists phone call recordings the caller may see, newest call first: subject, counterparty, call time, direction, duration, how it was captured, consent note, notes and any expiry date. Returns metadata only; audio is never returned and cannot be played here. A person's recordings are visible only to that person and their guardians; pet recordings are visible to the household."
+            "Lists phone call recordings the caller may see, newest call first: subject, counterparty, call time, direction, duration, how it was captured, consent note, notes and any expiry date. Returns metadata only; audio is never returned and cannot be played here. A person's recordings are visible to them, their active guardians and recipients of a recording share; pet recordings are visible to the household."
         )
     ]
     public Task<string> ListAsync(
