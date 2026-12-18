@@ -346,7 +346,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o => GatewayForwardedHeaders
 string CallerPartition(HttpContext context)
 {
     if (
-        GatewayRateLimit.RouteName(context) == "mcp"
+        GatewayRateLimit.RouteName(context) is "mcp" or HealthConnectImporter.ImportName
         && context.User.Identity?.IsAuthenticated == true
     )
     {
@@ -361,6 +361,17 @@ string CallerPartition(HttpContext context)
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = async (context, cancellationToken) =>
+    {
+        if (GatewayRateLimit.RouteName(context.HttpContext) == HealthConnectImporter.ImportName)
+            await context.HttpContext.Response.WriteAsJsonAsync(
+                new
+                {
+                    error = "Health Connect uploads reached the per-minute rate limit. Wait one minute and retry the same batch ID.",
+                },
+                cancellationToken
+            );
+    };
     // Each endpoint has an independent global backstop; link traffic cannot consume webhook capacity.
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
@@ -446,6 +457,17 @@ builder.Services.AddRateLimiter(o =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
+    );
+    o.AddPolicy(HealthConnectImporter.ImportName, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }
@@ -650,7 +672,7 @@ app.Use(
     async (http, next) =>
     {
         if (
-            GatewayRateLimit.RouteName(http) == "mcp"
+            GatewayRateLimit.RouteName(http) is "mcp" or HealthConnectImporter.ImportName
             && options.IsMobile(http.User)
             && options.MobileSessionClaim is { Length: > 0 } claim
         )
@@ -677,7 +699,15 @@ app.Use(
                     reason
                 );
                 http.Response.Headers["GuardianEye-Session-Reference"] = reference;
-                http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                if (GatewayRateLimit.RouteName(http) == HealthConnectImporter.ImportName)
+                    await HealthConnectEndpoint
+                        .Error(
+                            401,
+                            "Health Connect upload was refused because the native session is missing, revoked or unlinked. Sign in again on the phone and retry."
+                        )
+                        .ExecuteAsync(http);
+                else
+                    http.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
             http.Features.Set(session);
@@ -947,6 +977,10 @@ app.MapPost("/finance/credit-report/confirm", async (HttpContext c, CreditReport
     .RequireRateLimiting("credit-report-import");
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapPost("/health/connect/import", HealthConnectEndpoint.ImportAsync)
+    .RequireAuthorization(GatewayPolicy.KnownUser)
+    .WithMetadata(new RequestSizeLimitAttribute(HealthConnectImporter.MaximumBytes))
+    .RequireRateLimiting(HealthConnectImporter.ImportName);
 app.MapMcp("/mcp").RequireAuthorization(GatewayPolicy.KnownUser).RequireRateLimiting("mcp");
 
 try
