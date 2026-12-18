@@ -68,6 +68,41 @@ export function healthPortals(data: unknown): HealthPortal[] {
   });
 }
 
+export function portalProvider(data: unknown, title: string): string {
+  const directory = object(data);
+  const wanted = title.toLowerCase();
+  const matches = rows(directory.providers).filter(
+    (entry) => field(entry.name).trim().toLowerCase() === wanted,
+  );
+  const next =
+    " Ask the home server operator to check the portal and provider setup.";
+  if (matches.length > 1)
+    throw new GatewayError(
+      "GuardianEye found more than one provider named " + title + "." + next,
+    );
+  if (directory.hasMore === true)
+    throw new GatewayError(
+      "GuardianEye could not verify a unique provider for " +
+        title +
+        " because the results are incomplete." +
+        next,
+    );
+  const [match] = matches;
+  if (!match)
+    throw new GatewayError(
+      "GuardianEye could not find a provider named " + title + "." + next,
+    );
+  const id = field(match.id).trim();
+  if (!id)
+    throw new GatewayError(
+      "The matching provider for " +
+        title +
+        " is missing its record ID." +
+        next,
+    );
+  return id;
+}
+
 function portalLink(
   url: URL,
   origin: string,

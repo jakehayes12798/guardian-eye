@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from "react";
 import { openBrowserAsync } from "expo-web-browser";
-import { type Gateway, message } from "./gateway";
-import { handoff, type HealthPortal } from "./handoffs";
+import { type Arguments, type Gateway, message } from "./gateway";
+import { handoff, portalProvider, type HealthPortal } from "./handoffs";
 import { Action, Label } from "./ui";
 export function Handoff({
   gateway,
@@ -9,14 +9,13 @@ export function Handoff({
   kind,
   item,
   portal,
-  provider,
 }: {
   gateway: Gateway;
   title: string;
 } & (
-  | { kind: "bank"; item?: string; portal?: never; provider?: never }
-  | { kind: "report"; item?: never; portal?: never; provider?: never }
-  | { kind: "portal"; portal: HealthPortal; provider: string; item?: never }
+  | { kind: "bank"; item?: string; portal?: never }
+  | { kind: "report"; item?: never; portal?: never }
+  | { kind: "portal"; portal: HealthPortal; item?: never }
 )) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,14 +41,18 @@ export function Handoff({
     setBusy(true);
     setError("");
     try {
-      const result = await gateway.call(tool, {
-        person: "me",
-        ...(portal
-          ? { provider, systemSlug: portal.slug }
-          : item
-            ? { reconnectItemId: item }
-            : {}),
-      });
+      const args: Arguments = { person: "me" };
+      if (portal) {
+        const directory = await gateway.call("list_health_providers", {
+          nameContains: portal.title,
+        });
+        args.provider = portalProvider(directory, portal.title);
+        args.systemSlug = portal.slug;
+      } else if (item) {
+        args.reconnectItemId = item;
+      }
+      if (!active.current) return;
+      const result = await gateway.call(tool, args);
       if (active.current)
         await openBrowserAsync(handoff(result, gateway.origin, kind, portal));
     } catch (reason) {
