@@ -1,63 +1,54 @@
 # Staged testing workflow
 
-## Purpose
-
-The Testing backlog must distinguish work an AI agent can complete independently from work that needs the owner or another participant. Project Status is the queue: the current stage tells the team what kind of resource is needed next.
-
 ## Status order
 
 `Todo` → `Ready` → `In Progress` → `Automatable Testing` → `Human-Assisted Testing` → `Multiple-Account Testing` → `Done`
 
-- **Automatable Testing:** an AI agent can run the test and judge its observable pass condition without human intervention.
-- **Human-Assisted Testing:** the owner must use a real device, run a local script, perform a manual action, or apply human judgment.
-- **Multiple-Account Testing:** verification requires another person, account, device, or participant. This stage is not merely a test that happens to use two test identities if an AI can create and control both independently.
+- **Automatable Testing** covers checks an agent can run and evaluate independently, including checks with synthetic identities it can control.
+- **Human-Assisted Testing** covers checks that need the owner, a real device, a manually run script, or human judgment.
+- **Multiple-Account Testing** covers checks that need another person, account, device, or participant outside the agent's control.
 
 ## Issue checklist contract
 
-Every implementation Issue has these three sections in this exact order:
+Start from the [implementation issue template](../.github/ISSUE_TEMPLATE/implementation.md). Use the following three level-two headings in this order. Put one top-level task per line with an observable pass condition.
 
 ```markdown
 ## Automatable Testing
-- [ ] <observable test and pass condition>
-<!-- OR, when no tests apply: -->
-- [x] No Automatable Testing required.
+- [ ] Run the transition suite and confirm that all tests pass.
 
 ## Human-Assisted Testing
-- [ ] <observable test and pass condition>
-<!-- OR, when no tests apply: -->
 - [x] No Human-Assisted Testing required.
 
 ## Multiple-Account Testing
-- [ ] <observable test and pass condition>
-<!-- OR, when no tests apply: -->
 - [x] No Multiple-Account Testing required.
 ```
 
-Each test should describe what to do and what constitutes passing. A checked test is passed; an unchecked test is pending. A failure must be recorded with evidence/context and must not be represented as a pass.
+Use exactly `- [x] No Automatable Testing required.`, `- [x] No Human-Assisted Testing required.`, or `- [x] No Multiple-Account Testing required.` as the only item in a stage with no applicable tests. Missing, blank, duplicated, malformed, and mixed sections block advancement. Keep notes and evidence in issue comments or under a separate level-two heading. Use the same flat task format under `## Acceptance criteria`.
 
-A section is empty only when it contains the exact checked no-tests declaration and no test items. A blank, missing, malformed, or mixed section is invalid/incomplete and must never be skipped. Do not assume a test suite is empty because the issue author forgot to populate it.
+Check a task after its stated condition passes. A repository maintainer with write access must save the checklist before it can drive a Status change. Testers can report results in comments for a maintainer to verify and record.
 
 ## Transition rules
 
-1. When implementation is ready for validation, move the Issue from In Progress to Automatable Testing.
-2. Advance only when every applicable check in the current stage is checked as passed.
-3. If the next stage is explicitly empty, skip it. Continue through consecutive empty stages until the first stage with pending tests.
-4. If all three stages are explicitly empty, the issue can proceed directly to Done after its other acceptance criteria are satisfied.
-5. If any test fails, return the Issue to In Progress and preserve the failed check, evidence, and relevant prior results. After the fix, restart at Automatable Testing.
-6. Missing or malformed checklist sections block progression. They are not equivalent to empty suites.
-7. Transitions must be idempotent: repeated delivery of the same event must not duplicate evidence or move an Issue backward/forward incorrectly.
-8. Done means all applicable checks across all stages passed and the Issue's other acceptance criteria are satisfied.
+1. Move the issue from In Progress to Automatable Testing when implementation is ready for verification.
+2. The reconciler finds the earliest stage with an unchecked task. It passes over a stage when every task is checked or that stage explicitly has no tests.
+3. After all three stages pass, it sets Done once the acceptance criteria are checked. When an acceptance criterion is still open, the issue waits in its current testing stage.
+4. If a test fails, record the failed check, the build or test context, and sanitized evidence in an issue comment. Uncheck the failed test and affected checks in the issue body. In the same edit, add `## Testing Failure` with one bullet containing the comment permalink, in the form `- https://github.com/OWNER/REPO/issues/NUMBER#issuecomment-ID`. The reconciler returns the issue to In Progress.
+5. After the fix, remove the active Testing Failure section, keep the previous evidence comment, and move the issue to Automatable Testing. Rerun the affected checks and add fresh evidence.
 
-## Evidence and history
+The reconciler processes open, active GuardianEye issues in the three testing stages. It also checks open staged issues in Done so a later failure or an unchecked test can return the issue to the appropriate queue. It changes only the Project Status field. Issue edits trigger reconciliation and the scheduled scan picks up board moves and missed events. Runs are serialized, re-read live state before writing, and recheck for issue edits during the write. GitHub exposes the issue read and Status update as separate operations, so an edit in that interval can briefly appear out of sync.
 
-Keep the checklist item text stable as the requirement. Record test outcomes in Issue comments or another durable, linked test report. Include the test/build context, pass/fail result, and relevant sanitized evidence. Do not overwrite a failed outcome when a fix is attempted; record the new attempt separately.
+Keep the checklist item text stable as the requirement. Record each attempt in an issue comment or a durable linked test report with its test/build context, outcome, and sanitized evidence. A retest gets its own record.
 
 ## Legacy Issue migration
 
-Do not bulk-convert existing Testing Issues by treating blank sections as no-tests. Add the three sections only after reviewing each Issue's verification requirements. Keep an Issue in its appropriate stage until its remaining checks are classified and verified. If the requirements cannot be inferred safely, leave the Issue in Todo or the current Testing stage and ask the owner.
+Keep the legacy Testing option while issues there still need review. For each open issue, review its scope and linked evidence, add all three testing sections, and check only results backed by evidence for the current implementation. Move it to Automatable Testing, then let reconciliation find the first remaining stage. Leave unclear cases in their existing status and record what needs clarification. Retire the legacy option after reviewing its remaining items, board views, and built-in rules that refer to it.
 
 ## Project automation deployment
 
-Project V2 status fields and option IDs are project-specific. Before enabling automatic status updates, configure and verify the three new Status options in the GuardianEye roadmap and provide the automation with a token that has the required Project write permission. The automation must fail closed when the project, Status field, option, issue item, or checklist cannot be resolved. Do not silently fall back to editing issue labels or closing issues.
+1. Confirm the three options appear in order after In Progress and before Done. Keep the legacy Testing option while migrating. The workflow resolves option IDs from the GuardianEye roadmap at runtime.
+2. Review the roadmap's built-in workflows. Disable or retarget Status writers, such as **Item closed**, **Pull request linked to issue**, and **Pull request merged**, if they can bypass staged verification. Review **Auto-close issue** as well and disable it if staged issues must remain open after Done. Continue using links without closing keywords for issues that need post-merge verification.
+3. Save a dedicated classic personal access token with the `project` scope as the `GUARDIANEYE_PROJECT_TOKEN` Actions secret. Use a credential whose account can update the roadmap and inspect maintainer access on this repository. Use the GitHub Actions secret interface or `gh secret set GUARDIANEYE_PROJECT_TOKEN --repo jakehayes12798/guardian-eye`, which prompts for the value.
+4. After merging, dispatch **Reconcile staged testing** with **Apply transitions** unchecked against a pilot issue. Check the workflow log and the board status. Set the Actions repository variable `GUARDIANEYE_STAGED_TESTING_ENABLED` to `true` after the dry run and built-in rule review.
+5. Exercise a staged issue with controlled results. Check an applicable task, verify consecutive explicit empty stages are skipped, log a failed attempt and verify the reset, then verify a repeated run leaves settled states and evidence intact. Confirm Done only after the acceptance checklist passes.
 
-The automation implementation must cover parsing, explicit empty declarations, missing/malformed sections, progression, consecutive empty-stage skipping, failure reset, duplicate events, and preservation of evidence. Project option creation and initial migration require an authorized project administrator. Until that is configured, apply the status rules manually and do not claim automatic progression is active.
+For an authenticated local dry run, install `.github/scripts/requirements-staged-testing.txt` and run `python .github/scripts/reconcile_staged_testing.py --issue NUMBER`. Omit `--issue` to inspect the whole roadmap. Keep the enable variable unset while verifying rollout prerequisites and use the same rules for manual transitions.
