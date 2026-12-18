@@ -16,7 +16,7 @@ partial class PetsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216164350_AddClinics";
+    public override string LastMigrationId => "20261218153003_AddPetCareShares";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -624,6 +624,51 @@ partial class PetsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("pet_alias", "pets");
             });
 
+        modelBuilder.Entity("GuardianEye.Lens.Pets.Models.PetCareShare", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("CredentialHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid");
+
+                b.PrimitiveCollection<Guid[]>("PetIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]");
+
+                b.Property<DateTimeOffset?>("RevokedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedBy");
+
+                b.HasIndex("CredentialHash")
+                    .IsUnique();
+
+                b.HasIndex("HouseholdId");
+
+                b.ToTable("care_share", "pets", t =>
+                    {
+                        t.HasCheckConstraint("CK_care_share_expiry", "\"ExpiresAt\" > \"CreatedAt\" AND \"ExpiresAt\" <= \"CreatedAt\" + INTERVAL '168 hours'");
+                    });
+            });
+
         modelBuilder.Entity("GuardianEye.Lens.Pets.Models.Vaccination", b =>
             {
                 b.Property<Guid>("Id")
@@ -837,6 +882,21 @@ partial class PetsDbContextModelSnapshot : ModelSnapshot
                     .WithMany("Aliases")
                     .HasForeignKey("PetId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("GuardianEye.Lens.Pets.Models.PetCareShare", b =>
+            {
+                b.HasOne("GuardianEye.Data.DataSubject", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("GuardianEye.Data.Household", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

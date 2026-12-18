@@ -213,6 +213,26 @@ public class AccessService(IDbContextFactory<CoreDbContext> coreFactory)
         );
     }
 
+    internal async Task<bool> CanManageAsync(Guid caller, Guid subject)
+    {
+        await using var core = await coreFactory.CreateDbContextAsync();
+        return await CanManageAsync(core, caller, subject);
+    }
+
+    internal async Task RequireSensitiveReportAccessAsync(
+        AccessibleSubject subject,
+        Caller caller,
+        string tool
+    )
+    {
+        if (subject.Reach == Reach.All)
+            return;
+        await LogAsync(caller, subject.Id, tool, "denied", 0);
+        throw new UnauthorizedAccessException(
+            "Credit reports and their derived figures require the person, an active guardian, or a Finance share that explicitly includes sensitive data. Ask the person to grant sensitive Finance access and retry."
+        );
+    }
+
     public static async Task<bool> CanManageAsync(CoreDbContext core, Guid caller, Guid subject)
     {
         return await HouseholdAccess.CanManageAsync(core, caller, subject);

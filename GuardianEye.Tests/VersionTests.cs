@@ -148,6 +148,10 @@ public class VersionTests
     public void Credit_report_tools_follow_the_gateway_read_and_write_scopes()
     {
         Assert.True(GatewayPolicy.Allows("read", "list_credit_reports"));
+        Assert.True(GatewayPolicy.Allows("read", "list_liabilities"));
+        Assert.True(GatewayPolicy.Allows("read", "get_liability_history"));
+        Assert.False(GatewayPolicy.Allows("read", "resolve_liability_match"));
+        Assert.True(GatewayPolicy.Allows("write", "resolve_liability_match"));
         Assert.True(GatewayPolicy.Allows("read", "get_credit_report_data"));
         Assert.True(GatewayPolicy.Allows("read", "search_credit_report_data"));
         Assert.False(GatewayPolicy.Allows("read", "start_credit_report_import"));

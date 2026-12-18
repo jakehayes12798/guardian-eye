@@ -41,6 +41,9 @@ public class GatewayOptions
     /// <summary>Signed session identifier stable over token renewals. Set only when issued for all native logins.</summary>
     public string? MobileSessionClaim { get; set; }
 
+    /// <summary>The linked, issuer-qualified household owner allowed to manage pet care shares.</summary>
+    public string? PetCareShareOwner { get; set; }
+
     internal bool IsMobile(ClaimsPrincipal principal) =>
         principal
             .FindAll("azp")
@@ -177,6 +180,8 @@ public static class GatewayPolicy
         "get_transactions",
         "get_spending_summary",
         "list_credit_reports",
+        "list_liabilities",
+        "get_liability_history",
         "get_credit_report_data",
         "search_credit_report_data",
         "search_media",
@@ -216,6 +221,7 @@ public static class GatewayPolicy
         "start_plaid_link",
         "start_credit_report_import",
         "delete_credit_report",
+        "resolve_liability_match",
         "delete_call_recording",
     ];
 
@@ -234,6 +240,7 @@ public static class GatewayPolicy
         {
             "write" => ReadTools.Contains(tool)
                 || WriteTools.Contains(tool)
+                || PetCareShareTools.IsManagementTool(tool)
                 || tool == "verify_guardianeye_setup",
             "read" => ReadTools.Contains(tool),
             _ => false,
@@ -249,7 +256,8 @@ public static class GatewayForwardedHeaders
     public static void Configure(ForwardedHeadersOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        options.ForwardedHeaders =
+            ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         options.ForwardLimit = 1;
         options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();

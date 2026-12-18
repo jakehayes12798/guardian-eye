@@ -30,6 +30,8 @@ public static class PetsServiceCollectionExtensions
             documentFiles
         ));
         services.AddSingleton<PetDocumentExtraction>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<PetCareShares>();
         return services;
     }
 }

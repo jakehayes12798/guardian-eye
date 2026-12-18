@@ -451,6 +451,17 @@ builder.Services.AddRateLimiter(o =>
             }
         )
     );
+    o.AddPolicy(PetCareShareEndpoint.Limit, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            CallerPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }
+        )
+    );
     o.AddPolicy("mcp", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             CallerPartition(context),
@@ -542,8 +553,10 @@ var mcpServer = builder
     })
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<PetsTools>()
+    .WithTools<PetCareShareTools>()
     .WithTools<HealthTools>()
     .WithTools<FinanceTools>()
+    .WithTools<LiabilityTools>()
     .WithTools<VersionTools>()
     .WithTools<CallRecordingTools>()
     .WithTools<MobileDevices>()
@@ -560,6 +573,7 @@ var mcpServer = builder
                 result.Tools = result
                     .Tools.Where(t =>
                         GatewayPolicy.Allows(access, t.Name)
+                        && PetCareShareTools.Available(options, http?.User, t.Name)
                         && MobileDevices.Available(http, t.Name)
                     )
                     .ToList();
@@ -578,7 +592,11 @@ var mcpServer = builder
                     !string.IsNullOrWhiteSpace(issuer) && !string.IsNullOrWhiteSpace(subject)
                         ? $"{issuer}|{subject}"
                         : "unknown";
-                if (!GatewayPolicy.Allows(access, tool) || !MobileDevices.Available(http, tool))
+                if (
+                    !GatewayPolicy.Allows(access, tool)
+                    || !PetCareShareTools.Available(options, http?.User, tool)
+                    || !MobileDevices.Available(http, tool)
+                )
                 {
                     Log.Warning(
                         "DENIED tool {Tool} for {Subject} (access {Access})",
@@ -976,6 +994,15 @@ app.MapPost("/finance/credit-report/confirm", async (HttpContext c, CreditReport
     )
     .RequireRateLimiting("credit-report-import");
 
+app.MapGet("/pet-care", (HttpContext http) =>
+        PetCareShareEndpoint.Landing(http, (string)http.Items[cspNonceKey]!)
+    )
+    .AllowAnonymous()
+    .RequireRateLimiting(PetCareShareEndpoint.Limit);
+app.MapPost("/pet-care/read", PetCareShareEndpoint.ReadAsync)
+    .AllowAnonymous()
+    .WithMetadata(new RequestSizeLimitAttribute(PetCareShareEndpoint.MaxRequestBytes))
+    .RequireRateLimiting(PetCareShareEndpoint.Limit);
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapPost("/health/connect/import", HealthConnectEndpoint.ImportAsync)
     .RequireAuthorization(GatewayPolicy.KnownUser)

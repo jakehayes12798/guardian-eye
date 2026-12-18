@@ -261,6 +261,7 @@ DO $$ DECLARE t record; BEGIN
 END $$;
 GRANT DELETE ON pets.pet_alias TO __ROLE__;
 GRANT DELETE ON finance.credit_report TO __ROLE__;
+GRANT DELETE ON finance.liability TO __ROLE__;
 GRANT DELETE ON core.call_recording TO __ROLE__;
 '@
 $sql = $sql.Replace('__ROLE__', $DbRole).Replace('__PASSWORD__', $newPassword).Replace('__DB__', $dbName)
