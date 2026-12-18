@@ -1,0 +1,9 @@
+body:
+  - type: input
+    id: example
+    attributes: { label: Example }
+  - type: input
+    id: example
+    attributes: { label: Example }
+  - type: input
+    attributes: {}
