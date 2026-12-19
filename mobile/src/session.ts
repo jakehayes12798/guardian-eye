@@ -1,13 +1,25 @@
 import { GatewayError, SessionError } from "./gateway.ts";
-import type { CredentialsManager, WebAuthProvider } from "react-native-auth0";
+import type {
+  Credentials,
+  CredentialsManager,
+  WebAuthProvider,
+} from "react-native-auth0";
 
-export type SessionDiagnostic = { stage: "authorize" | "secure_store"; code: string };
+export class SignInCancelled extends GatewayError {}
+
+export type SessionDiagnostic = {
+  stage: "authorize" | "secure_store";
+  code: string;
+};
 type DiagnosticSink = (diagnostic: SessionDiagnostic) => void;
 
 export function safeErrorCode(error: unknown): string {
-  if (!error || typeof error !== "object" || !("code" in error)) return "unclassified";
+  if (!error || typeof error !== "object" || !("code" in error))
+    return "unclassified";
   const code = error.code;
-  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : "unclassified";
+  return typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code)
+    ? code
+    : "unclassified";
 }
 
 export function session(
@@ -17,11 +29,15 @@ export function session(
   customScheme: string,
   onDiagnostic: DiagnosticSink = () => {},
 ) {
-  let renewal: Promise<string> | undefined;
+  let renewal: Promise<Credentials> | undefined;
   let signedOut = false;
   function report(stage: SessionDiagnostic["stage"], error: unknown) {
     const diagnostic = { stage, code: safeErrorCode(error) };
-    try { onDiagnostic(diagnostic); } catch { /* Diagnostics never break authentication. */ }
+    try {
+      onDiagnostic(diagnostic);
+    } catch {
+      /* Diagnostics never break authentication. */
+    }
     return diagnostic.code;
   }
   async function clear() {
@@ -51,7 +67,9 @@ export function session(
       } catch (error) {
         const code = report("authorize", error);
         if (code === "a0.session.user_cancelled")
-          throw new GatewayError("Auth0 sign-in was cancelled. Retry when you are ready.");
+          throw new SignInCancelled(
+            "Sign-in was cancelled. Retry when you are ready.",
+          );
         throw new GatewayError(
           `Auth0 sign-in failed (${code}). Check the native callback URL, tenant domain, API audience and granted permissions; ask an administrator to inspect the device diagnostic.`,
         );
@@ -66,13 +84,16 @@ export function session(
         );
       }
     },
-    async token() {
+    async credentials() {
       if (signedOut) throw new SessionError();
       renewal ??= manager
         .getCredentials(undefined, 60)
-        .then((credentials) => credentials.accessToken)
-        .catch(() => { throw new SessionError(); })
-        .finally(() => { renewal = undefined; });
+        .catch(() => {
+          throw new SessionError();
+        })
+        .finally(() => {
+          renewal = undefined;
+        });
       return renewal;
     },
     clear,

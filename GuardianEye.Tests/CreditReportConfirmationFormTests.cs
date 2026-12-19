@@ -9,6 +9,28 @@ namespace GuardianEye.Tests;
 /// <summary>Tests which request bodies the credit-report confirmation page can read.</summary>
 public sealed class CreditReportConfirmationFormTests
 {
+    /// <summary>Explains both ways out before and after the editable report without submitting on leave.</summary>
+    [Fact]
+    public void Review_explains_saving_and_expiry_around_a_multi_page_report()
+    {
+        var review = new CreditReportPreview(
+            "synthetic-draft",
+            "Equifax",
+            new DateOnly(2030, 1, 1),
+            ["Example page one", "Example page two <unsafe>"],
+            [],
+            new DateTimeOffset(2030, 1, 1, 12, 0, 0, TimeSpan.Zero)
+        );
+        var page = CreditReportImportPage.Preview(review);
+        Assert.Contains("No report data has been saved yet", page);
+        Assert.Contains("Example page two &lt;unsafe&gt;", page);
+        Assert.Contains("Save reviewed report", page);
+        Assert.Contains("Leave without saving", page);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "2030-01-01 12:00:00Z").Count);
+        Assert.True(page.IndexOf("Leave without saving", StringComparison.Ordinal) >
+            page.IndexOf("</form>", StringComparison.Ordinal));
+    }
+
     /// <summary>Rejects a request with a file before reading its body.</summary>
     [Fact]
     public async Task Rejects_multipart_confirmation_without_reading_the_body()

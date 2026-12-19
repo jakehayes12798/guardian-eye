@@ -6,6 +6,8 @@ const dark = {
   accent: "#83e3d6",
   bronze: "#f7c27d",
   line: "#364b64",
+  field: "#8eabc4",
+  alert: "#ffc68a",
   button: "#86e0d4",
   onButton: "#0d2831",
 };
@@ -17,6 +19,8 @@ const light = {
   accent: "#006c69",
   bronze: "#854a13",
   line: "#d8e0e7",
+  field: "#607b94",
+  alert: "#823b1a",
   button: "#116860",
   onButton: "#ffffff",
 };

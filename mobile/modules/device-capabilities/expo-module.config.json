@@ -1,4 +1,7 @@
 {
-  "platforms": ["android"],
-  "android": { "modules": ["app.guardianeye.capabilities.DeviceCapabilitiesModule"] }
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["app.guardianeye.capabilities.DeviceCapabilitiesModule"]
+  },
+  "apple": { "modules": ["GuardianEyePreferencesModule"] }
 }

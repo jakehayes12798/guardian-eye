@@ -36,30 +36,30 @@ test("only the selected share can be revoked and the response must match", async
   );
 });
 
-import { trackResults, act, mount, screen } from "./screen.mjs";
-import { GatewayError } from "../../mobile/src/gateway.ts";
-test("Household cancels without a write, guards double taps and reloads after a rejected revocation", async () => {
-  let mounts = 0;
+import { act, mount, screen } from "./screen.mjs";
+import { RequestOutcomeUnknown } from "../../mobile/src/gateway.ts";
+test("Sharing keeps an uncertain revocation in context and checks server state without another write", async () => {
   const Household = screen("Household", {
     "./Authority": { Authority: "Authority" },
     "./Devices": { Devices: "Devices" },
     "./Capabilities": { Capabilities: "Capabilities" },
     "./Integrations": { Integrations: "Integrations" },
     "./SharingOverview": { SharingOverview: "Overview" },
-    "./Results": { Results: trackResults(() => mounts++) },
   });
   const calls = [];
   let reject;
   const gateway = {
     has: () => true,
-    call: (...args) => {
+    call: async (...args) => {
       calls.push(args);
+      if (args[0] === "list_health_shares")
+        return { sharedByYouOrYourChildren: [], sharedWithYou: [] };
       return new Promise((_, fail) => {
         reject = fail;
       });
     },
   };
-  const view = await mount(Household, { gateway });
+  const view = await mount(Household, { gateway, detail: "Sharing" });
   const select = async () =>
     act(async () =>
       view
@@ -71,7 +71,6 @@ test("Household cancels without a write, guards double taps and reloads after a 
         .action.props.onPress(),
     );
   try {
-    assert.equal(mounts, 1);
     await select();
     await view.press("Cancel");
     assert.equal(calls.length, 0);
@@ -85,9 +84,15 @@ test("Household cancels without a write, guards double taps and reloads after a 
       await confirm();
     });
     assert.deepEqual(calls, [["revoke_health_share", { shareId: id }]]);
-    assert.ok(view.find("Action").every((action) => action.disabled));
+    assert.equal(
+      view.find("Action").find((action) => action.title === "Revoke this share")
+        .disabled,
+      true,
+    );
     await act(async () => {
-      reject(new GatewayError("Request timed out. Refresh the grants."));
+      reject(
+        new RequestOutcomeUnknown("Request timed out. Refresh the grants."),
+      );
       await pending;
     });
     assert.ok(
@@ -95,9 +100,23 @@ test("Household cancels without a write, guards double taps and reloads after a 
         .find("Label")
         .some((row) => String(row.children).includes("timed out")),
     );
-    assert.equal(mounts, 3);
-    await select();
-    assert.ok(view.find("Action").every((action) => !action.disabled));
+    assert.ok(
+      view
+        .find("Label")
+        .some((row) => row.children === "Revoke Health access?"),
+    );
+    await view.press("Check whether access was removed");
+    assert.deepEqual(calls, [
+      ["revoke_health_share", { shareId: id }],
+      ["list_health_shares"],
+    ]);
+    assert.ok(
+      view
+        .find("Label")
+        .some((row) =>
+          String(row.children).includes("no longer listed as active"),
+        ),
+    );
   } finally {
     await view.close();
   }

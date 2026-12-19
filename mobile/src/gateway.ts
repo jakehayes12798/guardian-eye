@@ -1,4 +1,6 @@
 export class GatewayError extends Error {}
+export class AccessError extends GatewayError {}
+export class RequestOutcomeUnknown extends GatewayError {}
 export class SessionError extends GatewayError {
   constructor(reference?: string | null) {
     super(
@@ -147,7 +149,7 @@ export class Gateway {
           response.headers.get("GuardianEye-Session-Reference"),
         );
       if (response.status === 403)
-        throw new GatewayError(
+        throw new AccessError(
           "Gateway access denied. Check the account allow-list and API permissions with your administrator.",
         );
       if (response.status === 429)
@@ -174,7 +176,7 @@ export class Gateway {
         this.invalidate(error.message);
       }
       if (error instanceof GatewayError) throw error;
-      throw new GatewayError(
+      throw new RequestOutcomeUnknown(
         controller.signal.aborted
           ? "The gateway request timed out or was cancelled. Refresh to check the outcome before retrying."
           : "The gateway could not be reached. Check the network and configured HTTPS address.",
@@ -220,7 +222,7 @@ export class Gateway {
 
   async call(name: string, args: Arguments = {}): Promise<unknown> {
     if (!this.has(name))
-      throw new GatewayError(
+      throw new AccessError(
         "This operation is unavailable for your account. Reconnect to refresh permissions.",
       );
     const result = object(
@@ -248,7 +250,10 @@ export class Gateway {
           : messages.includes("input")
             ? "The gateway rejected an argument. Check required fields and formats."
             : "The tool failed. Check the outcome before retrying.";
-      throw new GatewayError(
+      const Rejection = reason.startsWith("Access denied")
+        ? AccessError
+        : GatewayError;
+      throw new Rejection(
         name.replaceAll("_", " ") +
           ". " +
           reason +

@@ -1,8 +1,8 @@
 import { Platform } from "react-native";
-import Auth0 from "react-native-auth0";
+import Auth0, { parseIdToken } from "react-native-auth0";
 import Constants from "expo-constants";
 import { fetch } from "expo/fetch";
-import { Gateway } from "./gateway";
+import { Gateway, SessionError } from "./gateway";
 import { session } from "./session";
 
 type Config = {
@@ -33,12 +33,25 @@ function createClient(config: Config) {
     config.customScheme,
     (diagnostic) => console.warn("GuardianEye Auth0 diagnostic", diagnostic),
   );
+  function subject(idToken: string) {
+    try {
+      const sub = parseIdToken(idToken).sub;
+      if (typeof sub === "string" && sub.length > 0)
+        return JSON.stringify([config.domain, sub]);
+    } catch {}
+    throw new SessionError();
+  }
   return {
     ...account,
-    gateway: (expired: (reason: string) => void) =>
+    member: async () => subject((await account.credentials()).idToken),
+    gateway: (expired: (reason: string) => void, member: string) =>
       new Gateway(
         config.origin,
-        account.token,
+        async () => {
+          const credentials = await account.credentials();
+          if (subject(credentials.idToken) !== member) throw new SessionError();
+          return credentials.accessToken;
+        },
         (url, options) =>
           fetch(url, {
             ...options,

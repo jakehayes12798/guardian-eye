@@ -22,7 +22,7 @@ export function mobileModule(file, dependencies = {}) {
   });
   const exports = {};
   const modules = {
-    "./ui": { Action: "Action", Label: "Label", Card: "Card" },
+    "./ui": { Action: "Action", Label: "Label", Card: "Card", Field: "Field" },
     "./Results": { Results: "Results" },
     ...dependencies,
   };
@@ -51,6 +51,8 @@ export async function mount(Component, props) {
           .find((node) => node.type === "Action" && node.props.title === title)
           .props.onPress();
       }),
+    update: (next) =>
+      act(() => tree.update(React.createElement(Component, next))),
     close: () => act(() => tree.unmount()),
   };
 }

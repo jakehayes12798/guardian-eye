@@ -13,6 +13,7 @@ test("bank reconnection is offered only for the flagged connection and provider 
       ],
     },
     true,
+    true,
   );
   assert.deepEqual(
     rows.map((r) => r.reconnect),
@@ -20,6 +21,18 @@ test("bank reconnection is offered only for the flagged connection and provider 
   );
   assert.doesNotMatch(JSON.stringify(rows), /hidden/);
   assert.match(rows[2].value, /Sync failed/);
+});
+test("a bank row without a reconnect action gives an operator path", () => {
+  const data = {
+    connections: [{ status: "needs-reconnect", itemId: "fixture" }],
+  };
+  const [readOnly] = connections(data, true);
+  assert.equal(readOnly.reconnect, "");
+  assert.match(readOnly.value, /operator/);
+  assert.doesNotMatch(readOnly.value, /Use Reconnect/);
+  const [writable] = connections(data, true, true);
+  assert.equal(writable.reconnect, "fixture");
+  assert.match(writable.value, /Use Reconnect/);
 });
 test("handoffs accept only unexpired single-state gateway URLs", () => {
   const origin = "https://gateway.example.test";
@@ -63,7 +76,7 @@ test("Health distinguishes partial imports, failed sync and sign-in without expo
   assert.match(partial.value, /Partial sync.*imported.*home server/);
   assert.doesNotMatch(partial.value, /failed/);
   assert.match(failed.value, /Sync failed.*next sync.*home server/);
-  assert.match(login.value, /Sign in again/);
+  assert.match(login.value, /Sign-in needed.*home server operator/);
   assert.doesNotMatch(JSON.stringify([partial, failed, login]), /private/);
 });
 
@@ -89,6 +102,7 @@ async function mountHandoff(call, props = {}) {
     has: () => true,
     call: (...args) => {
       calls.push(args);
+      if (args[0] === "list_plaid_connections") return { connections: [] };
       return call(...args);
     },
   };
@@ -130,7 +144,9 @@ test("Handoff confirmation sends only the selected reconnect item and opens the 
   await press("Reconnect bank");
   await press("Continue in browser");
   assert.deepEqual(calls, [
+    ["list_plaid_connections", { person: "me" }],
     ["start_plaid_link", { person: "me", reconnectItemId: "item-2" }],
+    ["list_plaid_connections", { person: "me" }],
   ]);
   assert.deepEqual(opened, [valid.linkUrl]);
   await view.close();
@@ -148,10 +164,11 @@ test("Handoff repeated taps issue a single request", async () => {
   await act(async () => {
     const tap = action("Continue in browser").onPress;
     const taps = [tap(), tap()];
+    await new Promise((resolve) => setImmediate(resolve));
     release();
     await Promise.all(taps);
   });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.filter(([tool]) => tool === "start_plaid_link").length, 1);
   assert.deepEqual(opened, [valid.linkUrl]);
   await view.close();
 });
@@ -191,7 +208,7 @@ test("Handoff shows a gateway failure and allows another attempt", async () => {
   await press("Reconnect bank");
   assert.equal(action("Continue in browser").disabled, false);
   await press("Continue in browser");
-  assert.equal(calls.length, 2);
+  assert.equal(calls.filter(([tool]) => tool === "start_plaid_link").length, 2);
   assert.deepEqual(opened, [valid.linkUrl]);
   assert.equal(alert(), undefined);
   await view.close();
