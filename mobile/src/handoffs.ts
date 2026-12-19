@@ -4,7 +4,7 @@ import { field, parts, timestamp } from "./lensViews.ts";
 export function connections(
   data: unknown,
   bank: boolean,
-  canOpenPortal = false,
+  canReconnectBank = false,
 ) {
   return rows(object(data).connections).map((row) => {
     const needsAuth =
@@ -16,31 +16,60 @@ export function connections(
           field(row.lastError).startsWith(
             "The last sync imported available data",
           )));
+    const reconnect =
+      bank && needsAuth && canReconnectBank ? field(row.itemId) : "";
+    const lastSync = timestamp(row.lastSyncedAt);
+    const lastAttempt = timestamp(row.lastAttemptedAt);
+    const syncAge = Date.now() - Date.parse(field(row.lastSyncedAt));
     return {
       title: bank
         ? field(row.institution, "Bank")
         : parts(row.person, row.provider),
       value: parts(
-        row.status,
         needsAuth
-          ? bank
-            ? "Sign in again with Reconnect."
-            : canOpenPortal
-              ? "Sign in again under My patient portal sign-in."
-              : "Sign in again through the Health portal connection on the home server."
+          ? reconnect
+            ? "Sign-in needed. Use Reconnect to sign in again."
+            : "Sign-in needed. Ask your home server operator to check this connection."
           : partial
             ? "Partial sync. Available records were imported. Review Health sync details on the home server for missing records."
             : row.lastError
               ? bank
                 ? "Sync failed. Review the Plaid connection error on the home server before retrying."
                 : "Sync failed. Wait for the next sync. If it fails again, review Health connection details on the home server."
-              : "",
+              : row.status === "connected" || row.status === "active"
+                ? "Connected"
+                : row.status === "paused"
+                  ? "Sync paused"
+                  : "Connection status unavailable",
       ),
-      detail: row.lastSyncedAt
-        ? "Last sync " + timestamp(row.lastSyncedAt)
-        : "No successful sync reported",
-      reconnect: bank && needsAuth ? field(row.itemId) : "",
+      detail: parts(
+        lastSync === "Unknown"
+          ? "No successful sync reported"
+          : "Last successful sync " + lastSync,
+        Number.isFinite(syncAge) && syncAge > 7 * 86400000
+          ? "Last successful sync was over 7 days ago"
+          : "",
+        lastAttempt === "Unknown" ? "" : "Last sync attempt " + lastAttempt,
+      ),
+      reconnect,
     };
+  });
+}
+
+export function connectionRows(data: unknown) {
+  return rows(object(data).connections);
+}
+
+export function connectionAfterBrowser(
+  before: ReturnType<typeof connectionRows>,
+  after: ReturnType<typeof connectionRows>,
+  item?: string,
+) {
+  return after.some((row) => {
+    if (row.status !== "active" || !field(row.itemId)) return false;
+    if (item && item !== row.itemId) return false;
+    const previous = before.find((entry) => entry.itemId === row.itemId);
+    return item ? previous?.status === "needs-reconnect" : !previous;
   });
 }
 

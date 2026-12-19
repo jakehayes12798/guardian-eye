@@ -16,7 +16,7 @@ export async function inspectCapabilities(
     return [
       "Android could not inspect permission status (" +
         code +
-        "). Reopen Household. If it repeats, check the device log for capability-inspection.",
+        "). Check phone permissions again. If it repeats, check the device log for capability-inspection.",
     ];
   }
 }
@@ -30,11 +30,11 @@ export function describe(state: CapabilityState) {
     state.health === "available"
       ? "Health Connect available. No data types selected."
       : state.health === "update"
-        ? "Install or update Health Connect to make it available."
+        ? "Health Connect needs an update before Android can report it as available."
         : "Health Connect unavailable on this device.",
     "Usage Access is not configured in this build. No app activity is collected.",
     state.notifications
-      ? "Android allows notifications. Push is not registered."
-      : "Notifications off. Review app notifications in Android Settings.",
+      ? "Android notifications are allowed for GuardianEye."
+      : "Android notifications are off for GuardianEye.",
   ];
 }

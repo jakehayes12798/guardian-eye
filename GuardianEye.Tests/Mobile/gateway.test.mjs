@@ -31,7 +31,8 @@ function fixture(status = 200) {
         await new Promise((resolve) => {
           resolveCall = resolve;
         });
-      else if (typeof status==="object")return Response.json({jsonrpc:"2.0",id,result:status});
+      else if (typeof status === "object")
+        return Response.json({ jsonrpc: "2.0", id, result: status });
       else if (status !== 200)
         return new Response("private details", { status });
       result = { content: [{ type: "text", text: '{"example":true}' }] };
@@ -51,12 +52,28 @@ function fixture(status = 200) {
     finish: () => resolveCall(),
   };
 }
-test("tool failures distinguish validation and access and never echo private details",async()=>{
- for(const [text,pattern] of [["'private' is not a valid yyyy-MM-dd date.",/yyyy-MM-dd/],["Not permitted: private",/permissions/],["private",/operator.*0123456789abcdef0123456789abcdef/]]){
- const {gateway}=fixture({isError:true,content:[{type:"text",text},{type:"text",text:"GuardianEye reference 0123456789abcdef0123456789abcdef"}]});
- await gateway.connect();
- await assert.rejects(gateway.call("one"),e=>pattern.test(e.message)&&!e.message.includes("private"));
- }
+test("tool failures distinguish validation and access and never echo private details", async () => {
+  for (const [text, pattern] of [
+    ["'private' is not a valid yyyy-MM-dd date.", /yyyy-MM-dd/],
+    ["Not permitted: private", /permissions/],
+    ["private", /operator.*0123456789abcdef0123456789abcdef/],
+  ]) {
+    const { gateway } = fixture({
+      isError: true,
+      content: [
+        { type: "text", text },
+        {
+          type: "text",
+          text: "GuardianEye reference 0123456789abcdef0123456789abcdef",
+        },
+      ],
+    });
+    await gateway.connect();
+    await assert.rejects(
+      gateway.call("one"),
+      (e) => pattern.test(e.message) && !e.message.includes("private"),
+    );
+  }
 });
 test("authenticated discovery pages, unavailable tools and structured results", async () => {
   const { gateway, calls } = fixture();
@@ -104,10 +121,13 @@ for (const [status, error] of [
     assert.equal(calls.filter((c) => c === "tools/call").length, 1);
   });
 }
-test("only opaque native session references reach the sign-in screen",()=>{
- const ref="0123456789abcdef0123456789abcdef";
- assert.match(new SessionError(ref).message,/operator.*linked login.*01234567/);
- assert.doesNotMatch(new SessionError("private").message,/private/);
+test("only opaque native session references reach the sign-in screen", () => {
+  const ref = "0123456789abcdef0123456789abcdef";
+  assert.match(
+    new SessionError(ref).message,
+    /operator.*linked login.*01234567/,
+  );
+  assert.doesNotMatch(new SessionError("private").message, /private/);
 });
 test("late responses cannot escape a closed session", async () => {
   const { gateway, finish } = fixture("delayed");
@@ -148,9 +168,9 @@ test("renewal uses secure storage and logout clears it even when browser logout 
     "app.auth0",
   );
   await account.login();
-  await Promise.all([account.token(), account.token()]);
+  await Promise.all([account.credentials(), account.credentials()]);
   await assert.rejects(account.logout(), /Browser sign-out/);
-  await assert.rejects(account.token(), SessionError);
+  await assert.rejects(account.credentials(), SessionError);
   assert.deepEqual(events, ["clear", "save", 60, "clear", "browser"]);
 });
 test("invalid refresh never sends a rejected credential to the gateway", async () => {
@@ -167,7 +187,7 @@ test("invalid refresh never sends a rejected credential to the gateway", async (
   let expired = false;
   const gateway = new Gateway(
     "https://gateway.example.test",
-    account.token,
+    async () => (await account.credentials()).accessToken,
     () => assert.fail(),
     () => (expired = true),
   );
@@ -190,15 +210,28 @@ test("Auth0 failures retain only safe stage and error-code diagnostics", async (
   const account = session(
     {
       async clearCredentials() {},
-      async saveCredentials() { throw Object.assign(Error("private secret"), { code: "secure_store_unavailable" }); },
+      async saveCredentials() {
+        throw Object.assign(Error("private secret"), {
+          code: "secure_store_unavailable",
+        });
+      },
     },
-    { async authorize() { return {}; } },
+    {
+      async authorize() {
+        return {};
+      },
+    },
     "api",
     "app.auth0",
     (entry) => diagnostics.push(entry),
   );
-  await assert.rejects(account.login(), /secure credential storage failed \(secure_store_unavailable\)/);
-  assert.deepEqual(diagnostics, [{ stage: "secure_store", code: "secure_store_unavailable" }]);
+  await assert.rejects(
+    account.login(),
+    /secure credential storage failed \(secure_store_unavailable\)/,
+  );
+  assert.deepEqual(diagnostics, [
+    { stage: "secure_store", code: "secure_store_unavailable" },
+  ]);
   assert.ok(!JSON.stringify(diagnostics).includes("private"));
 });
 
@@ -206,12 +239,23 @@ test("Auth0 authorization failures expose actionable setup guidance without raw 
   const diagnostics = [];
   const account = session(
     { async clearCredentials() {} },
-    { async authorize() { throw Object.assign(Error("private token"), { code: "invalid_request" }); } },
+    {
+      async authorize() {
+        throw Object.assign(Error("private token"), {
+          code: "invalid_request",
+        });
+      },
+    },
     "api",
     "app.auth0",
     (entry) => diagnostics.push(entry),
   );
-  await assert.rejects(account.login(), /native callback URL, tenant domain, API audience/);
-  assert.deepEqual(diagnostics, [{ stage: "authorize", code: "invalid_request" }]);
+  await assert.rejects(
+    account.login(),
+    /native callback URL, tenant domain, API audience/,
+  );
+  assert.deepEqual(diagnostics, [
+    { stage: "authorize", code: "invalid_request" },
+  ]);
   assert.ok(!JSON.stringify(diagnostics).includes("private"));
 });

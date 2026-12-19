@@ -11,14 +11,15 @@ test("permission changes reflect OS state without implying collection or push re
   });
   assert.match(available, /No data types/);
   assert.match(allowed, /No app activity/);
-  assert.match(push, /not registered/);
+  assert.match(push, /notifications are allowed/);
   const [missing, usage, notifications] = describe({
     health: "update",
     notifications: false,
   });
   assert.match(missing, /update/);
   assert.match(usage, /not configured/);
-  assert.match(notifications, /off/);
+  assert.match(notifications, /notifications are off/);
+  assert.doesNotMatch(notifications, /Settings|turn on|enable/i);
   assert.match(describe({ health: "unavailable" })[0], /unavailable/);
 });
 test("a missing adapter and a failed inspection have distinct privacy-safe recovery paths", async () => {

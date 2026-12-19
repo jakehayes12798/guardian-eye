@@ -19,6 +19,15 @@ export function grants(data: unknown) {
     ),
   }));
 }
+export async function shareActive(gateway: Pick<Gateway, "call">, id: string) {
+  const shares = grants(await gateway.call("list_health_shares"));
+  if (shares.some((grant) => !grant.id))
+    throw new GatewayError(
+      "The home server returned a share without an identifier. Ask the home server operator to check sharing before retrying.",
+    );
+  return shares.some((grant) => grant.id === id);
+}
+
 export async function revoke(gateway: Pick<Gateway, "call">, id: string) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))
     throw new GatewayError(

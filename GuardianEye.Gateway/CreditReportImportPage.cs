@@ -94,10 +94,11 @@ internal static class CreditReportImportPage
             <!doctype html>
             <html lang="en">
             <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review credit report - GuardianEye</title>
-            <style>body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#17212b}h1{font-size:1.6rem}main{border:1px solid #ccd3da;border-radius:12px;padding:1.5rem}label{display:block;margin:1rem 0}button{font:inherit;padding:.6rem 1rem}details{border-top:1px solid #ccd3da;padding:.5rem 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;background:#f4f6f8;padding:1rem}#warning{background:#fff5da;padding:1rem}</style></head>
+            <style>:root{color-scheme:light dark}body{font:1rem/1.5 system-ui,sans-serif;max-width:900px;margin:1rem auto;padding:0 .75rem;color:CanvasText;background:Canvas;overflow-wrap:anywhere}h1{font-size:1.6rem}main{border:1px solid GrayText;border-radius:12px;padding:clamp(.75rem,4vw,1.5rem)}label{display:block;margin:1rem 0}button,input,select,textarea{font:inherit;max-width:100%;box-sizing:border-box}button{padding:.6rem 1rem;min-height:48px}textarea{display:block;width:100%;margin-top:.5rem}details{border-top:1px solid GrayText;padding:.5rem 0}:focus-visible{outline:3px solid LinkText;outline-offset:2px}#warning{border-inline-start:.25rem solid LinkText;padding-inline-start:.75rem}</style></head>
             <body><main>
             <h1>Review before saving</h1>
-            <p id="warning">No report data has been saved yet. Compare the extracted text with your PDF; extraction can miss content or formatting. Confirm only if the report and date are correct. The uploaded PDF will not be retained.</p>
+            <p id="warning">No report data has been saved yet. Compare the extracted text with your PDF; extraction can miss content or formatting. Save only if the report and date are correct. The uploaded PDF will not be retained.</p>
+            <p>This temporary review expires at {{expires}}. To leave without saving, close this browser tab before choosing Save.</p>
             <p>Structured preview groups source lines by detected report section and separates labels from values when the PDF includes a colon. It does not interpret or invent values; categories may be incomplete, so compare every field with the report. Your edited page text is authoritative; structured fields are re-extracted from it when you confirm.</p>
             <form method="post" action="/finance/credit-report/confirm">
               <input type="hidden" name="draftToken" value="{{WebUtility.HtmlEncode(
@@ -111,10 +112,11 @@ internal static class CreditReportImportPage
               <h2>Extracted report pages</h2>
               {{pages}}
               <label><input type="checkbox" name="reviewed" value="true" required> I reviewed the extracted text and confirmed the bureau and report date.</label>
-              <button type="submit">Confirm and save extracted report text</button>
+              <p>Saving adds the edited report text to GuardianEye. SSNs, dates of birth, and long account identifiers are redacted again before saving.</p>
+              <button type="submit">Save reviewed report</button>
             </form>
-            <p>This review draft expires at {{expires}}. Closing this page discards it after expiration.</p>
-            <p>Edit or remove any extracted lines you do not want to save; SSNs, dates of birth, and long account identifiers are redacted again before saving.</p>
+            <h2>Leave without saving</h2>
+            <p>Close this browser tab and return to GuardianEye before choosing Save. Your temporary review expires at {{expires}}.</p>
             </main></body></html>
             """;
     }

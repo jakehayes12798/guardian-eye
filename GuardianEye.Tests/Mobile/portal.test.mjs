@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handoff } from "../../mobile/src/handoffs.ts";
-import { mount, screen } from "./screen.mjs";
+import { act, mount, screen } from "./screen.mjs";
 
 const origin = "https://gateway.example.test";
 const portal = {
@@ -71,7 +71,7 @@ test("a discovered portal signs in using only its exact provider after confirmat
   const provider = "a1b2c3d4-0000-4000-8000-111222333444";
   const exact = { name: portal.title, id: provider };
   const partial = { name: portal.title + " West", id: "partial-match" };
-  let lookup = { providers: [partial, exact] };
+  let lookup = { providers: [partial, exact], connections: [] };
   const gateway = {
     origin,
     has: (name) => name !== "start_health_connection",
@@ -104,10 +104,10 @@ test("a discovered portal signs in using only its exact provider after confirmat
       { name: "Unsafe", fhirBase: "http://records.example.test" },
     ]);
     assert.equal(entries.length, 1);
-    assert.equal(entries[0].action.type, Handoff);
-    const choice = await mount(Handoff, entries[0].action.props);
-    const begin = () => choice.press("Sign in to " + portal.title);
-    const confirm = () => choice.press("Continue in browser");
+    assert.equal(entries[0].action.type, "Action");
+    const begin = () => act(async () => entries[0].action.props.onPress());
+    const confirm = () => view.press("Continue in browser");
+    const choice = view;
     const scopedLookup = [
       "list_health_providers",
       { nameContains: portal.title },
@@ -135,8 +135,9 @@ test("a discovered portal signs in using only its exact provider after confirmat
           .find((label) => label.kind === "alert");
         assert.match(error.children, reason);
         assert.match(error.children, /home server operator/i);
+        await choice.press("Cancel");
       }
-      lookup = { providers: [partial, exact] };
+      lookup = { providers: [partial, exact], connections: [] };
       await begin();
       await confirm();
       assert.deepEqual(calls, [
@@ -145,10 +146,11 @@ test("a discovered portal signs in using only its exact provider after confirmat
           "start_health_connection",
           { person: "me", provider, systemSlug: portal.slug },
         ],
+        ["list_health_providers", {}],
       ]);
       assert.deepEqual(opened, [url.href]);
     } finally {
-      await choice.close();
+      // Integrations owns the handoff and its return state.
     }
   } finally {
     await view.close();

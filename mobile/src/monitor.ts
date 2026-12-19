@@ -2,18 +2,58 @@ import { object, rows, GatewayError, type Gateway } from "./gateway.ts";
 import { field, timestamp } from "./lensViews.ts";
 
 const decisions = {
-  daily: ["Prepare daily check", "pending"],
-  weekly: ["Prepare weekly check", "pending"],
-  approve: ["Approve this schedule", "active"],
-  deny: ["Deny", "revoked"],
-  pause: ["Pause", "paused"],
-  revoke: ["Revoke", "revoked"],
-  emergency: ["Emergency pause all my mobile monitors", "emergency"],
+  daily: [
+    "Propose daily reminder checks",
+    "pending",
+    "Daily schedule proposed. Review it before approving.",
+  ],
+  weekly: [
+    "Propose weekly reminder checks",
+    "pending",
+    "Weekly schedule proposed. Review it before approving.",
+  ],
+  approve: [
+    "Approve this schedule",
+    "active",
+    "The schedule is approved. Reminder checks are active.",
+  ],
+  deny: [
+    "Discard proposed schedule",
+    "revoked",
+    "The proposed schedule was discarded.",
+  ],
+  pause: [
+    "Pause reminder checks",
+    "paused",
+    "Reminder checks are paused. Approve a new schedule to resume.",
+  ],
+  revoke: [
+    "Remove schedule approval",
+    "revoked",
+    "Schedule approval removed. Reminder checks are off.",
+  ],
+  emergency: [
+    "Emergency pause all my mobile monitors",
+    "emergency",
+    "Mobile reminder checks are paused across this login.",
+  ],
 } as const;
 export type Decision = keyof typeof decisions;
 export function label(operation: Decision) {
   return decisions[operation][0];
 }
+export function success(operation: Decision) {
+  return decisions[operation][2];
+}
+
+const titles: Record<string, string> = {
+  off: "Reminder checks are off",
+  pending: "Schedule awaiting approval",
+  active: "Reminder checks are active",
+  paused: "Reminder checks are paused",
+  emergency: "Emergency pause is active",
+  revoked: "Schedule approval was removed",
+};
 const empty = "00000000-0000-0000-0000-000000000000";
 function validVersion(value: unknown): value is string {
   return (
@@ -45,9 +85,12 @@ export function authority(value: unknown) {
   )
     invalid();
   const choices: Decision[] = [];
+  const expired =
+    state === "pending" && Date.parse(field(expiresAt)) <= Date.now();
   if (state === "pending") {
     if (timestamp(expiresAt) === "Unknown") invalid();
-    choices.push("approve", "deny");
+    if (!expired) choices.push("approve");
+    choices.push("deny");
   } else if (state === "active") choices.push("pause", "revoke");
   else {
     choices.push("daily", "weekly");
@@ -55,6 +98,9 @@ export function authority(value: unknown) {
   }
   return {
     state,
+    title: expired
+      ? "Proposed schedule expired"
+      : (titles[state] ?? "Reminder check status"),
     version,
     choices,
     description: [
@@ -66,10 +112,14 @@ export function authority(value: unknown) {
           ? "At most once every 7 days."
           : "",
       state === "pending"
-        ? "Approval expires " +
+        ? (expired ? "Approval expired " : "Approve by ") +
           timestamp(expiresAt) +
-          ". Deny to discard or replace an expired proposal."
-        : "",
+          (expired
+            ? ". Discard this proposal to prepare another."
+            : ". Checks start only after you approve.")
+        : state === "paused" || state === "emergency"
+          ? "Approve a new schedule to resume."
+          : "",
     ]
       .filter(Boolean)
       .join(" "),

@@ -1,41 +1,59 @@
 import React, { useState, useRef } from "react";
-import { TextInput } from "react-native";
 import { message, object, rows, type Gateway, GatewayError } from "./gateway";
 import { field, parts, timestamp } from "./lensViews";
-import { Action, Label, usePalette } from "./ui";
+import { Action, Card, Field, Label } from "./ui";
 import { Results } from "./Results";
+import { useScreenSession } from "./workspaceState";
 
-export function Devices({ gateway }: { gateway: Gateway }) {
-  const [revision, setRevision] = useState(0);
+type Selection = {
+  id: string;
+  name: string;
+  rename: boolean;
+  revision: number;
+};
+
+export function Devices({
+  gateway,
+  scrollToTop,
+}: {
+  gateway: Gateway;
+  scrollToTop?: () => void;
+}) {
+  const { revision } = useScreenSession();
+  const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<{
-    id: string;
-    label: string;
-    rename: boolean;
-  }>();
+  const [notice, setNotice] = useState<{ revision: number; text: string }>();
+  const [selection, setSelection] = useState<Selection>();
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const c = usePalette();
+  const selected = selection?.revision === revision ? selection : undefined;
+
   async function save() {
     if (!selected || pending.current) return;
+    const { id, rename, name } = selected;
+    const newName = label.trim();
+    const tool = rename ? "rename_mobile_device" : "revoke_mobile_device";
+    if (!gateway.has(tool) || (rename && !newName)) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
-      const { id, rename } = selected;
       const result = object(
-        await gateway.call(
-          rename ? "rename_mobile_device" : "revoke_mobile_device",
-          { id, ...(rename ? { label: label.trim() } : {}) },
-        ),
+        await gateway.call(tool, { id, ...(rename ? { label: newName } : {}) }),
       );
       if (result.id !== id)
         throw new GatewayError(
-          "The gateway did not confirm this device. Refresh to check its registration.",
+          "The home server didn’t confirm this session. Refresh to check its status before retrying.",
         );
-      setSelected(undefined);
-      setRevision((v) => v + 1);
+      setNotice({
+        revision,
+        text: rename
+          ? "Device name saved as " + newName + "."
+          : "Signed out session " + name + ".",
+      });
+      setSelection(undefined);
+      setRefresh((value) => value + 1);
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -43,92 +61,114 @@ export function Devices({ gateway }: { gateway: Gateway }) {
       setBusy(false);
     }
   }
-  if (selected)
-    return (
-      <>
-        <Label kind="heading">
-          {selected.rename ? "Rename " : "Disconnect "}
-          {selected.label}?
-        </Label>
-        {selected.rename ? (
-          <TextInput
-            accessibilityLabel="New device label"
-            value={label}
-            maxLength={48}
-            onChangeText={setLabel}
-            style={{
-              color: c.text,
-              minHeight: 48,
-              borderWidth: 1,
-              borderColor: c.line,
-              fontSize: 16,
-              padding: 12,
-            }}
-          />
-        ) : (
-          <Label>
-            Access will stop for this session on the next request. A new sign-in
-            can register again.
-          </Label>
-        )}
-        {!!error && <Label kind="alert">{error}</Label>}
-        <Action
-          title={selected.rename ? "Save label" : "Disconnect session"}
-          disabled={busy || (selected.rename && !label.trim())}
-          onPress={save}
-        />
-        <Action
-          title="Cancel"
-          disabled={busy}
-          onPress={() => {
-            setSelected(undefined);
-            setError("");
-          }}
-        />
-      </>
-    );
+
+  function select(next: Selection, name = "") {
+    setLabel(name);
+    setSelection(next);
+    setNotice(undefined);
+    setError("");
+    scrollToTop?.();
+  }
+
   return (
-    <Results
-      key={revision}
-      gateway={gateway}
-      title="My device sessions"
-      tool="list_mobile_devices"
-      project={(data) =>
-        rows(data).map((row) => {
-          const id = field(row.id);
-          const name = parts(
-            row.label,
-            field(row.platform),
-            id.slice(0, 6),
-            row.current ? "This session" : "",
-          );
-          return {
-            title: name,
-            detail: "Last seen " + timestamp(row.lastSeen),
-            action: (
-              <>
-                {gateway.has("rename_mobile_device") && (
-                  <Action
-                    title="Rename"
-                    onPress={() => {
-                      setLabel(field(row.label));
-                      setSelected({ id, label: name, rename: true });
-                    }}
-                  />
-                )}
-                {gateway.has("revoke_mobile_device") && !row.current && (
-                  <Action
-                    title="Disconnect"
-                    onPress={() =>
-                      setSelected({ id, label: name, rename: false })
-                    }
-                  />
-                )}
-              </>
-            ),
-          };
-        })
-      }
-    />
+    <>
+      {selected && (
+        <Card>
+          <Label kind="heading">
+            {selected.rename ? "Rename " : "Sign out "}
+            {selected.name}?
+          </Label>
+          {selected.rename ? (
+            <Field
+              label="Device name"
+              value={label}
+              maxLength={48}
+              onChangeText={setLabel}
+              editable={!busy}
+              invalid={!!error}
+            />
+          ) : (
+            <Label>
+              This device session loses access on its next request. Someone can
+              register it again by signing in.
+            </Label>
+          )}
+          {busy && (
+            <Label kind="status">
+              {selected.rename
+                ? "Saving device name…"
+                : "Signing out this session…"}
+            </Label>
+          )}
+          {!!error && <Label kind="alert">{error}</Label>}
+          <Action
+            title={
+              selected.rename ? "Save device name" : "Sign this session out"
+            }
+            primary={selected.rename}
+            destructive={!selected.rename}
+            disabled={busy || (selected.rename && !label.trim())}
+            onPress={save}
+          />
+          <Action
+            title="Cancel"
+            disabled={busy}
+            onPress={() => setSelection(undefined)}
+          />
+        </Card>
+      )}
+      {notice?.revision === revision && (
+        <Label kind="status">{notice.text}</Label>
+      )}
+      <Results
+        gateway={gateway}
+        title="My device sessions"
+        tool="list_mobile_devices"
+        refreshToken={refresh}
+        retainOnRefresh={false}
+        emptyMessage="No signed-in device sessions were returned."
+        project={(data) =>
+          rows(data).map((row) => {
+            const id = field(row.id);
+            const name = parts(
+              row.label,
+              field(row.platform),
+              id.slice(0, 6),
+              row.current ? "This session" : "",
+            );
+            return {
+              title: name,
+              detail: "Last seen " + timestamp(row.lastSeen),
+              action: id && !selected && !busy && (
+                <>
+                  {gateway.has("rename_mobile_device") && (
+                    <Action
+                      title="Rename device"
+                      accessibilityLabel={"Rename " + name}
+                      onPress={() =>
+                        select(
+                          { id, name, rename: true, revision },
+                          field(row.label),
+                        )
+                      }
+                    />
+                  )}
+                  {gateway.has("revoke_mobile_device") && !row.current && (
+                    <Action
+                      title="Sign this session out"
+                      accessibilityLabel={"Sign out " + name}
+                      destructive
+                      onPress={() =>
+                        select({ id, name, rename: false, revision })
+                      }
+                    />
+                  )}
+                </>
+              ),
+            };
+          })
+        }
+      />
+    </>
   );
 }
